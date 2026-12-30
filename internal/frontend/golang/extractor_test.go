@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compforge/codegraph/internal/compiler/analysis/dependency"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
@@ -104,13 +105,14 @@ func TestGoSharedReceiverHints(t *testing.T) {
 // package. Repeated queries reuse the same package even after an error.
 func TestGoSDKViewCache(t *testing.T) {
 	c, view := testChecker(t, map[string]string{"a.go": "package p;var X Missing", "a_test.go": "package p;type Missing int"})
-	prod := c.check(view)
-	if prod == nil || c.check(view) != prod || prod.Scope().Lookup("Missing") != nil {
+	loader := c.loader()
+	prod := loader.check(view)
+	if prod == nil || loader.check(view) != prod || prod.Scope().Lookup("Missing") != nil {
 		t.Fatal("missing or contaminated production package")
 	}
 	view.tests = true
-	tests := c.check(view)
-	if tests == nil || c.check(view) != tests || tests == prod || tests.Scope().Lookup("Missing") == nil || len(c.files) != 2 {
+	tests := loader.check(view)
+	if tests == nil || loader.check(view) != tests || tests == prod || tests.Scope().Lookup("Missing") == nil || len(loader.files) != 2 {
 		t.Fatal("test view did not reuse production syntax")
 	}
 }
@@ -155,7 +157,7 @@ func TestGoSDKSelectionGaps(t *testing.T) {
 	func (*Open)Start(){}
 	func Use(x Open,y Closed,z Ambiguous){x.Save(); y.Save(); z.Run(); Open{}.Start()}`
 	c, view := testChecker(t, map[string]string{"a.go": source})
-	c.check(view)
+	c.loader().check(view)
 	want := map[string]selectionGap{"x.Save": partialSelection, "y.Save": illegalSelection, "z.Run": illegalSelection, "}.Start": illegalSelection}
 	for site, gap := range c.selectionGaps {
 		key := source[site.Start-2 : site.End]
@@ -174,7 +176,7 @@ func TestGoSDKSelectionGaps(t *testing.T) {
 func TestCheckerStartsAtReceiverBinding(t *testing.T) {
 	unit := Pipeline()
 	c := unit.State.(*checker)
-	if c.fset != nil || c.files != nil || c.packages != nil {
+	if c.fset != nil || c.packages != nil {
 		t.Fatal("initialized SDK during pipeline construction")
 	}
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a.go": {Path: "a.go", Language: "go"}}), ir.Limits{})
@@ -194,18 +196,67 @@ func TestCheckerStartsAtReceiverBinding(t *testing.T) {
 	}
 }
 
-// +case=After call preparation the remaining passes need only checked IR.
-// +link=component://docs/ir/README.md#事实的生命周期
+// +case=Inference leaves a resolved method in the graph. Only the SDK
+// evidence needed for later passes survives until call preparation.
+// +link=component://docs/frontend/go.md#检查器的生命周期
 func TestCheckerLifetime(t *testing.T) {
-	c, view := testChecker(t, map[string]string{"a.go": "package p; func Run() {}"})
-	if c.check(view) == nil || len(c.files) == 0 {
-		t.Fatal("missing checked package")
+	const source = `package p
+	type Task struct{ ID int }
+	func (Task) Run() {}
+	func id[T any](x T) T { return x }
+	func Use() { t := id(Task{ID: 1}); t.Run() }`
+	c, view := testChecker(t, map[string]string{"a.go": source})
+	if c.loader().check(view) == nil || len(c.uses) == 0 || len(c.instances) == 0 || len(c.keys) == 0 {
+		t.Fatal("missing package, name or generic instance evidence")
 	}
-	g := ir.NewGraph(ir.NewAnalysisScope(c.index.Files), ir.Limits{})
-	if err := c.prepareCalls(t.Context(), g, g.Scope.Names, 10); err != nil {
+	ctx := t.Context()
+	g := ir.NewGraph(ir.NewAnalysisScope(c.index.Files), ir.Limits{TypeSteps: 100})
+	g.Index = c.index.Index
+	if err := g.Index.AddSources(ctx, g.Scope.Names); err != nil {
 		t.Fatal(err)
 	}
-	if c.fset != nil || c.files != nil || c.packages != nil || c.index != nil {
+	if err := c.names(ctx, g, g.Scope.Names, 100); err != nil {
+		t.Fatal(err)
+	}
+	if c.keys != nil {
+		t.Fatal("retained composite keys after name binding")
+	}
+	if err := c.expressions(ctx, g, g.Scope.Names, 100); err != nil {
+		t.Fatal(err)
+	}
+	if c.uses != nil || c.instances != nil || c.packages != nil || c.merged != nil || c.params != nil || c.results != nil {
+		t.Fatal("retained inference state")
+	}
+	if err := c.members(ctx, g, g.Scope.Names, 100); err != nil {
+		t.Fatal(err)
+	}
+	if c.selectionGaps != nil || len(c.selected) != 1 || len(c.applications) != 2 {
+		t.Fatal("unexpected SDK state before call preparation")
+	}
+	for site := range c.selected {
+		if len(g.Selections[site].Members) != 1 {
+			t.Fatal("missing Run method in graph")
+		}
+	}
+	if err := c.references(ctx, g, g.Scope.Names, 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := dependency.Classify(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.prepareCalls(ctx, g, g.Scope.Names, 100); err != nil {
+		t.Fatal(err)
+	}
+	apps := g.Resolution.Inputs.Checked.Applications
+	if len(apps) != 2 {
+		t.Fatalf("got %d checked calls, want id and Run", len(apps))
+	}
+	for site, app := range apps {
+		if app.UnknownType || app.Rejected {
+			t.Fatalf("lost checked call at %v", site)
+		}
+	}
+	if c.fset != nil || c.selected != nil || c.applications != nil || c.index != nil {
 		t.Fatal("Go pass retained SDK state after preparing call inputs")
 	}
 }

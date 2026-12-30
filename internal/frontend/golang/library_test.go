@@ -2,13 +2,12 @@ package golang
 
 import (
 	"go/token"
-	"go/types"
 	"testing"
 )
 
 func TestLibrarySignatures(t *testing.T) {
-	c := checker{fset: token.NewFileSet(), libraries: make(map[string]*types.Package)}
-	imports := packageImports{checker: &c}
+	c := checker{fset: token.NewFileSet()}
+	imports := packageImports{loader: c.loader()}
 	for path := range librarySignatures {
 		pkg, err := imports.Import(path)
 		if err != nil {

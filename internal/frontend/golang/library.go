@@ -24,7 +24,7 @@ func Chunk[S ~[]E, E any](s S, n int) iter.Seq[S] {}
 func Collect[E any](seq iter.Seq[E]) []E {}`,
 }
 
-func (c *checker) library(path, src string) (*types.Package, error) {
+func (c *packageLoader) library(path, src string) (*types.Package, error) {
 	if pkg := c.libraries[path]; pkg != nil {
 		return pkg, nil
 	}
@@ -34,7 +34,7 @@ func (c *checker) library(path, src string) (*types.Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg := types.Config{Importer: packageImports{checker: c}, IgnoreFuncBodies: true}
+	cfg := types.Config{Importer: packageImports{loader: c}, IgnoreFuncBodies: true}
 	pkg, err := cfg.Check(path, c.fset, []*ast.File{file}, nil)
 	if err != nil {
 		return nil, err

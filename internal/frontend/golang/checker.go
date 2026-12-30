@@ -16,20 +16,13 @@ import (
 // Only detached source identities leave this build. The extraction cache
 // never owns the FileSet or a package checked against another snapshot.
 type checker struct {
+	inferenceState
 	ctx             context.Context
 	index           *packageIndex
 	fset            *token.FileSet
-	files           map[string]*ast.File
 	decls           map[token.Pos]Ref
-	packages        map[packageView]*types.Package
-	libraries       map[string]*types.Package
 	selected        map[ir.SourceLocation]*types.Selection
-	merged          map[ir.SourceLocation]mergedMethod
-	instances       map[ir.SourceLocation]types.Instance
-	results         map[types.Type]*GoType
-	params          map[ir.SourceLocation]ir.TypeParameter
 	defs            map[Ref]types.Object
-	uses            map[ir.SourceLocation]types.Object
 	selectionGaps   map[ir.SourceLocation]selectionGap
 	keys            map[ir.SourceLocation]literalKey
 	applications    map[ir.SourceLocation]application
@@ -38,6 +31,20 @@ type checker struct {
 	ambiguous       map[types.Object]bool
 	methodSets      map[types.Type]*types.MethodSet
 }
+
+// Binding and inference consume these SDK identities. Later passes use the
+// bindings, types and selections in the semantic graph.
+// +link=component://docs/frontend/go.md#检查器的生命周期
+type inferenceState struct {
+	packages  map[packageView]*types.Package
+	merged    map[ir.SourceLocation]mergedMethod
+	instances map[ir.SourceLocation]types.Instance
+	results   map[types.Type]*GoType
+	params    map[ir.SourceLocation]ir.TypeParameter
+	uses      map[ir.SourceLocation]types.Object
+}
+
+func (s *inferenceState) Release() { *s = inferenceState{} }
 
 func (c *checker) Release() {
 	if c.index != nil {
@@ -87,20 +94,20 @@ func (c *checker) init(ctx context.Context, index *ir.Index) error {
 		return err
 	}
 	*c = checker{
+		inferenceState: inferenceState{
+			packages:  map[packageView]*types.Package{},
+			merged:    map[ir.SourceLocation]mergedMethod{},
+			instances: map[ir.SourceLocation]types.Instance{},
+			results:   map[types.Type]*GoType{},
+			params:    map[ir.SourceLocation]ir.TypeParameter{},
+			uses:      map[ir.SourceLocation]types.Object{},
+		},
 		ctx:             ctx,
 		index:           packages,
 		fset:            token.NewFileSet(),
-		files:           map[string]*ast.File{},
 		decls:           map[token.Pos]Ref{},
-		packages:        map[packageView]*types.Package{},
-		libraries:       map[string]*types.Package{},
 		selected:        map[ir.SourceLocation]*types.Selection{},
-		merged:          map[ir.SourceLocation]mergedMethod{},
-		instances:       map[ir.SourceLocation]types.Instance{},
-		results:         map[types.Type]*GoType{},
-		params:          map[ir.SourceLocation]ir.TypeParameter{},
 		defs:            map[Ref]types.Object{},
-		uses:            map[ir.SourceLocation]types.Object{},
 		selectionGaps:   map[ir.SourceLocation]selectionGap{},
 		keys:            map[ir.SourceLocation]literalKey{},
 		applications:    map[ir.SourceLocation]application{},
@@ -426,26 +433,39 @@ func (c *checker) resultShape(t types.Type) *GoType {
 	return shape
 }
 
+// One loader shares syntax between production, test and recursively imported
+// packages. The checker has no reference back to the loader or its ASTs.
+// +link=component://docs/frontend/go.md#检查器的生命周期
+type packageLoader struct {
+	*checker
+	files     map[string]*ast.File
+	libraries map[string]*types.Package
+}
+
+func (c *checker) loader() *packageLoader {
+	return &packageLoader{checker: c, files: make(map[string]*ast.File), libraries: make(map[string]*types.Package)}
+}
+
 // +spec=Admitted production packages take precedence over signature models.
 // Never load host packages or test declarations to fill missing source.
 // +link=component://docs/frontend/go.md#语言能力与限制
 type packageImports struct {
-	checker *checker
-	roots   map[string]Ref
+	loader *packageLoader
+	roots  map[string]Ref
 }
 
 func (i packageImports) Import(path string) (*types.Package, error) {
 	if root, ok := i.roots[path]; ok {
-		if pkg := i.checker.check(packageView{root: root}); pkg != nil {
+		if pkg := i.loader.check(packageView{root: root}); pkg != nil {
 			return pkg, nil
 		}
 	} else if src := librarySignatures[path]; src != "" {
-		return i.checker.library(path, src)
+		return i.loader.library(path, src)
 	}
 	return nil, fmt.Errorf("package %q unavailable in snapshot", path)
 }
 
-func (c *checker) parse(f Facts) *ast.File {
+func (c *packageLoader) parse(f Facts) *ast.File {
 	if file := c.files[f.Path]; file != nil {
 		return file
 	}
@@ -470,14 +490,14 @@ func (c *checker) parse(f Facts) *ast.File {
 	return file
 }
 
-func (c *checker) check(view packageView) *types.Package {
+func (c *packageLoader) check(view packageView) *types.Package {
 	if pkg, seen := c.packages[view]; seen {
 		return pkg
 	}
 	// Recursive imports see an unavailable package, never a half-built scope.
 	c.packages[view] = nil
 	var files []*ast.File
-	imports := packageImports{checker: c, roots: map[string]Ref{}}
+	imports := packageImports{loader: c, roots: map[string]Ref{}}
 	for path := range c.index.packageFiles(view) {
 		if c.ctx.Err() != nil {
 			return nil

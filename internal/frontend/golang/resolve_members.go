@@ -72,6 +72,7 @@ func (m *methodIndex) visitSelectors(ctx context.Context, paths []string, consum
 }
 
 func (c *checker) members(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	defer func() { c.selectionGaps = nil }()
 	methods := c.methodsFor(g)
 	return methods.visitSelectors(ctx, paths, func(f Facts, at Span, name string, receivers []*GoType) error {
 		if err := ctx.Err(); err != nil {

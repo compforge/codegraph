@@ -61,7 +61,7 @@ func Boot(){
 	Constrained(nil,nil)
 }`
 	c, view := testChecker(t, map[string]string{"a.go": source})
-	c.check(view)
+	c.loader().check(view)
 	want := map[string]callValidity{
 		"s.Apply(Run,200+100)":           callRejected,
 		"s.Incomplete(Run,missing)":      callUnknown,
