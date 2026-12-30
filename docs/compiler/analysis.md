@@ -342,7 +342,7 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 `type Record = Item` 和 `type Item = Entry` 分别引入一个可以导航的声明。Frontend 在右侧完整表示一个类型名称时，
 给名称末端的引用标记 `Reference.AliasTarget`。括号和路径限定符不改变这个判断，类型实参、指针、数组和联合等构造则需要独立求值。
 
-[名称绑定](../../internal/ir/bindings.go)沿用当前的作用域和导入结果。只有唯一目标是仓内类型声明时，
+[名称绑定](../../internal/ir/type_aliases.go)沿用当前的作用域和导入结果。只有唯一目标是仓内类型声明时，
 才从别名声明写出一条 `aliases` 边，记录右侧名称位置、绑定置信度和 `type_alias` 依据。
 例如 `Record ─aliases→ Item ─aliases→ Entry` 保留中间的 `Item`。类型位置仍生成 `uses_type`，
 文档和目录的依赖汇总只采纳后者。指向外部库、缺少声明或存在多个候选时，保留已有的引用证据。
@@ -351,7 +351,7 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 找不到时，用 `Index.DirectTypeAlias` 读取当前图中的一跳绑定，沿途保留最弱的置信度。
 `Record → Item → Entry` 中，`Entry.id` 对 `Record` 仍是直接成员。只有经过 `extends` 才算继承。
 如果直接路径与继承路径指向同一声明，合并候选时保留直接可达性和最强的路径证据。
-别名可以在层级索引建好之后才完成绑定，查询直接读本轮的边，无需重建层级或复制成员。
+别名可以在层级索引建好之后才完成绑定，查询沿[节点上的直接绑定](../ir/README.md#直接类型别名完整性)读取本轮的边，无需重建层级或复制成员。
 
 [`Index.ResolveTypeAlias`](../../internal/ir/nodes.go) 沿直接边查询终点。只有到达一个非别名的类型声明时才返回该声明。
 如果中间缺少直接边、出现冲突或形成循环，查询无法证明终点。已绑定的直接边仍可用于导航。

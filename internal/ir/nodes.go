@@ -22,6 +22,7 @@ type Node struct {
 	// Local marks a non-callable variable or constant outside module and namespace scope.
 	Local                         bool
 	Binding                       *ModuleBinding
+	Alias                         *AliasBinding
 	Name, QualifiedName, Language string
 	Location                      *SourceLocation
 	NameLocation                  *SourceLocation
@@ -83,7 +84,6 @@ type Index struct {
 
 	members      map[Ref]map[string][]Ref
 	constructors map[Ref][]Ref
-	typeAliases  map[Ref]int // direct edge ordinal, negative for conflicting targets
 	// Occurrences stays nil until dependency finalization succeeds.
 	Occurrences map[string][]Occurrence
 
@@ -116,35 +116,6 @@ func (x *Index) RegisterNodes(o Organization) {
 	}
 }
 
-// DirectTypeAlias reads one unambiguous hop from the current graph.
-// The target may itself be an alias with no known terminal declaration.
-func (x *Index) DirectTypeAlias(ref Ref) (BindingTarget, bool) {
-	id, ok := x.typeAliases[ref]
-	if !ok || id < 0 {
-		return BindingTarget{}, false
-	}
-	e := &x.Edges[id]
-	return BindingTarget{Ref: e.Target, Confidence: e.Confidence}, true
-}
-
-// ResolveTypeAlias follows only direct name bindings. A missing link,
-// conflicting targets or a cycle cannot establish a terminal declaration.
-func (x *Index) ResolveTypeAlias(ref Ref) (Ref, bool) {
-	if x.Nodes[ref].NodeKind != pkg.TypeAlias {
-		return Ref{}, false
-	}
-	seen := map[Ref]bool{}
-	for x.Nodes[ref].NodeKind == pkg.TypeAlias {
-		target, ok := x.DirectTypeAlias(ref)
-		if !ok || seen[ref] {
-			return Ref{}, false
-		}
-		seen[ref] = true
-		ref = target.Ref
-	}
-	return ref, x.Nodes[ref].IsType()
-}
-
 func (x *Index) Add(e Edge) {
 	if x.err != nil {
 		return
@@ -152,25 +123,17 @@ func (x *Index) Add(e Edge) {
 	if !x.registerEdge(e) {
 		return
 	}
-	x.indexRelation(len(x.Edges) - 1)
+	id := len(x.Edges) - 1
+	switch e.RelationKind {
+	case pkg.Aliases:
+		x.indexTypeAlias(id)
+	case pkg.Contains:
+		x.indexMembership(&x.Edges[id])
+	}
 }
 
 // Restore derived lookups from the canonical edges without charging them again.
-func (x *Index) indexRelation(id int) {
-	e := &x.Edges[id]
-	if e.RelationKind == pkg.Aliases && x.Nodes[e.Source].NodeKind == pkg.TypeAlias {
-		if x.typeAliases == nil {
-			x.typeAliases = make(map[Ref]int)
-		}
-		if previous, ok := x.typeAliases[e.Source]; ok && (previous < 0 || x.Edges[previous].Target != e.Target) {
-			id = -1
-		}
-		x.typeAliases[e.Source] = id
-		return
-	}
-	if e.RelationKind != pkg.Contains {
-		return
-	}
+func (x *Index) indexMembership(e *Edge) {
 	member := x.Nodes[e.Target]
 	name := member.Name
 	if x.members[e.Source] == nil {

@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	AmbiguousTarget graph.GapKind = "ambiguous_target"
 	MissingModule   graph.GapKind = "missing_module"
 	MissingBinding  graph.GapKind = "missing_binding"
 	MissingTarget   graph.GapKind = "missing_target"
@@ -71,6 +72,9 @@ var (
 )
 
 func (n Node) Gaps(ctx graph.GapContext) iter.Seq[graph.Gap] {
+	if n.NodeKind == pkg.TypeAlias && n.Alias != nil {
+		return n.Alias.gaps(ctx)
+	}
 	b := n.Binding
 	if n.NodeKind != pkg.Import && (n.NodeKind != pkg.Export || b == nil || b.Site.Import < 0) {
 		return nil
@@ -94,7 +98,7 @@ func (n Node) Gaps(ctx graph.GapContext) iter.Seq[graph.Gap] {
 }
 
 func (e Edge) Gaps(ctx graph.GapContext) iter.Seq[graph.Gap] {
-	if e.RelationKind != pkg.Imports {
+	if e.RelationKind != pkg.Imports && e.RelationKind != pkg.Aliases {
 		return nil
 	}
 	return func(yield func(graph.Gap) bool) {
@@ -112,21 +116,23 @@ func (e Edge) Gaps(ctx graph.GapContext) iter.Seq[graph.Gap] {
 	}
 }
 
-// All language linkers have finished. Evaluate only the elements covered
-// by import rules before dropping compiler inputs or writing a checkpoint.
-// +link=component://docs/ir/README.md#导入完整性
-func (g *Graph) refreshImports() {
-	ctx := graph.GapContext{Through: graph.O2}
+func (p AnalysisPlan) gapContext() graph.GapContext {
 	switch {
-	case g.Plan.StructureOnly:
-		ctx.Through = graph.O0
-	case g.Plan.DemandDriven:
-		ctx.Through = graph.O1
+	case p.StructureOnly:
+		return graph.GapContext{Through: graph.O0}
+	case p.DemandDriven:
+		return graph.GapContext{Through: graph.O1}
+	default:
+		return graph.GapContext{Through: graph.O2}
 	}
+}
+
+// All language linkers have finished. Evaluate bindings before dropping
+// compiler inputs or writing a checkpoint.
+// +link=component://docs/ir/README.md#导入完整性
+func (g *Graph) refreshBindings() {
+	ctx := g.Plan.gapContext()
 	x := g.Index
-	if len(x.imports) == 0 {
-		return
-	}
 	for _, items := range x.ModuleItems {
 		for i := range items {
 			item := &items[i]
@@ -140,7 +146,7 @@ func (g *Graph) refreshImports() {
 	}
 	for i := range x.Edges {
 		e := &x.Edges[i]
-		if e.RelationKind == pkg.Imports {
+		if e.RelationKind == pkg.Imports || e.RelationKind == pkg.Aliases {
 			e.Level = graph.EvaluateLevel(e, ctx)
 		}
 	}

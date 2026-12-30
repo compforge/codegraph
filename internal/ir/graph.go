@@ -107,7 +107,7 @@ func NewGraph(scope AnalysisScope, limits Limits) *Graph {
 // resumed builds. Discard inference caches without resetting work counters.
 // +link=component://docs/ir/README.md#事实的生命周期
 func (g *Graph) FinishPreparation() {
-	g.refreshImports()
+	g.refreshBindings()
 	for _, reads := range g.Preparation.OmittedMemberReads {
 		g.OmittedReadCount += len(reads)
 	}

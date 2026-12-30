@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
+
+	"github.com/compforge/codegraph/pkg"
 )
 
 // Keep the syntax needed by shared dependency passes and View. Store each table in its
@@ -189,6 +191,12 @@ func (d *graphRecord) restore(ctx context.Context) (*Result, error) {
 				return nil, fmt.Errorf("invalid import site for %+v", e.Ref)
 			}
 			b.module = &x.imports[e.Location.Path][b.Site.Import]
+		}
+		if a := e.Alias; a.direct() {
+			if e.NodeKind != pkg.TypeAlias || a.Edge < 0 || a.Edge >= len(x.Edges) ||
+				x.Edges[a.Edge].RelationKind != pkg.Aliases || x.Edges[a.Edge].Source != e.Ref {
+				return nil, fmt.Errorf("invalid alias edge %d for %+v", a.Edge, e.Ref)
+			}
 		}
 		x.Nodes[e.Ref] = e
 	}
