@@ -81,3 +81,40 @@ func TestScheduleIncrementalSearch(t *testing.T) {
 		t.Fatal("search did not finish")
 	}
 }
+
+// +case=Only a known tail that fits in the document budget may be folded.
+// The first batch, open-ended discovery and larger tails keep their boundaries.
+// +link=component://docs/resource.md#文档顺序与资源开销
+func TestScheduleFinalBatch(t *testing.T) {
+	paths := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}
+	for _, tc := range []struct {
+		goal                  analysis.Goal
+		count, initial, limit int
+		batches               []int
+		end                   Action
+	}{
+		{analysis.AllDocuments, 8, 0, 8, []int{1, 2, 5}, Complete},
+		{analysis.RootsOnly, 8, 0, 8, []int{1, 2, 5}, Complete},
+		{analysis.AllDocuments, 9, 0, 9, []int{1, 2, 4, 2}, Complete},
+		{analysis.AllDocuments, 8, 7, 8, []int{7, 1}, Complete},
+		{analysis.AllDocuments, 8, 0, 7, []int{1, 2, 4}, Exhausted},
+		{analysis.Dependencies, 8, 0, 8, []int{1, 2, 4, 1}, Complete},
+	} {
+		input := Input{Goal: tc.goal, InitialBatchSize: tc.initial, MaxDocuments: tc.limit}
+		if tc.goal == analysis.AllDocuments {
+			input.Documents = slices.Clone(paths[:tc.count])
+		} else {
+			input.Roots = slices.Clone(paths[:tc.count])
+		}
+		s := New(input)
+		for _, n := range tc.batches {
+			if s.Next() != Compile || len(s.Wave()) != n || len(s.Wave()) != 0 {
+				t.Fatalf("%+v: expected batch of %d, pending=%v", tc, n, s.Pending())
+			}
+			s.Commit(nil)
+		}
+		if s.Next() != tc.end || !slices.Equal(s.Pending(), paths[tc.limit:tc.count]) {
+			t.Fatalf("%+v: end=%v pending=%v", tc, s.Next(), s.Pending())
+		}
+	}
+}

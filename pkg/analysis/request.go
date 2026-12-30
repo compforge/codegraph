@@ -41,7 +41,8 @@ type Request struct {
 	Goal  Goal
 	// Level defaults to the session level.
 	Level Level
-	// InitialBatchSize defaults to one. Later batches double in size.
+	// InitialBatchSize defaults to one. Later batches grow geometrically.
+	// RootsOnly and AllDocuments may absorb a small final batch.
 	InitialBatchSize int
 }
 

@@ -345,3 +345,22 @@ func TestSessionEmptyScope(t *testing.T) {
 		t.Fatalf("empty request: calls=%d status=%s err=%v", calls, r.Status, err)
 	}
 }
+
+// +case=A failed combined final batch cannot publish its successful prefix.
+// +link=component://docs/analysis.md#分批发布
+func TestSessionFinalBatchFailure(t *testing.T) {
+	names := []string{"a.ts", "b.ts", "c.ts", "d.ts", "e.ts", "f.ts", "g.ts", "h.ts"}
+	src := &recordingSource{files: map[string]Document{}}
+	for _, p := range names[:7] {
+		src.files[p] = Document{Path: p, Content: []byte("export {}")}
+	}
+	s := openSession(t, analysis.Snapshot{ID: "revision", Documents: names}, src, Options{})
+	var published []int
+	g, r, err := s.Stream(t.Context(), analysis.Request{Goal: analysis.AllDocuments}, func(_ *graph.Graph, r analysis.Report) {
+		published = append(published, r.Materials.Submitted)
+	})
+	if !errors.Is(err, fs.ErrNotExist) || g == nil || r.Status != analysis.Partial ||
+		!slices.Equal(published, []int{1, 3}) || !slices.Equal(r.Documents, names[:3]) || !slices.Equal(r.Pending, names[3:]) {
+		t.Fatalf("published=%v documents=%v pending=%v err=%v", published, r.Documents, r.Pending, err)
+	}
+}

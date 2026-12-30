@@ -34,7 +34,7 @@ type callerSearch struct {
 func (v *searchScope) callerSearch(ctx context.Context, root string) (*callerSearch, error) {
 	s := v.session
 	search := &callerSearch{scope: v, language: frontend.Detect(root)}
-	var sources []string
+	var paths []string
 	for name := range v.candidates {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -42,21 +42,58 @@ func (v *searchScope) callerSearch(ctx context.Context, root string) (*callerSea
 		if !v.allows(name) || !frontend.ReferenceInput(search.language, name) {
 			continue
 		}
+		// Keep manifests at the front without copying the full source list.
+		paths = append(paths, name)
 		if frontend.IsManifest(name) {
-			search.paths = append(search.paths, name)
-		} else {
-			sources = append(sources, name)
+			last := len(paths) - 1
+			paths[search.manifests], paths[last] = name, paths[search.manifests]
+			search.manifests++
 		}
 	}
-	slices.Sort(search.paths)
-	slices.Sort(sources)
-	search.manifests = len(search.paths)
-	search.paths = append(search.paths, sources...)
+	slices.Sort(paths[:search.manifests])
+	if sources := paths[search.manifests:]; len(sources) > 1 {
+		entries, err := v.scanEntrypoints(ctx)
+		if err != nil {
+			return nil, err
+		}
+		scheduler.OrderDocuments(sources, entries)
+	}
+	search.paths = paths
 	search.cached = s.references != nil && slices.Equal(search.paths, s.references.paths)
 	if search.cached {
 		search.next = len(search.paths)
 	}
 	return search, nil
+}
+
+// Use a stable order independent of the queried symbol so the same visible
+// files always form the same index key. The scheduler only reorders already
+// eligible sources, after the separate manifest prefix.
+// +link=component://docs/engine.md#反向查找调用者
+func (v *searchScope) scanEntrypoints(ctx context.Context) ([]string, error) {
+	components := v.session.config.resolution.Components
+	var dirs []string
+	for root, c := range components {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if len(c.Entrypoints) > 0 && (len(v.components) == 0 || v.components[root]) {
+			dirs = append(dirs, root)
+		}
+	}
+	slices.Sort(dirs)
+	var paths []string
+	for _, dir := range dirs {
+		for _, name := range components[dir].Entrypoints {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if v.allows(name) {
+				paths = append(paths, name)
+			}
+		}
+	}
+	return paths, nil
 }
 
 // A cold lookup reads some paths for indexing only, others again to

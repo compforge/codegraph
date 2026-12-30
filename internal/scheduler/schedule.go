@@ -86,6 +86,14 @@ func (s *Schedule) Commit(diagnostics []pkg.Diagnostic) {
 	n := s.commit(diagnostics)
 	s.remaining -= n
 	s.size = min(s.remaining, 2*n)
+	// +spec=Only a fixed workset can fold a small final batch into the
+	// next publication. Keep the first publication and the document cap.
+	// +link=component://docs/resource.md#文档顺序与资源开销
+	if !s.DiscoverImports() && s.Len() <= s.remaining {
+		if tail := s.Len() - s.size; tail > 0 && tail <= s.size/4 {
+			s.size = s.Len()
+		}
+	}
 	// Yield on the first reverse candidate, even if the initial publication
 	// also proposed forward imports. Later scans fill a geometric batch.
 	if !s.published {
