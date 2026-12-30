@@ -251,7 +251,7 @@ func (g *batchQueue) extractForAnalysis(ctx context.Context, doc Document) (ir.F
 	if g.excludedMaterial(doc) != "" || !g.parsesDocument(doc) {
 		return documentFacts(doc), nil
 	}
-	f, err := g.extractor.extract(ctx, extractionInput{document: doc})
+	f, err := g.extractor.extract(ctx, extractionInput{document: doc, transient: g.cacheReadOnly})
 	if err != nil {
 		return ir.Facts{}, err
 	}

@@ -114,6 +114,14 @@ func (s *Schedule) Next() Action {
 // discovered imports. The queue retains them until Commit.
 func (s *Schedule) Wave() []string { return s.reserve(s.size) }
 
+// FinalBatch is checked after the last wave and its import proposals.
+// A reverse scan can still add work. Reaching the document cap ends
+// compilation without claiming that every pending path was covered.
+// +link=component://docs/resource.md#文档顺序与资源开销
+func (s *Schedule) FinalBatch() bool {
+	return !s.scanning && (s.staged == s.Len() || s.staged == s.remaining)
+}
+
 func (s *Schedule) Commit(missing MissingImports) {
 	n := s.commit(missing)
 	s.remaining -= n

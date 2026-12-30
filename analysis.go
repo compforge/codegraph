@@ -19,7 +19,8 @@ func Analyze(ctx context.Context, snapshot string, documents []Document, opts Op
 type DocumentSource = engine.DocumentSource
 
 // Session shares extraction facts across independent analyses of one snapshot.
-// Each request binds its own input set. Release waits for an active request.
+// All requests reuse cache hits. The analysis.All goal only admits new entries
+// when the caller supplies Options.ExtractionCache. Release waits for active work.
 type Session = engine.Session
 
 // NewSession indexes paths without reading source bytes. Options.Scope is

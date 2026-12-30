@@ -18,10 +18,12 @@ type DocumentSource interface {
 }
 
 // Session shares extraction facts across independent analyses of one snapshot.
-// Each request binds its own input set. Release waits for an active request.
+// All requests reuse cache hits. The analysis.All goal only admits new entries
+// when the caller supplies Options.ExtractionCache. Release waits for active work.
 type Session struct {
 	gate       chan struct{}
 	config     analysisConfig
+	ownsCache  bool
 	source     DocumentSource
 	catalog    snapshotPaths
 	seen       map[string]MaterialKey
@@ -59,11 +61,12 @@ func NewSession(snapshot analysis.Snapshot, source DocumentSource, opts Options)
 		}
 	}
 	return &Session{
-		gate:    make(chan struct{}, 1),
-		config:  config,
-		source:  source,
-		catalog: catalog,
-		seen:    make(map[string]MaterialKey),
+		gate:      make(chan struct{}, 1),
+		config:    config,
+		ownsCache: opts.ExtractionCache == nil,
+		source:    source,
+		catalog:   catalog,
+		seen:      make(map[string]MaterialKey),
 	}, nil
 }
 
@@ -125,6 +128,10 @@ func (s *Session) Stream(ctx context.Context, req analysis.Request, publish func
 	if err != nil {
 		return nil, failed, err
 	}
+	// +spec=An exhaustive request can reuse warm facts without turning
+	// the entire snapshot into a session cache. Explicit caches own admission.
+	// +link=component://docs/analysis.md#同一快照上的多次请求
+	b.cacheReadOnly = s.ownsCache && req.Goal == analysis.All
 	e, err := s.newEvaluator(ctx, req, b)
 	if err != nil {
 		return nil, failed, err

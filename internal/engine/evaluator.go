@@ -102,7 +102,17 @@ func (e *evaluator) advance(ctx context.Context, batch *scheduledBatch) (*graph.
 		}
 	}
 	b := e.batch
-	g, err := b.evaluate(ctx, b.documents, b.failures, batch)
+	// +spec=Transfer the last workset to compilation. The dependency
+	// resolver also borrows the document map. Keep the last publication
+	// and schedule intact until the candidate succeeds.
+	// +link=component://docs/resource.md#文档顺序与资源开销
+	files := b.documents
+	if e.schedule.FinalBatch() {
+		b.documents = nil
+		e.dependencies = nil
+		e.incremental = ir.IncrementalState{}
+	}
+	g, err := b.evaluate(ctx, files, b.failures, batch)
 	if err != nil {
 		return nil, err
 	}
