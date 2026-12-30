@@ -89,9 +89,10 @@ test-python-corpus:
 	$(MAKE) test-corpus CORPUS=python-stdx,agentue,pydump-analyzer
 
 # Install only the pinned compiler oracle; never install target application code.
+RESOURCE_MODE ?= direct
 RESOURCE_ROOT ?= $(CURDIR)
 measure-resources:
-	@go -C tests/verifier run ./cmd/resources -root "$(abspath $(RESOURCE_ROOT))" -level "$(LEVEL)"
+	@go -C tests/verifier run ./cmd/resources -root "$(abspath $(RESOURCE_ROOT))" -level "$(LEVEL)" -mode "$(RESOURCE_MODE)"
 
 setup-typescript-corpus:
 	cd tests/verifier/oracle/typescript && npm ci --ignore-scripts --no-audit --no-fund
