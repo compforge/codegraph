@@ -8,3 +8,7 @@ export type Choice = Item | Record
 export type Wrapped = Box<Item>
 interface T { other: string }
 export type Identity<T> = T
+
+export function read(record: Record) {
+    return record.id
+}

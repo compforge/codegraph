@@ -153,7 +153,8 @@ func (h *TypeHierarchy) Lookup(ctx context.Context, roots []BindingTarget, name 
 	}, limit)
 }
 
-// LookupMember follows bound bases, stopping at a matching declaration on each branch.
+// LookupMember follows direct aliases and bound bases. A matching
+// declaration stops the search on its branch.
 func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget, name string, eligible func(Ref) bool, limit int) ([]MethodTarget, error) {
 	type visit struct {
 		owner     BindingTarget
@@ -163,7 +164,13 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 	for _, root := range roots {
 		queue = append(queue, visit{owner: root})
 	}
-	seen := map[SymbolID]Confidence{}
+	// A longer alias path can reach a symbol directly after a shorter
+	// inherited path. Keep both until the member evidence is combined.
+	type route struct {
+		symbol    SymbolID
+		inherited bool
+	}
+	seen := map[route]Confidence{}
 	targets := map[Ref]int{}
 	var out []MethodTarget
 	for head := 0; head < len(queue); head++ {
@@ -172,10 +179,11 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 		}
 		item := queue[head]
 		symbol := h.index.SymbolOf(item.owner.Ref)
-		if prior, ok := seen[symbol.ID]; ok && prior.AtLeast(item.owner.Confidence) {
+		key := route{symbol.ID, item.inherited}
+		if prior, ok := seen[key]; ok && prior.AtLeast(item.owner.Confidence) {
 			continue
 		}
-		seen[symbol.ID] = item.owner.Confidence
+		seen[key] = item.owner.Confidence
 
 		found := false
 		// A direct member in any contributing declaration shadows the bases
@@ -203,6 +211,13 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 		}
 
 		for _, part := range symbol.Declarations {
+			// +spec=Aliases preserve the receiver's depth. Only an extends
+			// clause can turn a direct member into an inherited member.
+			// +link=component://docs/compiler/analysis.md#直接类型别名
+			if alias, ok := h.index.DirectTypeAlias(part); ok {
+				alias.Confidence = alias.Confidence.Weaker(item.owner.Confidence)
+				queue = append(queue, visit{alias, item.inherited})
+			}
 			for _, e := range h.Clauses(part) {
 				if e.Kind != pkg.Extends {
 					continue

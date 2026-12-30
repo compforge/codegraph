@@ -57,6 +57,20 @@ func TestTypeAliasCheckpoint(t *testing.T) {
 				t.Errorf("%s resolved to %v", name, target)
 			}
 		}
+		for _, name := range []string{"Record", "Left", "Open", "Choice"} {
+			roots := []ir.BindingTarget{{Ref: refs[name], Confidence: ir.Exact}}
+			got, err := graph.Resolution.Hierarchy.LookupMember(t.Context(), roots, "id", func(ir.Ref) bool { return true }, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "Record" {
+				if len(got) != 1 || got[0].Path != "model.ts" || got[0].Inherited {
+					t.Errorf("expected direct Entry.id through Record, got %v", got)
+				}
+			} else if len(got) != 0 {
+				t.Errorf("%s unexpectedly exposed id: %v", name, got)
+			}
+		}
 		if err := Finish(t.Context(), graph, cfg.Limits); err != nil {
 			t.Fatal(err)
 		}

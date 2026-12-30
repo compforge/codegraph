@@ -1,0 +1,33 @@
+description = "Follow direct aliases for fields and methods without promoting a namesake or inheriting methods on a new type"
+
+[[relations]]
+source = "use.go#Run"
+kind = "calls"
+expression = "o.Save()"
+targets = ["model/user.go#User.Save"]
+basis = "receiver_type"
+confidence = "constrained"
+
+[[relations]]
+source = "use.go#Run"
+kind = "reads"
+expression = "ID"
+targets = ["model/user.go#User.ID"]
+
+[[relations]]
+source = "use.go#Separate"
+kind = "calls"
+expression = "d.Save()"
+targets = []
+
+[[relations]]
+source = "use.go#Separate"
+kind = "reads"
+expression = "ID"
+targets = ["model/user.go#User.ID"]
+
+[[relations]]
+source = "use.go#Ambiguous"
+kind = "calls"
+expression = "p.Save()"
+targets = []

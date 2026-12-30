@@ -114,6 +114,17 @@ func (x *Index) RegisterEntities(o Organization) {
 	}
 }
 
+// DirectTypeAlias reads one unambiguous hop from the current graph.
+// The target may itself be an alias with no known terminal declaration.
+func (x *Index) DirectTypeAlias(ref Ref) (BindingTarget, bool) {
+	id, ok := x.typeAliases[ref]
+	if !ok || id < 0 {
+		return BindingTarget{}, false
+	}
+	e := &x.Edges[id]
+	return BindingTarget{Ref: e.Target, Confidence: e.Confidence}, true
+}
+
 // ResolveTypeAlias follows only direct name bindings. A missing link,
 // conflicting targets or a cycle cannot establish a terminal declaration.
 func (x *Index) ResolveTypeAlias(ref Ref) (Ref, bool) {
@@ -122,12 +133,12 @@ func (x *Index) ResolveTypeAlias(ref Ref) (Ref, bool) {
 	}
 	seen := map[Ref]bool{}
 	for x.Entities[ref].Kind == pkg.TypeAlias {
-		id, ok := x.typeAliases[ref]
-		if !ok || id < 0 || seen[ref] {
+		target, ok := x.DirectTypeAlias(ref)
+		if !ok || seen[ref] {
 			return Ref{}, false
 		}
 		seen[ref] = true
-		ref = x.Edges[id].Target
+		ref = target.Ref
 	}
 	return ref, x.Entities[ref].IsType()
 }
