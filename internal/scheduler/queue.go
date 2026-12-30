@@ -52,7 +52,7 @@ func (q *Queue) Next(limit int) []string {
 	if q.staged > 0 && end > q.staged {
 		// The previous wave exhausted all known work. These candidates
 		// have not been through a compiler pass yet.
-		q.rank(nil)
+		q.Rank(nil)
 	}
 	names := q.pending[q.staged:end:end]
 	if q.candidates != nil {
@@ -69,6 +69,7 @@ func (q *Queue) Next(limit int) []string {
 type Proposal struct {
 	Path            string
 	Manifest, Local bool
+	Dependent       bool // Reached by following reverse imports or package membership.
 	Import          Site
 }
 
@@ -90,6 +91,7 @@ func (q *Queue) Propose(p Proposal) {
 	}
 	c.manifest = c.manifest || p.Manifest
 	c.local = c.local || p.Local
+	c.dependent = c.dependent || p.Dependent
 	if p.Import.Path != "" {
 		if c.imports == nil {
 			c.imports = make(map[Site]bool)
@@ -105,6 +107,6 @@ func (q *Queue) Commit(diagnostics []pkg.Diagnostic) int {
 	q.pending = q.pending[n:]
 	q.roots = max(0, q.roots-n)
 	q.staged = 0
-	q.rank(diagnostics)
+	q.Rank(diagnostics)
 	return n
 }

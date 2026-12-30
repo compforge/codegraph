@@ -1,0 +1,137 @@
+package codegraph
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// +case=Every importer of a Go package contributes callers, including a sibling.
+// +link=component://docs/engine.md#反向查找调用者
+func TestSessionCallersGo(t *testing.T) {
+	files := map[string]string{
+		"go.mod":       "module example.org/demo\n",
+		"store/lib.go": "package store\nfunc Save(){}",
+		"store/run.go": "package store\nfunc Run(){ Save() }",
+		"a/use.go":     "package a\nimport s \"example.org/demo/store\"\nfunc Use(){ s.Save() }",
+		"b/use.go":     "package b\nimport \"example.org/demo/store\"\nfunc Use(){ store.Save() }",
+		"other/lib.go": "package other\nfunc Save(){}",
+		"other/lib.py": "def Save(): pass",
+	}
+	s, src := dependencySession(t, files, nil, Options{})
+	g, r, err := s.Analyze(t.Context(), AnalysisRequest{Goal: CallersAt("store/lib.go", strings.Index(files["store/lib.go"], "Save"))})
+	if err != nil || r.Status != AnalysisComplete || slices.Contains(r.Documents, "other/lib.go") || slices.Contains(src.reads, "other/lib.py") {
+		t.Fatalf("status=%s documents=%v reads=%v error=%v", r.Status, r.Documents, src.reads, err)
+	}
+	full, _, err := s.Analyze(t.Context(), AnalysisRequest{Roots: AllDocuments()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, want := g.RelationsTo(r.SubjectID, Calls), full.RelationsTo(r.SubjectID, Calls)
+	if len(got) != 3 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("callers=%+v full=%+v", got, want)
+	}
+}
+
+// +case=Reuse coverage across declarations even if the fact cache cannot
+// hold the scanned files. Changing visible components needs a fresh search.
+// +link=component://docs/analysis.md#按声明查找调用者
+func TestSessionCallersScope(t *testing.T) {
+	files := map[string]string{
+		"lib/api.ts":    "export function save(){}; export function load(){}",
+		"app/run.ts":    "import {save as write} from '../lib/api'; export function run(){ write() }",
+		"app/unused.ts": "export function noop(){}",
+		"other/run.ts":  "import {save} from '../lib/api'; export function run(){ save() }",
+	}
+	cache, err := NewExtractionCache(1, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, src := dependencySession(t, files, []Component{{Root: "lib"}, {Root: "app"}, {Root: "other"}}, Options{ExtractionCache: cache})
+	query := func(name string, count int, components ...string) {
+		t.Helper()
+		src.reads = nil
+		req := AnalysisRequest{Scope: SearchScope{Components: components}, Goal: CallersAt("lib/api.ts", strings.Index(files["lib/api.ts"], name))}
+		g, r, err := s.Analyze(t.Context(), req)
+		if err != nil || r.Status != AnalysisComplete || len(r.Unindexed) > 0 || len(g.RelationsTo(r.SubjectID, Calls)) != count || slices.Contains(r.Documents, "app/unused.ts") {
+			t.Fatalf("name=%s status=%s documents=%v reads=%v err=%v", name, r.Status, r.Documents, src.reads, err)
+		}
+	}
+	query("save", 1, "app", "lib")
+	if slices.Contains(src.reads, "other/run.ts") || !slices.Contains(src.reads, "app/unused.ts") {
+		t.Fatalf("cold reads %v", src.reads)
+	}
+	query("load", 0, "lib", "app")
+	if slices.Contains(src.reads, "app/unused.ts") {
+		t.Fatalf("rescanned %v", src.reads)
+	}
+	query("save", 2)
+	query("save", 0, "lib")
+}
+
+// +case=Only a finished scan can support an empty caller result.
+// +link=component://docs/analysis.md#按声明查找调用者
+func TestSessionCallersInterruption(t *testing.T) {
+	files := map[string]string{"a.ts": "export function save(){}", "z.ts": "import {save} from './a'; function run(){save()}"}
+	for _, tc := range []struct {
+		name  string
+		opts  Options
+		cause error
+	}{
+		{"cancel", Options{}, context.Canceled},
+		{"missing", Options{}, fs.ErrNotExist},
+		{"documents", Options{MaxDocuments: 1}, ErrBuildBudget},
+		{"bytes", Options{MaxSourceBytes: int64(len(files["a.ts"]))}, ErrBuildBudget},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, src := dependencySession(t, files, nil, tc.opts)
+			missing := src.files["z.ts"]
+			if tc.name == "missing" {
+				delete(src.files, "z.ts")
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			req := AnalysisRequest{Goal: CallersAt("a.ts", strings.Index(files["a.ts"], "save"))}
+			var first *Graph
+			req.OnPublish = func(g *Graph, r SessionReport) {
+				first = g
+				if r.Status != AnalysisPartial || !slices.Equal(src.reads, []string{"a.ts"}) || len(r.Unindexed) == 0 {
+					t.Fatalf("first=%+v reads=%v", r, src.reads)
+				}
+				r.Unindexed[len(r.Unindexed)-1] = "modified"
+				if tc.name == "cancel" {
+					cancel()
+				}
+			}
+			g, r, err := s.Analyze(ctx, req)
+			if !errors.Is(err, tc.cause) || g == nil || g != first || r.SubjectID == "" || r.Status != AnalysisPartial || !slices.Contains(r.Unindexed, "z.ts") || s.references != nil {
+				t.Fatalf("status=%s unindexed=%v error=%v", r.Status, r.Unindexed, err)
+			}
+			if tc.name == "missing" {
+				src.files["z.ts"] = missing
+				req.OnPublish = nil
+				g, r, err = s.Analyze(t.Context(), req)
+				if err != nil || r.Status != AnalysisComplete || len(g.RelationsTo(r.SubjectID, Calls)) != 1 {
+					t.Fatalf("retry=%+v error=%v", r, err)
+				}
+			}
+		})
+	}
+}
+
+// +case=Index-only paths and late explicit roots share one material budget.
+// +link=component://docs/analysis.md#按声明查找调用者
+func TestSessionCallersExtraRootBudget(t *testing.T) {
+	files := map[string]string{"a.ts": "export function save(){}", "b.ts": "export function other(){}", "extra.py": "pass"}
+	s, src := dependencySession(t, files, nil, Options{MaxDocuments: 2})
+	g, r, err := s.Analyze(t.Context(), AnalysisRequest{
+		Goal: CallersAt("a.ts", strings.Index(files["a.ts"], "save")), Roots: []Root{DocumentRoot("extra.py")},
+	})
+	if !errors.Is(err, ErrBuildBudget) || g == nil || r.Status != AnalysisPartial || !slices.Equal(r.Pending, []string{"extra.py"}) || len(r.Unindexed) > 0 || slices.Contains(src.reads, "extra.py") {
+		t.Fatalf("reads=%v pending=%v unindexed=%v err=%v", src.reads, r.Pending, r.Unindexed, err)
+	}
+}

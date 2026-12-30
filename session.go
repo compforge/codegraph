@@ -26,11 +26,12 @@ type DocumentSource interface {
 // Session shares extraction facts across independent analyses of one snapshot.
 // Each request binds its own input set. Release waits for an active analysis.
 type Session struct {
-	mu      sync.Mutex
-	config  analysisConfig
-	source  DocumentSource
-	catalog snapshotPaths
-	seen    map[string]MaterialKey
+	mu         sync.Mutex
+	config     analysisConfig
+	source     DocumentSource
+	catalog    snapshotPaths
+	seen       map[string]MaterialKey
+	references *callerIndex
 }
 
 // NewSession indexes paths without reading source bytes. Options.Scope is
@@ -75,6 +76,7 @@ func (s *Session) Release() {
 	s.source = nil
 	s.catalog = nil
 	s.seen = nil
+	s.references = nil
 }
 
 // Analyze publishes cumulative graphs. On interruption it returns the last

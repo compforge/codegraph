@@ -14,18 +14,27 @@ import (
 // used exclusively outside the selected callable's local dependency group.
 // +link=component://docs/engine.md#按声明查找直接调用
 func CalleeImports(ctx context.Context, f ir.Facts, offset int) (ir.ImportDemand, error) {
+	target, err := CallableAt(f, offset)
+	if err != nil {
+		return nil, err
+	}
+	return module.ImportDemand(ctx, f, target)
+}
+
+// CallableAt locates a unique declaration before choosing a search direction.
+func CallableAt(f ir.Facts, offset int) (int, error) {
 	target := -1
 	for i, d := range f.Declarations {
 		if !d.IsCallable() || offset < d.NameSpan.Start || offset >= d.NameSpan.End {
 			continue
 		}
 		if target >= 0 {
-			return nil, fmt.Errorf("ambiguous callable at %s byte %d", f.Path, offset)
+			return -1, fmt.Errorf("ambiguous callable at %s byte %d", f.Path, offset)
 		}
 		target = i
 	}
 	if target < 0 {
-		return nil, fmt.Errorf("no callable declaration name at %s byte %d", f.Path, offset)
+		return -1, fmt.Errorf("no callable declaration name at %s byte %d", f.Path, offset)
 	}
-	return module.ImportDemand(ctx, f, target)
+	return target, nil
 }

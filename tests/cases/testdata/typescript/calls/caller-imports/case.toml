@@ -1,0 +1,18 @@
+description = "Follow a renamed re-export back to its caller and reject a local homonym"
+
+[[relations]]
+source = "run.ts#run"
+kind = "calls"
+expression = "write()"
+targets = ["lib.ts#save"]
+
+[[relations]]
+source = "shadow.ts#other"
+kind = "calls"
+expression = "save()"
+targets = ["shadow.ts#save"]
+
+[[callers]]
+target = "lib.ts#save"
+reads = ["lib.ts", "api.ts", "run.ts", "shadow.ts", "unused.ts"]
+documents = ["api.ts", "lib.ts", "run.ts", "shadow.ts"]

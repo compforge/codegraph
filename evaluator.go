@@ -18,6 +18,9 @@ type evaluator struct {
 	batch        *Batch
 	queue        *scheduler.Queue
 	goal         *AnalysisGoal
+	callers      *callerSearch
+	scanned      map[string]bool
+	scanBytes    int64
 	demand       ir.ImportDemand
 	subjectID    string
 	dependencies *frontend.Dependencies
@@ -28,11 +31,14 @@ type evaluator struct {
 func (e *evaluator) report() SessionReport {
 	r := SessionReport{Status: AnalysisFailed, Pending: e.queue.Pending()}
 	r.Snapshot = e.batch.snapshot
+	if c := e.callers; c != nil {
+		r.Unindexed = slices.Clone(c.paths[c.next:])
+	}
 	if e.published != nil {
 		r.AnalysisReport = e.published.Report()
 		r.SubjectID = e.subjectID
 		r.Status = AnalysisPartial
-		if e.queue.Len() == 0 {
+		if e.queue.Len() == 0 && e.callers == nil {
 			r.Status = AnalysisComplete
 		}
 	}
@@ -55,8 +61,21 @@ func (e *evaluator) run(ctx context.Context, req AnalysisRequest) (*Graph, Sessi
 		}
 		e.published = next
 		n := e.queue.Commit(next.report.Diagnostics)
+		if e.callers != nil && e.callers.cached {
+			if err := e.proposeCallers(ctx); err != nil {
+				return next, e.report(), err
+			}
+		}
 		if req.OnPublish != nil {
 			req.OnPublish(next, e.report())
+		}
+		if e.callers != nil {
+			if err := e.indexCallers(ctx); err != nil {
+				return next, e.report(), fmt.Errorf("index callers of %q: %w", e.goal.path, err)
+			}
+			if err := e.proposeCallers(ctx); err != nil {
+				return next, e.report(), err
+			}
 		}
 		if e.queue.Len() == 0 {
 			return next, e.report(), nil
@@ -110,7 +129,7 @@ func (e *evaluator) stage(ctx context.Context, names []string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		doc, err := e.session.readDocument(ctx, name, b.opts.MaxSourceBytes-total)
+		doc, err := e.readDocument(ctx, name, b.opts.MaxSourceBytes-total)
 		if err != nil {
 			return err
 		}
@@ -123,13 +142,19 @@ func (e *evaluator) stage(ctx context.Context, names []string) error {
 	if goal := e.goal; goal != nil && slices.Contains(names, goal.path) {
 		f, ok := b.documents[goal.path]
 		if !ok {
-			return fmt.Errorf("callee root %q unavailable: %s", goal.path, b.failures[goal.path].Message)
+			return fmt.Errorf("call query root %q unavailable: %s", goal.path, b.failures[goal.path].Message)
 		}
-		demand, err := pipeline.CalleeImports(ctx, f, goal.offset)
-		if err != nil {
-			return err
+		if goal.incoming {
+			if _, err := pipeline.CallableAt(f, goal.offset); err != nil {
+				return err
+			}
+		} else {
+			demand, err := pipeline.CalleeImports(ctx, f, goal.offset)
+			if err != nil {
+				return err
+			}
+			e.demand = demand
 		}
-		e.demand = demand
 	}
 	b.sourceBytes = total
 	return nil

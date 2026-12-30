@@ -32,3 +32,18 @@ func TestRankByCurrentEvidence(t *testing.T) {
 		t.Fatalf("after gaps cleared = %v", got)
 	}
 }
+
+// +case=An import chain outweighs a local name match. Duplicate paths
+// still occupy just one slot behind the configuration files.
+// +link=component://docs/engine.md#反向查找调用者
+func TestRankReverseImports(t *testing.T) {
+	q := New(nil, func(string) bool { return true })
+	q.Propose(Proposal{Path: "a", Local: true})
+	q.Propose(Proposal{Path: "z"})
+	q.Propose(Proposal{Path: "z", Dependent: true})
+	q.Propose(Proposal{Path: "config", Manifest: true})
+	q.Rank(nil)
+	if got := q.Pending(); !slices.Equal(got, []string{"config", "z", "a"}) {
+		t.Fatalf("candidates=%v", got)
+	}
+}

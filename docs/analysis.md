@@ -7,6 +7,7 @@
 |---|---|
 | 已知快照路径，按请求读取一份或多份材料 | [`Session.Analyze`](#同一快照上的多次请求) |
 | 给定声明名的位置，查询它直接调用的符号 | [`CalleesAt`](#按声明查找直接调用) |
+| 给定声明名的位置，在限定范围内查找直接调用者 | [`CallersAt`](#按声明查找调用者) |
 | 已确定同一快照的全部或部分 Document | `Analyze` |
 | 给定种子和候选，按依赖选择补充文件 | [`AnalyzeLocal`](#按种子-document-构建局部图) |
 | 自行提取、检查 Facts 或提供解析上下文 | [`Extractor` 与 `Batch.Analyze`](#独立提取与构图) |
@@ -46,7 +47,7 @@ if err != nil { return err }
 - `Options.Scope` 限制整场会话可访问的路径。请求的 `SearchScope.Components` 按最深归属匹配组件根，`Documents` 精确匹配文件。每组内取并集，组间取交集。空组不限制范围。
 - 未指定 `Goal` 时必须给出 `Roots`。显式根必须在范围内，去重后保留首次出现的顺序。`AllDocuments()` 单独使用，选中范围内全部文档并按路径排序。未知路径或组件在首次读取前报错。
 - `Level` 控制本轮分析深度，省略时继承会话配置。每批都使用相同的分析级别。
-- 会话串行处理请求，只共享原始 Facts 和快照上下文。每轮在选中的材料上重新绑定。默认缓存受文件数与源码字节上限约束，可通过 `Options.ExtractionCache` 提供独立预算。未缓存的文件重读时校验内容身份。
+- 会话串行处理请求，共享原始 Facts、快照上下文和最近一个完整的反向索引。每轮在选中的材料上重新绑定。默认缓存受文件数与源码字节上限约束，可通过 `Options.ExtractionCache` 提供独立预算。未缓存的文件重读时校验内容身份。
 - 同一版本的内容必须稳定。源码变化时创建新的 Session。调用 `Release` 释放会话持有的引用，已经返回的图和调用方提供的缓存仍然可用。
 
 ## 按静态导入补充文档
@@ -104,6 +105,30 @@ calls := graph.RelationsFrom(report.SubjectID, codegraph.Calls)
   查询同一文件的另一个声明时重新指定目标，Session 可复用提取结果。
   [导入选择规则](engine.md#按声明查找直接调用)只裁剪入口文件的导入，遇到缺失的词法信息时保留全部候选。
 
+## 按声明查找调用者
+
+`CallersAt` 和 `CalleesAt` 使用相同的声明位置、级别和根路径约束。查调用者时，搜索范围应同时包含声明和可能调用它的组件。
+
+```go
+graph, report, err := session.Analyze(ctx, codegraph.AnalysisRequest{
+    Scope: codegraph.SearchScope{Components: []string{"app", "lib"}},
+    Goal:  codegraph.CallersAt("lib/store.go", offset),
+    Level: codegraph.O1,
+})
+if err != nil { return err }
+callers := graph.RelationsTo(report.SubjectID, codegraph.Calls)
+```
+
+- 冷查询默认先发布声明文件，再检查范围内同一语言的源码和相关清单。JavaScript 和 TypeScript 共享范围。
+  [反向索引](engine.md#反向查找调用者)筛选出需要求解的候选，Compiler 在候选和依赖中确认调用。
+  例如[重导出案例](../tests/cases/testdata/typescript/calls/caller-imports/)读取五个文件，四个进入求解。
+  同名的局部调用指向它自己的声明，未使用的文件只参与扫描。
+- 索引覆盖的路径集合完全相同时，下一次查询可以换目标并复用索引。常规提取缓存容量不足时，入选文件可能需要重读。
+  本次请求扫描和求解的材料按路径去重，共用 `MaxDocuments` 和 `MaxSourceBytes`。
+- `Unindexed` 列出尚未完成反向索引的路径，`Pending` 列出已调度但尚未发布的路径。二者可能重叠。
+  如扫描被取消、读取失败或超出预算，保留最近发布的图和错误。只有最终状态为 `AnalysisComplete` 时，
+  才能将空入边解读为指定范围和分析级别内未发现静态调用者。动态分派和缺失的外部源码仍受[静态分析边界](static-analysis-limits.md)限制。
+
 ## 分批发布
 
 `Session.Analyze` 按请求顺序读取材料。默认第一批读一份文档，此后每批数量翻倍，最后一批按剩余路径和文件额度收窄。
@@ -134,7 +159,7 @@ return err
 | `AnalysisPartial` | 本次最近一批成功发布的累计结果 | 中断原因 |
 | `AnalysisFailed` | nil，本次尚未成功发布 | 首批或请求校验错误 |
 
-回调中的 `AnalysisPartial` 表示仍有后续批次。最终返回时可用 `errors.Is` 区分取消、预算耗尽和读取错误。
+回调中的 `AnalysisPartial` 表示仍有工作。反向扫描未发现新候选时无需再发布图，以最终返回的状态为准。最终返回时可用 `errors.Is` 区分取消、预算耗尽和读取错误。
 `Pending` 包含已调度且尚未发布的全部路径，包括失败批次内已经读取的路径。请求校验失败时尚无有效的路径列表。
 报告内嵌的 `AnalysisReport` 与本次图对应。已处理但被准入规则排除或产生解析诊断的文件计入 `Materials`，
 不会反复加入 `Pending`。覆盖完整不保证每个使用位置都能解析到目标。
