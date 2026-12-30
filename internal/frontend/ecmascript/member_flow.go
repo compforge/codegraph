@@ -145,7 +145,7 @@ func (r *flowReader) memberStore(recv *ast.Node) ir.MemberStore {
 func (r *flowReader) member(out []ir.FlowAction, site Span, kind ir.AccessKind) []ir.FlowAction {
 	v := r.f.Values
 	expr := v.Values[site]
-	receiver := r.origins[expr.Input]
+	receiver := v.Origins[expr.Input]
 	root := receiver.Root
 	instance := r.instance != nil && root == r.instance.owner
 	if instance && !r.instance.fields[expr.Name] {
@@ -162,7 +162,7 @@ func (r *flowReader) member(out []ir.FlowAction, site Span, kind ir.AccessKind) 
 	if kind != ir.StoreName {
 		// Keep the object observed by an earlier alias. A subsequent
 		// straight-line RHS is a candidate until the CFG confirms it.
-		field := r.origins[v.Literals[root].Fields[expr.Name].Value]
+		field := v.Origins[v.Literals[root].Fields[expr.Name].Value]
 		// +spec=Each method starts with its own instance field values.
 		// An arrow captures those slots. A later store replaces only the
 		// selected slot, leaving earlier copies on their original object.
@@ -179,7 +179,7 @@ func (r *flowReader) member(out []ir.FlowAction, site Span, kind ir.AccessKind) 
 			stable = store.End == 0 || v.Evaluations[store].Direct
 			if stable && store.End != 0 {
 				path.Store = store
-				field = r.origins[v.WriteSources[store]]
+				field = v.Origins[v.WriteSources[store]]
 			}
 		}
 		if field.Root.End != 0 || field.Read.End != 0 || receiver.Read.End != 0 {
@@ -187,7 +187,7 @@ func (r *flowReader) member(out []ir.FlowAction, site Span, kind ir.AccessKind) 
 			if stable {
 				value.Root, path.Initializer = field.Root, field.Read
 			}
-			r.origins[site] = value
+			v.Origins[site] = value
 		}
 	}
 	if path != (ir.MemberPath{}) {
@@ -248,9 +248,9 @@ func (r *flowReader) destructure(out []ir.FlowAction, pattern *ast.Node, input S
 		// shape, while subsequent stores affect only this binding.
 		if item.AsBindingElement().DotDotDotToken != nil && ast.IsIdentifier(item.Name()) {
 			name := r.span(item.Name())
-			r.origins[name] = ir.ObjectOrigin{Root: name}
+			v.Origins[name] = ir.ObjectOrigin{Root: name}
 			if excluded != nil {
-				for _, key := range r.written[r.origins[input].Root] {
+				for _, key := range r.written[v.Origins[input].Root] {
 					if excluded[key] {
 						continue
 					}
@@ -258,7 +258,7 @@ func (r *flowReader) destructure(out []ir.FlowAction, pattern *ast.Node, input S
 						r.syntax.rest = map[Span]Span{}
 					}
 					r.syntax.rest[name] = input
-					out = append(out, ir.FlowAccess{Variable: r.slot(r.origins[input].Root, key), Span: name, Kind: ir.LoadName, Snapshot: true})
+					out = append(out, ir.FlowAccess{Variable: r.slot(v.Origins[input].Root, key), Span: name, Kind: ir.LoadName, Snapshot: true})
 				}
 			}
 			out = r.access(out, item.Name(), ir.StoreName)
@@ -295,7 +295,7 @@ func (r *flowReader) destructure(out []ir.FlowAction, pattern *ast.Node, input S
 			}
 			if site != at {
 				r.write(site, at)
-				r.origins[site] = r.origins[at]
+				v.CopyOrigin(site, at)
 			}
 			out = r.access(out, name, ir.StoreName)
 		}
@@ -314,7 +314,7 @@ func (r *flowReader) recordAssignment(n, left, right *ast.Node) {
 	v := r.f.Values
 	direct := directStatement(n)
 	r.evaluated(site, ir.Evaluation{Direct: direct})
-	if direct && r.parameters[v.MemberRoots[site]] && r.parameters[r.origins[r.span(right)].Root] && soleStatement(n) {
+	if direct && r.parameters[v.MemberRoots[site]] && r.parameters[v.Origins[r.span(right)].Root] && soleStatement(n) {
 		v.MemberWrites[site] = ir.MemberStore{Setter: true}
 		if ast.IsIdentifier(left.Expression()) && ast.IsIdentifier(right) {
 			fn := n.Parent.Parent.Parent
@@ -331,7 +331,7 @@ func (r *flowReader) forwarder(call *ast.Node) bool {
 		return false
 	}
 	for _, arg := range call.Arguments() {
-		if !ast.IsIdentifier(arg) || !r.parameters[r.origins[r.span(arg)].Root] {
+		if !ast.IsIdentifier(arg) || !r.parameters[r.f.Values.Origins[r.span(arg)].Root] {
 			return false
 		}
 	}

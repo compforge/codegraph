@@ -164,8 +164,14 @@ func TestResourceReferenceSupplement(t *testing.T) {
 
 func TestResourceReferenceCacheAndRuleIsolation(t *testing.T) {
 	e := newTestExtractor(t, nil)
-	facts := extractTestFacts(t, e, "src/view.ts", `import {locate} from 'asset-kit';locate(0,'./template.html',import.meta.url)`)
-	if len(facts.Invocations) != 1 || facts.Invocations[0].Target.Module != "asset-kit" || facts.Invocations[0].Arguments[1].Literal == nil {
+	// A tagged template has a call site but no positional argument record.
+	const src = "import {locate} from 'asset-kit'; tag`hello`; locate(0,'./template.html',import.meta.url)"
+	facts := extractTestFacts(t, e, "src/view.ts", src)
+	if len(facts.Invocations) != 1 {
+		t.Fatal(facts.Invocations)
+	}
+	inv := facts.Invocations[0]
+	if inv.Name != "locate" || inv.Location.StartByte != strings.LastIndex(src, "locate") || inv.Target == nil || inv.Target.Module != "asset-kit" || inv.Arguments[1].Literal == nil {
 		t.Fatal(facts.Invocations)
 	}
 	facts.Invocations[0].Target.Module = "mutated"

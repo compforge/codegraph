@@ -61,7 +61,7 @@ func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error)
 		Values: map[Span]ir.ValueExpr{}, ParameterSites: map[Span][]Span{},
 		Arguments: map[Span][]Span{}, FixedArity: true,
 	}
-	d.visit(file.AsNode(), 0, -1)
+	d.collectSyntax()
 	d.projectModule(&f)
 	syntax.CollectLexicalImports(d.layout, &f)
 	f.Lexical = d.AnalyzeScopes(d.layout)
@@ -71,7 +71,8 @@ func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error)
 	d.bindNamespaceUses(&f)
 	for i := range f.Invocations {
 		inv := &f.Invocations[i]
-		inv.Target = invocationTarget(f, inv.Name, inv.Receiver, inv.Span)
+		call := &f.Calls[inv.Ordinal]
+		inv.Target = invocationTarget(f, call.Name, call.Receiver, call.Span)
 	}
 	if time.Since(start) >= timeout {
 		return f, context.DeadlineExceeded

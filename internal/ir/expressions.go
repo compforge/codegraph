@@ -60,6 +60,17 @@ type ObjectOrigin struct {
 	Read Span
 }
 
+// CopyOrigin propagates an object or a member read. Copying an unknown
+// source must also invalidate a previously known destination.
+// +link=component://docs/compiler/analysis.md#成员值流
+func (v *ValueFlow) CopyOrigin(dst, src Span) {
+	if origin := v.Origins[src]; origin != (ObjectOrigin{}) {
+		v.Origins[dst] = origin
+	} else {
+		delete(v.Origins, dst)
+	}
+}
+
 type MemberStore struct {
 	Setter bool // A sole unconditional assignment between simple parameters.
 	// ConstructedClass owns a constructor's write through this. PrototypeOf

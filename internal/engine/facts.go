@@ -220,12 +220,13 @@ func projectFacts(f ir.Facts) (Facts, error) {
 		}
 		out.ExportItems = append(out.ExportItems, item)
 	}
-	for _, call := range f.Invocations {
-		item := FactInvocation{Name: call.Name, Receiver: call.Receiver, Constructor: call.Constructor, Location: emission.Location(source, call.Span), Owner: call.Owner}
-		if call.Target != nil {
-			item.Target = &Callable{Module: call.Target.Module, Name: call.Target.Name}
+	for _, inv := range f.Invocations {
+		call := &f.Calls[inv.Ordinal]
+		item := FactInvocation{Name: call.Name, Receiver: call.Receiver, Constructor: inv.Constructor, Location: emission.Location(source, call.Span), Owner: inv.Owner}
+		if inv.Target != nil {
+			item.Target = &Callable{Module: inv.Target.Module, Name: inv.Target.Name}
 		}
-		for _, arg := range call.Arguments {
+		for _, arg := range inv.Arguments {
 			value := FactArgument{Spread: arg.Spread, Text: arg.Text, ModuleURL: arg.ModuleURL, Location: emission.Location(source, arg.Span)}
 			if arg.Literal != nil {
 				literal := *arg.Literal

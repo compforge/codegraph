@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -164,20 +165,27 @@ func (c *ExtractionCache) get(key MaterialKey) (ir.Facts, bool) {
 	return facts, ok
 }
 
-func (c *ExtractionCache) put(key MaterialKey, facts ir.Facts) {
+// The first admission owns the shared backing arrays. Callers keep the same
+// facts as later cache hits even when two extractions race.
+// +link=component://docs/resource.md#单文档事实的存储
+func (c *ExtractionCache) intern(key MaterialKey, facts ir.Facts) ir.Facts {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, exists := c.entries[key]; exists {
-		return
+	if cached, exists := c.entries[key]; exists {
+		return cached
 	}
 	size := int64(len(facts.Source) + len(facts.Gitlink) + len(facts.Symlink))
 	if len(c.entries) >= c.maxDocuments || size > c.maxSourceBytes-c.sourceBytes {
-		return
+		return facts
 	}
-	// Raw facts are immutable after extraction. Each Graph creates its own
-	// binding index, and the public Facts projection returns independent values.
+	// Declaration ordinals are assigned during traversal. Only pay for a
+	// copy when at least a quarter of the retained array would be unused.
+	if d := facts.Declarations; len(d)*4 <= cap(d)*3 {
+		facts.Declarations = slices.Clone(d)
+	}
 	c.entries[key] = facts
 	c.sourceBytes += size
+	return facts
 }
 
 // extractMaterial owns classification and raw extraction only. Callers own
@@ -212,7 +220,7 @@ func (g *Extractor) extractMaterial(ctx context.Context, input extractionInput) 
 		return ir.Facts{}, err
 	}
 	if g.opts.Cache != nil && !input.transient {
-		g.opts.Cache.put(input.Key(), facts)
+		facts = g.opts.Cache.intern(input.Key(), facts)
 	}
 	return facts, nil
 }

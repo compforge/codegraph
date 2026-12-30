@@ -1,0 +1,13 @@
+description = "Keep the tag and the following ordinary call at their own source sites"
+
+[[relations]]
+source = "app.ts#run.message"
+kind = "calls"
+expression = "format`hello`"
+targets = ["lib.ts#format"]
+
+[[relations]]
+source = "app.ts#run"
+kind = "calls"
+expression = "save(message)"
+targets = ["lib.ts#save"]

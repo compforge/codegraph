@@ -27,6 +27,9 @@ func Use() { outer(inner[int](1)) }
 	if err != nil {
 		t.Fatal(err)
 	}
+	if cap(f.Calls) != len(f.Calls) || cap(f.References) != len(f.References) {
+		t.Fatal("extraction retained unused call or reference slots")
+	}
 	text := func(s Span) string { return src[s.Start:s.End] }
 	if text(f.PackageSpan) != "package client" || len(f.Imports) != 1 || f.Imports[0].Alias != "pkg" || f.Imports[0].Binding != "lib" || text(f.Imports[0].Span) != `pkg "example.org/lib"` {
 		t.Fatal(f.Imports)
