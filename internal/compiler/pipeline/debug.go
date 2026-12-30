@@ -177,7 +177,7 @@ func (c *compilation) dump(ctx context.Context, out io.Writer, phase, path strin
 			for _, b := range site.Targets {
 				fmt.Fprintf(w, " -> %q %s %s", ref(b.Target), b.Confidence, b.Basis)
 			}
-			fmt.Fprintf(w, " origin=%q gap=%q\n", site.Origin, site.Gap)
+			fmt.Fprintf(w, " origin=%q level=%q gap=%q\n", site.Origin, site.Level, site.TargetGap())
 		}
 		for _, u := range c.Uses[p] {
 			if err := ctx.Err(); err != nil {

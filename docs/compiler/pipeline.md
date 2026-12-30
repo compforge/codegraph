@@ -313,7 +313,7 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 完成输入准备后，[ResolveCalls](../../internal/compiler/analysis/binding/calls.go) 依次访问仓内候选。调用规则按需从 IR 读取[直接调用证据](../../internal/ir/direct_calls.go)，
 共享分析按以下顺序确定目标。
 
-1. 若检查结果已经排除目标，记录 `dynamic_call`。对于模块语言的已知成员选择，优先使用适用于调用的方法。
+1. 若检查结果已经排除目标，记录 `DisallowedCallee` 并停止分派。对于模块语言的已知成员选择，优先使用适用于调用的方法。
    缺少适用方法时只从同一选择追踪字段值。已知空选择会阻止同名兜底。见[成员选择预算测试](../../internal/compiler/analysis/module/call_targets_test.go)。
 2. 其余调用根据接收者、构造器和名称线索查找目标。若被调用的成员名已有声明绑定，即使尚未确定实现，
    [模块调用](../../internal/compiler/analysis/modulecall/call_targets.go)也会跳过仅凭同名猜测的方法。接收者和赋值仍可提供独立的调用证据。
@@ -327,7 +327,7 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 4. [BindCall](../../internal/ir/calls.go) 写入证明并扣除证据额度。若 ECMAScript 存在成员写入，
    [写入分析](../../internal/compiler/analysis/modulecall/member_calls.go)先用临时调用和实参索引检查接收者与结果是否仍有效，
    延后写入待核实的目标。后续实参绑定与工厂分析只读取已接受的证明。
-5. 缺少目标时根据操作数区分 `dynamic_call`、`unresolved_call` 和已确认的内建来源。
+5. 缺少目标时记录操作数的分类。回调和函数值分派可以继续补充目标。
    Go 仅有内建名称线索且类型信息缺失时不报未解析。依赖发现时再合并诊断。见[纯 IR 测试](../../internal/compiler/analysis/binding/calls_test.go)。
 
 | 语言 | 直接调用和方法 | 泛型与间接调用 |
@@ -345,6 +345,28 @@ Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver]
 按调用帧解释工厂返回值。其 [calls](../../internal/compiler/analysis/modulecall/member_calls.go) 也使用同一算法，
 仅接受全部候选都有直接绑定的结果。[setter 分析](../../internal/frontend/ecmascript/setter_flow.go)用它识别潜在写入者。
 各阶段的调用输入和缓存独立，写入失效分析仍遍历所有可能受影响的来源。
+
+### 调用点完整性
+
+[CallSite](../../internal/ir/call_completeness.go) 表示一次调用求解期间共享的证据。`TargetGap` 给 Pass 选择工作，
+`Gaps` 将同一条规则用于 Level 评估。O1 和 O2 都需要检查调用目标，完成度以上游请求的级别为限。
+
+| 调用点已有的事实 | 当前缺口 | 下一步 |
+|---|---|---|
+| 尚未查找目标 | `unchecked_target` | 直接调用解析 |
+| 找不到静态目标，或操作数可能持有函数值 | `missing_target` | 按语言计划追踪实参、返回值和属性写入 |
+| 只有内建名称线索 | `missing_evidence` | 缺少类型证据，保留不确定性 |
+| 已确认外部调用、内建调用，或 checker 排除了分派 | 无 | 停止查找 |
+| 已有仓内候选 | 无 | 保留所有证明，接口分派仍可补充实现 |
+
+例如 [Go](../../tests/cases/testdata/go/calls/callback-target/) 和 [TypeScript](../../tests/cases/testdata/typescript/calls/callback-target/)
+中，`invoke(save)` 为 `fn()` 提供了实际参数。写入 `save` 的调用证明后，`missing_target` 自动消失。
+另一个回调 `cb()` 没有可用实参，分派结束时到达动态边界，保留 `dynamic_call` 诊断。此时已无可继续求解的缺口。
+静态名称仍未绑定时保留 `missing_target`，输出 `unresolved_call`。成员选择提供的外部来源只是候选，仓内证明优先。
+
+[依赖发现](../../internal/compiler/analysis/dependency/discovery.go)把每个调用点的目标交给 `Use.Bindings`，
+按文档释放 `CallSite`。处理同一位置的名称引用时，读取调用的 `Use.Bindings` 和 `GapID` 去重。
+函数变量的读取与它持有的函数的调用仍是两个独立事实。
 
 ## 依赖发现的输入
 

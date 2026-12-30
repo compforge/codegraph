@@ -75,7 +75,7 @@ func TestDirectCallSelection(t *testing.T) {
 	if len(sites[0].Targets) != 1 || sites[0].Targets[0] != want || sites[0].Ordinal != 1 {
 		t.Fatal(sites[0])
 	}
-	if sites[1].Gap != "" || sites[2].Gap != "dynamic_call" || sites[4].Gap != "dynamic_call" {
+	if sites[1].TargetGap() != "" || sites[2].TargetGap() != ir.MissingTarget || sites[4].TargetGap() != "" || sites[4].Unbound != ir.DisallowedCallee {
 		t.Fatal(sites)
 	}
 	target, ok := ir.SingleCallee(sites[3].Targets)
@@ -149,6 +149,35 @@ func TestDirectCallHints(t *testing.T) {
 	}
 }
 
+// +case=Repeating direct lookup must neither consume another proof nor
+// restart a pending callback or an operation ruled out by the checker.
+// +link=component://docs/compiler/pipeline.md#调用点完整性
+func TestDirectCallTargetGaps(t *testing.T) {
+	g := directCallGraph("bound", "callback", "disabled", "unchecked")
+	sites := g.Calls["app"]
+	if err := g.BindCall(&sites[0], 1, ir.UseBinding{Target: ir.DeclarationRef("lib", 0)}); err != nil {
+		t.Fatal(err)
+	}
+	g.RecordUnbound(&sites[1], ir.DynamicCallee)
+	g.RecordUnbound(&sites[2], ir.DisallowedCallee)
+	lookups := 0
+	rules := CallRules{Lookup: func(q ir.CallOperand) (ir.DirectCall, error) {
+		lookups++
+		if q.Name != "unchecked" {
+			t.Fatalf("repeated lookup for %s", q.Name)
+		}
+		return ir.DirectCall{Lookup: ir.CallDisallowed}, nil
+	}}
+	for range 2 {
+		if err := ResolveCalls(t.Context(), g, g.Scope.Names, 1, rules); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if lookups != 1 || g.ProofCount() != 1 {
+		t.Fatal(lookups, g.ProofCount())
+	}
+}
+
 func TestUnboundDirectCalls(t *testing.T) {
 	g := directCallGraph("builtin", "possible", "dynamic", "unknown")
 	kinds := map[string]ir.UnboundCallee{"builtin": ir.BuiltinCallee, "possible": ir.PossibleBuiltin, "dynamic": ir.DynamicCallee, "unknown": ir.UnknownCallee}
@@ -161,7 +190,7 @@ func TestUnboundDirectCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	sites := g.Calls["app"]
-	if sites[0].Origin != pkg.OriginBuiltin || sites[0].Gap != "" || sites[1].Gap != "" || sites[1].Origin == pkg.OriginBuiltin || sites[2].Gap != "dynamic_call" || sites[3].Gap != "unresolved_call" {
+	if sites[0].Origin != pkg.OriginBuiltin || sites[0].TargetGap() != "" || sites[1].TargetGap() != ir.MissingEvidence || sites[1].Origin == pkg.OriginBuiltin || sites[2].Unbound != ir.DynamicCallee || sites[3].Unbound != ir.UnknownCallee {
 		t.Fatal(sites)
 	}
 }

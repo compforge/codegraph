@@ -13,6 +13,7 @@ func Classify(ctx context.Context, g *ir.Graph) error {
 	for _, path := range g.Scope.Names {
 		f := g.Scope.Files[path]
 		external := g.Scope.Resolution.External[path]
+		sites := g.Calls[path]
 		for i, c := range f.Calls {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -31,7 +32,11 @@ func Classify(ctx context.Context, g *ir.Graph) error {
 			if !site.Excluded && site.Callee != nil && site.Callee.Origin.OutsideRepository() {
 				site.Origin = site.Callee.Origin
 			}
-			g.Calls[path] = append(g.Calls[path], site)
+			sites = append(sites, site)
+			g.EvaluateCall(&sites[len(sites)-1])
+		}
+		if len(sites) != 0 {
+			g.Calls[path] = sites
 		}
 	}
 	return nil

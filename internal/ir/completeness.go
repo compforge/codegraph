@@ -13,6 +13,7 @@ const (
 	MissingBinding  graph.GapKind = "missing_binding"
 	MissingTarget   graph.GapKind = "missing_target"
 	MissingEvidence graph.GapKind = "missing_evidence"
+	UncheckedTarget graph.GapKind = "unchecked_target"
 	UncheckedModule graph.GapKind = "unchecked_module"
 )
 

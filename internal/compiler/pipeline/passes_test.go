@@ -176,7 +176,7 @@ func TestCallAndReferenceGaps(t *testing.T) {
 			}
 			want = "unresolved_reference"
 		} else {
-			site.Gap = want
+			g.RecordUnbound(site, ir.DynamicCallee)
 		}
 		if err := dependency.PrepareDiscovery(t.Context(), g); err != nil {
 			t.Fatal(err)

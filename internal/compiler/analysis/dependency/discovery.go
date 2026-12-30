@@ -17,7 +17,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 		}
 		f := g.Scope.Files[path]
 		inputs := g.Discovery[path]
-		calls := map[ir.Span]*ir.CallSite{}
+		calls := map[ir.Span]int{}
 		for i := range g.Calls[path] {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -26,25 +26,11 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 			c := f.Calls[site.Ordinal]
 			callee := c.CalleeSpan()
 			if callee.End > callee.Start {
-				calls[callee] = site
+				calls[callee] = len(g.Uses[path])
 			}
 			direct := inputs.CallImports[site.Ordinal]
-			u := ir.Use{
-				UseSite:  ir.UseSite{Form: pkg.Calls, Ordinal: site.Ordinal, Owner: site.Owner, Direct: direct.Item},
-				Bindings: site.Targets,
-			}
-			origin, status := pkg.OriginUnknown, pkg.StatusUnresolved
-			if len(site.Targets) == 0 {
-				if site.Origin.OutsideRepository() {
-					origin = site.Origin
-					site.Gap = ""
-				}
-				if site.Gap == "dynamic_call" {
-					status = pkg.StatusDynamic
-				}
-			}
-			u.Resolve(g.Index, origin, status)
-			if site.Gap != "" && len(site.Targets) == 0 {
+			u, code := g.CallUse(site, direct.Item)
+			if code != "" {
 				name := c.Name
 				if inputs.Rules.QualifyCallDiagnostics && c.Receiver != "" {
 					name = c.Receiver + "." + name
@@ -55,13 +41,15 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 					reason = site.Callee.Reason
 				}
 				g.RecordUseGap(&u, ir.Gap{
-					Resolution: u.Resolution, Path: path, Span: c.Span, Code: site.Gap,
+					Resolution: u.Resolution, Path: path, Span: c.Span, Code: code,
 					Reference: name, Relation: string(pkg.Calls), Reason: reason,
 					ImportFailure: importFailure(direct, reason),
 				})
 			}
 			g.Uses[path] = append(g.Uses[path], u)
 		}
+		// The durable uses now own the targets and any invocation diagnostic.
+		delete(g.Calls, path)
 		bound := make([]*ir.ReferenceBinding, len(inputs.References))
 		for _, index := range inputs.BindingIndices {
 			b := &g.Bindings[index]
@@ -72,12 +60,13 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				return err
 			}
 			if site.Included {
-				reference(g, f, i, inputs, bound[i], calls[f.References[i].Span])
+				var call *ir.Use
+				if id, ok := calls[f.References[i].Span]; ok {
+					call = &g.Uses[path][id]
+				}
+				reference(g, f, i, inputs, bound[i], call)
 			}
 		}
-		// Uses own the targets now. References above still needed the callee
-		// to distinguish a failed binding from a failed invocation.
-		delete(g.Calls, path)
 		delete(g.Discovery, path)
 	}
 	g.Calls, g.Discovery = nil, nil
@@ -86,7 +75,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 
 // +spec=Only a matching invoked declaration can subsume a callee read.
 // +why=Reading a function variable and calling the function it holds are distinct facts.
-func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir.ReferenceBinding, call *ir.CallSite) {
+func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir.ReferenceBinding, call *ir.Use) {
 	r := f.References[i]
 	site := inputs.References[i]
 	direct := inputs.ReferenceImports[i]
@@ -97,7 +86,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir
 	if b != nil {
 		roles := explicitRoles(b.Operation)
 		for _, t := range b.Targets {
-			if b.Operation == ir.CallTargetUse && call.Invokes(t.Ref) && t.IsDeclaration() && g.Scope.Files[t.Path].Declarations[t.Declaration].IsCallable() {
+			if b.Operation == ir.CallTargetUse && call != nil && ir.Invokes(call.Bindings, t.Ref) && t.IsDeclaration() && g.Scope.Files[t.Path].Declarations[t.Declaration].IsCallable() {
 				continue
 			}
 			u.Bindings = append(u.Bindings, ir.UseBinding{Target: t.Ref, Confidence: t.Confidence, Basis: b.Basis, Roles: roles})
@@ -120,7 +109,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir
 	}
 	u.Resolve(g.Index, origin, status)
 	// A dispatch target cannot by itself explain an unresolved lexical binding.
-	if b != nil && b.State == ir.Unresolved && !origin.OutsideRepository() && (call == nil || call.Gap == "" || len(call.Targets) > 0) {
+	if b != nil && b.State == ir.Unresolved && !origin.OutsideRepository() && (call == nil || call.GapID == 0) {
 		g.RecordUseGap(&u, ir.Gap{
 			Resolution: u.Resolution, Path: f.Path, Span: r.Span, Code: code,
 			Reference: r.Name, Relation: string(r.UseKind()), Reason: b.Reason,

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/pkg"
 )
 
 // CallRules supplies facts on demand. A deferred call is retained by the
@@ -31,13 +30,16 @@ func ResolveCalls(ctx context.Context, g *ir.Graph, paths []string, limit int, r
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			if site.TargetGap() != ir.UncheckedTarget {
+				continue
+			}
 			q := ir.CallOperand{Path: path, Call: &f.Calls[site.Ordinal], Owner: site.Owner, Callee: site.Callee}
 			call, err := rules.Lookup(q)
 			if err != nil {
 				return err
 			}
 			if call.Lookup == ir.CallDisallowed {
-				site.Gap = "dynamic_call"
+				g.RecordUnbound(site, ir.DisallowedCallee)
 				continue
 			}
 			proofs, err := rules.targets(q, call, &hints, g.Remaining(limit))
@@ -45,16 +47,7 @@ func ResolveCalls(ctx context.Context, g *ir.Graph, paths []string, limit int, r
 				return err
 			}
 			if len(proofs) == 0 {
-				switch rules.Unbound(q) {
-				case ir.DynamicCallee:
-					site.Gap = "dynamic_call"
-				case ir.BuiltinCallee:
-					site.Origin = pkg.OriginBuiltin
-				case ir.PossibleBuiltin:
-					// Missing type information does not disprove a builtin.
-				case ir.UnknownCallee:
-					site.Gap = "unresolved_call"
-				}
+				g.RecordUnbound(site, rules.Unbound(q))
 				continue
 			}
 			if rules.Defer != nil {
