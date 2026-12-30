@@ -21,7 +21,10 @@ Document → Frontend → ir.Facts
 
 ## 围绕 Semantic Graph 协作
 
-**Semantic Graph 是分析过程的共享状态。** Frontend 提供语义事实和语言能力，Compiler 编排 Pass，
+**Semantic Graph 是 Engine 下各组件共享分析进度和语义事实的地方。**
+设计组件边界时，先明确谁写入事实、谁读取事实，以及新证据何时改变结论。内存占用用于检验表示方式和生命周期是否合理。
+
+Frontend 提供语义事实和语言能力，Compiler 编排 Pass，
 每个 Pass 从图中读取当前动作所需的事实，增删或更新节点、边及其属性。Scheduler 根据分析目标和已知证据选择后续文档，
 Backend 从求解结果生成 Symbol Graph 及其衍生图。
 
@@ -65,7 +68,7 @@ Compiler 的 Pass 读取已知事实，找出仍缺少证据的绑定或调用�
 [Semantic Graph](ir/README.md)。
 
 例如，`app.ts` 从 `./lib` 导入 `run` 并调用它。只读到 `app.ts` 时，调用位置已知，目标仍待确定。
-Engine 将缺少目标的导入位置反馈给 Scheduler。补入 `lib.ts` 后，Compiler 可以沿导出和导入绑定确定调用目标。
+Scheduler 从本轮 Semantic Graph 查询缺少目标的导入位置，提高 `lib.ts` 的优先级。补入 `lib.ts` 后，Compiler 可以沿导出和导入绑定确定调用目标。
 Backend 读取本轮结果，发布有证据的调用边。Scheduler 保留候选队列，Compiler 保留求解工作表，
 Frontend 可以临时建立[包索引](frontend/go.md#声明与组织)。这些私有结构随任务结束释放。恢复检查点时，Compiler 直接从已有的 `contains` 边重建构造器索引。
 
@@ -132,11 +135,14 @@ Semantic Graph 记录各阶段已确认的语义事实和仍然缺失的证据�
 例如 [模块解析](../internal/ir/resolution.go) 区分已解析的目标、外部依赖、动态路径和当前材料中缺少目标的静态导入。
 命中 Gitlink 时已到达仓库边界。模块存在但某个导出名无法绑定，属于单独的名称绑定问题。
 
-[Engine](../internal/engine/compilation.go) 从本轮 IR 提取缺少静态模块目标的导入位置。
-[Backend](../internal/backend/emission/diagnostics.go) 将相同事实转换成面向调用方的诊断和分析备注。
-发布成功且请求的起点校验通过后，Evaluator 调用 `Commit` 推进覆盖范围，
-[Scheduler](../internal/scheduler/score.go) 对每个待选导入位置更新一个标记，供后续排序和反向扫描使用。
-下一批成功发布时覆盖全部标记，已解决的缺口随之消失。编译、发布或起点校验失败时丢弃这一批反馈。
+Compiler 把模块解析缺口写入 `ir.Result.Gaps`。两个消费者各自读取同一份事实。
+
+- [Backend](../internal/backend/emission/diagnostics.go) 将缺口转换成面向调用方的诊断和分析备注。
+- [Scheduler](../internal/scheduler/score.go) 通过 [`Result.MissingModules()`](../internal/ir/resolution.go) 读取缺少静态模块目标的文档路径和字节偏移。一次导入可以对应多个候选文档，每个候选从该位置最多获得一票额外权重。
+
+发布成功且起点校验通过后，[Evaluator](../internal/engine/evaluator.go) 才把查询交给 `Schedule.Commit`。
+Scheduler 只在这次调用中按导入位置索引待选文档，随后保留每个候选的加票数，供反向扫描重排。
+下一次成功提交时重新计票，已解决的缺口不再加票。编译、发布或起点校验失败时，上一批的调度进度保持不变。
 
 | 阶段 | 依据与动作 |
 |---|---|

@@ -38,3 +38,22 @@ func TestGoModuleContextSharedByOrganizationAndImports(t *testing.T) {
 		}
 	}
 }
+
+// +case=Module lookup uses semantic status independently of diagnostic
+// wording. Consumers can stop after the first relevant site.
+// +link=component://docs/engine.md#根据导入事实调度
+func TestMissingModules(t *testing.T) {
+	r := Result{Gaps: []Gap{
+		{Module: ModuleDynamic},
+		{Code: "unresolved_import"},
+		{Module: ModuleMissing, Path: "main", Span: Span{Start: 8}},
+		{Module: ModuleMissing, Path: "other"},
+	}}
+	for path, offset := range r.MissingModules() {
+		if path != "main" || offset != 8 {
+			t.Fatalf("first missing module = %s at %d", path, offset)
+		}
+		return
+	}
+	t.Fatal("missing module was not reported")
+}

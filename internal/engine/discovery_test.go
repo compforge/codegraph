@@ -336,10 +336,14 @@ func TestMissingImportFeedback(t *testing.T) {
 			if err := b.stageBatch(t.Context(), docs); err != nil {
 				t.Fatal(err)
 			}
-			batch := scheduledBatch{missing: make(scheduler.MissingImports)}
+			batch := scheduledBatch{discoverImports: true}
 			g, err := b.evaluate(t.Context(), b.documents, b.failures, &batch)
 			if err != nil {
 				t.Fatal(err)
+			}
+			var missing []scheduler.Site
+			for path, start := range batch.missing {
+				missing = append(missing, scheduler.Site{Path: path, Start: start})
 			}
 			var static, dynamic, binding bool
 			for _, d := range g.Report().Gaps() {
@@ -350,16 +354,16 @@ func TestMissingImportFeedback(t *testing.T) {
 						continue
 					}
 					site := scheduler.Site{Path: d.Location.Path, Start: d.Location.StartByte}
-					if !batch.missing[site] || d.Message != tc.missing {
-						t.Fatalf("diagnostic=%+v missing=%v", d, batch.missing)
+					if !slices.Contains(missing, site) || d.Message != tc.missing {
+						t.Fatalf("diagnostic=%+v missing=%v", d, missing)
 					}
 					static = true
 				case "unresolved_import_binding":
 					binding = true
 				}
 			}
-			if !static || len(batch.missing) != 1 || tc.path == "app.ts" && (!dynamic || !binding) {
-				t.Fatalf("missing=%v diagnostics=%+v", batch.missing, g.Report().Gaps())
+			if !static || len(missing) != 1 || tc.path == "app.ts" && (!dynamic || !binding) {
+				t.Fatalf("missing=%v diagnostics=%+v", missing, g.Report().Gaps())
 			}
 		})
 	}

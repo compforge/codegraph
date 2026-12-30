@@ -5,10 +5,11 @@ Frontend 在 `ir.Facts` 中记录源码事实，Compiler 在同一套表示中�
 即使公共图中没有对应的外部声明节点。
 
 [IR 包](../../internal/ir) 定义各阶段可以共享的事实、[结构化身份](../resource.md#结构化身份与图-id)和索引。[Pass](../compiler/pipeline.md) 约定何时能读取这些事实，
-[Analysis](../compiler/analysis.md) 负责推导，[Backend](../backend/README.md) 决定哪些事实进入公共图。
+[Analysis](../compiler/analysis.md) 负责推导，[Scheduler](../engine.md#根据导入事实调度) 读取本轮仍缺少目标的静态导入，
+[Backend](../backend/README.md) 决定哪些事实进入公共图。
 
 [NodeKind 与 RelationKind](../backend/kinds.md#nodekind-与-relationkind) 体现了共享 IR 能够区分并交给消费者的语义。
-判断一项中间事实需要保留多久，要看后续 Pass 和 Backend 还会用它回答什么问题。
+判断一项中间事实需要保留多久，要看后续 Pass、Scheduler 和 Backend 还会用它回答什么问题。
 
 ## 语言特有语义何时进入共享 IR
 

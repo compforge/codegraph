@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"iter"
 	"slices"
 	"time"
 
@@ -16,7 +17,6 @@ import (
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/graphstore"
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/scheduler"
 	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
@@ -147,7 +147,7 @@ func (e *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 }
 
 func (a *pendingAnalysis) snapshot(ctx context.Context) (*SemanticIR, error) {
-	result, err := a.finish(ctx, nil)
+	result, err := a.finish(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +160,7 @@ func (a *pendingAnalysis) snapshot(ctx context.Context) (*SemanticIR, error) {
 
 // finish consumes the pending graph. The caller chooses which completed
 // tables to keep after all diagnostics and resolution counts are recorded.
-func (a *pendingAnalysis) finish(ctx context.Context, missing scheduler.MissingImports) (ir.Result, error) {
+func (a *pendingAnalysis) finish(ctx context.Context) (ir.Result, error) {
 	g, report := a.graph, &a.input.Report
 	a.graph = nil
 	if err := ctx.Err(); err != nil {
@@ -182,9 +182,6 @@ func (a *pendingAnalysis) finish(ctx context.Context, missing scheduler.MissingI
 		}
 		stats.Duration += time.Since(started)
 		for _, gap := range g.Gaps {
-			if missing != nil && gap.Module == ir.ModuleMissing {
-				missing[scheduler.Site{Path: gap.Path, Start: gap.Span.Start}] = true
-			}
 			report.RecordGap(emission.GapDiagnostic(g.Index.Files[gap.Path], gap))
 		}
 	}
@@ -264,8 +261,9 @@ func (b *Batch) newCompilation(files map[string]ir.Facts, failures map[string]pk
 // A scheduled batch can borrow earlier solutions and collect fresh
 // feedback. Explicit batches need neither.
 type scheduledBatch struct {
-	incremental ir.IncrementalState
-	missing     scheduler.MissingImports
+	incremental     ir.IncrementalState
+	discoverImports bool
+	missing         iter.Seq2[string, int]
 }
 
 // evaluate builds one candidate publication from the current workset. Only
@@ -277,18 +275,19 @@ func (b *Batch) evaluate(ctx context.Context, files map[string]ir.Facts, failure
 		return nil, err
 	}
 	e := b.newCompilation(files, failures)
-	var missing scheduler.MissingImports
 	if batch != nil {
 		e.incremental = batch.incremental
-		missing = batch.missing
 	}
 	pending, err := e.begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	result, err := pending.finish(ctx, missing)
+	result, err := pending.finish(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if batch != nil && batch.discoverImports {
+		batch.missing = result.MissingModules()
 	}
 	opts := e.opts.emissionOptions(e.tags, pending.input.DocumentTags)
 	opts.NodeCapacity, opts.RelationCapacity = e.nodeCapacity, e.relationCapacity

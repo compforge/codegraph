@@ -218,7 +218,8 @@ Go checker 到接收者绑定阶段才创建文件集和工作表。它的多个
 
 同一请求只追加文档，已经接纳的源码和导入顺序固定。O1 和 O2 分批分析 JavaScript、TypeScript、TSX 和 Python 时，
 [模块解析](../internal/compiler/analysis/module/policy.go)按文档路径和导入序号记录匹配结果。每批仍将结果写入当前
-Semantic Graph 的 `Index.Modules`，供后续导入导出绑定和调度反馈使用。
+Semantic Graph 的 `Index.Modules`，供后续导入导出绑定使用。绑定阶段确认的缺口写入 `Result.Gaps`，
+[Scheduler](engine.md#根据导入事实调度) 从中查询仍然缺少目标的静态导入。
 
 即使已经命中，**缺失的路径也可能影响结论**。例如 TypeScript 导入 `./lib.js`，首批只有 `lib.ts` 时可以匹配它。
 补入 `lib.js` 后，原匹配需要替换。Python 查找模块时检查的 `__init__.py`、`pyproject.toml` 和候选路径上

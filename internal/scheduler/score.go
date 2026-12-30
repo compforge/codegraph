@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"cmp"
+	"iter"
 	"slices"
 )
 
@@ -11,14 +12,41 @@ type Site struct {
 	Start int
 }
 
-// MissingImports is borrowed during Commit. Only matching candidate sites
-// can affect order. Feedback cannot introduce new paths.
-type MissingImports map[Site]bool
-
 type candidate struct {
-	imports                    map[Site]bool // true when missing at the latest commit
+	imports                    map[Site]struct{}
+	missingVotes               int // Extra votes at the last successful publication.
 	manifest, local, dependent bool
 	score                      int
+}
+
+// Reverse scans can rerank even a lone candidate. Index only outstanding
+// proposals and consume each matching site once, including package fan-out.
+// +link=component://docs/engine.md#根据导入事实调度
+func (q *queue) scoreImports(missing iter.Seq2[string, int]) {
+	bySite := make(map[Site][]*candidate)
+	for _, name := range q.pending[q.roots:] {
+		c := q.candidates[name]
+		c.missingVotes = 0
+		if missing == nil {
+			continue
+		}
+		for site := range c.imports {
+			bySite[site] = append(bySite[site], c)
+		}
+	}
+	if len(bySite) == 0 {
+		return
+	}
+	for path, start := range missing {
+		site := Site{Path: path, Start: start}
+		for _, c := range bySite[site] {
+			c.missingVotes++
+		}
+		delete(bySite, site)
+		if len(bySite) == 0 {
+			break
+		}
+	}
 }
 
 // rank refreshes priorities after publication or reverse discovery.
@@ -49,14 +77,9 @@ func (q *queue) rank() {
 func (c *candidate) priority() int {
 	// Each distinct site contributes once, with an extra vote for a
 	// compiler-confirmed gap. Locality breaks ties between equal totals.
-	votes := len(c.imports)
+	votes := len(c.imports) + c.missingVotes
 	if c.dependent {
 		votes++
-	}
-	for _, missing := range c.imports {
-		if missing {
-			votes++
-		}
 	}
 	score := 2 * votes
 	if c.local {
