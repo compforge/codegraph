@@ -12,7 +12,7 @@ import (
 // Matching a declaration requires the first extraction.
 // +link=component://docs/analysis.md#同一快照上的多次请求
 func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Batch) (*evaluator, error) {
-	if goal := req.Goal; goal != nil {
+	if goal := req.Goal; goal.Path() != "" {
 		req.Roots = append([]analysis.Root{analysis.DocumentRoot(goal.Path())}, req.Roots...)
 	}
 	components := make(map[string]bool, len(req.Scope.Components))
@@ -34,7 +34,7 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 			(len(documents) == 0 || documents[name] == DocumentNodeKind) &&
 			(len(components) == 0 || components[s.config.resolution.Owner(name).Root])
 	}
-	e := &evaluator{session: s, batch: b, goal: req.Goal}
+	e := &evaluator{session: s, batch: b}
 	var paths []string
 	if len(req.Roots) == 1 && req.Roots[0].IsAll() {
 		candidates := s.catalog
@@ -49,33 +49,31 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 				paths = append(paths, name)
 			}
 		}
-		e.queue = scheduler.All(paths)
-		return e, nil
+	} else {
+		paths = make([]string, 0, len(req.Roots))
+		for _, root := range req.Roots {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			name := root.Path()
+			if s.catalog[name] != DocumentNodeKind {
+				return nil, fmt.Errorf("%w: %s", ErrDocumentNotFound, name)
+			}
+			if !allowed(name) {
+				return nil, fmt.Errorf("root %q is outside search scope", name)
+			}
+			paths = append(paths, name)
+		}
 	}
-
-	paths = make([]string, 0, len(req.Roots))
-	for _, root := range req.Roots {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		name := root.Path()
-		if s.catalog[name] != DocumentNodeKind {
-			return nil, fmt.Errorf("%w: %s", ErrDocumentNotFound, name)
-		}
-		if !allowed(name) {
-			return nil, fmt.Errorf("root %q is outside search scope", name)
-		}
-		paths = append(paths, name)
-	}
-	e.queue = scheduler.New(paths, allowed)
-	if req.Goal != nil && req.Goal.Incoming() {
+	e.schedule = scheduler.New(req, paths, allowed, b.opts.MaxDocuments)
+	if e.schedule.NeedsIndex() {
 		search, err := s.callerSearch(ctx, req.Goal.Path(), allowed)
 		if err != nil {
 			return nil, err
 		}
 		e.callers = search
 	}
-	if req.FollowImports || req.Goal != nil {
+	if e.schedule.DiscoverImports() {
 		e.dependencies = s.dependencies(b.documents, allowed)
 	}
 	return e, nil

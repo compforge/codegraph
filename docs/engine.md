@@ -34,13 +34,17 @@ Full Analysis 是要求覆盖范围内全部目标的一种请求。局部请求
 | 维度 | 决定什么 |
 |---|---|
 | Scope | 可以从快照的哪些组件和文档中取证 |
+| Roots | 哪些文档优先进入分析 |
+| Goal | 需要根文档图、静态依赖图、直接调用还是调用者 |
 | Level | 在 O0、O1 或 O2 下需要求解哪些语义事实 |
 | Scheduling | 下一批读哪些文档，何时已有足够证据结束请求 |
 
 [Analysis API](../pkg/analysis) 定义请求与覆盖报告，独立于 Compiler 的语义分析实现。
 [Session.Analyze 和 Session.Stream](analysis.md#分批发布) 先校验请求。`analysis.DocumentRoot` 按调用方给出的顺序去重，
 `analysis.AllDocuments()` 按路径排序。[Evaluator](../evaluator.go) 逐批读取新文档，每次将新事实加入本次请求的工作集。
-批次大小逐步翻倍，使累计图的发布次数随文档数按对数增长。
+[Schedule](../internal/scheduler/schedule.go) 为一次请求决定下一个动作。显式根按指定顺序读取，声明查询优先发布目标。
+队列按已发布文档数逐批扩大容量，并受剩余预算限制。空范围也发布一次。只有已知候选全部发布且反向搜索结束，才能报告完成。
+Engine 读取和提取材料，在累计工作集上运行 Compiler，最后交给 Backend 发布。调度器只消费路径、候选证据和编译反馈。
 
 每批都在已有材料上重新绑定名称和解析调用。对输入未变的文档，Compiler 可以[复用到达定义](resource.md#跨批次复用到达定义)。
 例如先读取调用方、后读取被调用方时，第一次发布的图可保留缺失目标的诊断，下一次发布的图可以补上调用边并消除该诊断。
@@ -57,7 +61,7 @@ Full Analysis 是要求覆盖范围内全部目标的一种请求。局部请求
 [Filter 和 Score](https://kubernetes.io/docs/concepts/scheduling-eviction/scheduling-framework/)，
 把读取资格和优先级分开。
 
-[Evaluator](../evaluator.go) 按预算从 [Queue](../internal/scheduler/queue.go) 取得下一组路径，读取材料并提取事实。
+[Evaluator](../evaluator.go) 通过 `Schedule.Wave` 从[候选队列](../internal/scheduler/queue.go) 取得下一组路径，读取材料并提取事实。
 [候选发现](../discovery.go)把 Frontend 提出的路径、导入位置、清单标记和组件归属转换为 `scheduler.Proposal`。
 调度包只保留排序需要的证据。每次发布成功后，Evaluator 调用 `Commit` 推进覆盖范围，
 [评分规则](../internal/scheduler/score.go)根据本轮诊断调整剩余顺序。

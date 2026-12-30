@@ -17,8 +17,7 @@ import (
 type evaluator struct {
 	session      *Session
 	batch        *Batch
-	queue        *scheduler.Queue
-	goal         *analysis.Goal
+	schedule     *scheduler.Schedule
 	callers      *callerSearch
 	scanned      map[string]bool
 	scanBytes    int64
@@ -30,7 +29,7 @@ type evaluator struct {
 }
 
 func (e *evaluator) report() analysis.Report {
-	r := analysis.Report{Status: analysis.Failed, Pending: e.queue.Pending()}
+	r := analysis.Report{Status: analysis.Failed, Pending: e.schedule.Pending()}
 	r.Snapshot = e.batch.snapshot
 	if c := e.callers; c != nil {
 		r.Unindexed = slices.Clone(c.paths[c.next:])
@@ -39,66 +38,62 @@ func (e *evaluator) report() analysis.Report {
 		r.GraphReport = e.published.Report()
 		r.SubjectID = e.subjectID
 		r.Status = analysis.Partial
-		if e.queue.Len() == 0 && e.callers == nil {
+		if e.schedule.Next() == scheduler.Complete {
 			r.Status = analysis.Complete
 		}
 	}
 	return r
 }
 
-// +spec=Grow the published prefix geometrically. Recheck cross-document bindings
-// against the whole prefix, extracting only the newly scheduled documents.
+// Execute scheduler actions. Only a successful analysis commits reserved
+// paths and replaces the last immutable publication.
 // +link=component://docs/engine.md#按分析请求调度文档
-func (e *evaluator) run(ctx context.Context, req analysis.Request, publish func(*Graph, analysis.Report)) (*Graph, analysis.Report, error) {
-	remaining := e.batch.opts.MaxDocuments
-	size := min(remaining, max(1, req.InitialBatchSize))
-	if (e.dependencies != nil || size < min(e.queue.Len(), remaining)) && e.batch.opts.Level != analysis.O0 {
+func (e *evaluator) run(ctx context.Context, publish func(*Graph, analysis.Report)) (*Graph, analysis.Report, error) {
+	if e.schedule.MultipleBatches() && e.batch.opts.Level != analysis.O0 {
 		e.reaching = make(ir.ReachingCache)
 	}
 	for {
-		next, err := e.advance(ctx, size)
-		if err != nil {
-			return e.published, e.report(), fmt.Errorf("analyze batch (%d pending): %w", e.queue.Len(), err)
-		}
-		e.published = next
-		n := e.queue.Commit(next.report.Diagnostics)
-		if e.callers != nil && e.callers.cached {
-			if err := e.proposeCallers(ctx); err != nil {
-				return next, e.report(), err
-			}
-		}
-		if publish != nil {
-			publish(next, e.report())
-		}
-		if e.callers != nil {
+		switch e.schedule.Next() {
+		case scheduler.Complete:
+			return e.published, e.report(), nil
+		case scheduler.Exhausted:
+			return e.published, e.report(), fmt.Errorf("%w: reached document limit %d (%d pending)", ErrBuildBudget, e.batch.opts.MaxDocuments, e.schedule.Len())
+		case scheduler.Scan:
 			if err := e.indexCallers(ctx); err != nil {
-				return next, e.report(), fmt.Errorf("index callers of %q: %w", e.goal.Path(), err)
+				return e.published, e.report(), fmt.Errorf("index callers of %q: %w", e.schedule.Goal().Path(), err)
 			}
 			if err := e.proposeCallers(ctx); err != nil {
-				return next, e.report(), err
+				return e.published, e.report(), err
+			}
+		case scheduler.Compile:
+			next, err := e.advance(ctx)
+			if err != nil {
+				return e.published, e.report(), fmt.Errorf("analyze batch (%d pending): %w", e.schedule.Len(), err)
+			}
+			e.published = next
+			e.schedule.Commit(next.report.Diagnostics)
+			if e.callers != nil && e.callers.cached {
+				if err := e.proposeCallers(ctx); err != nil {
+					return next, e.report(), err
+				}
+			}
+			if publish != nil {
+				publish(next, e.report())
 			}
 		}
-		if e.queue.Len() == 0 {
-			return next, e.report(), nil
-		}
-		remaining -= n
-		if remaining == 0 {
-			return next, e.report(), fmt.Errorf("%w: reached document limit %d (%d pending)", ErrBuildBudget, e.batch.opts.MaxDocuments, e.queue.Len())
-		}
-		size = min(remaining, 2*n)
 	}
 }
 
 // Fill a batch in waves. A chain of single imports can reveal several new
 // documents before the next full binding and publication.
-func (e *evaluator) advance(ctx context.Context, size int) (*Graph, error) {
+func (e *evaluator) advance(ctx context.Context) (*Graph, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if e.queue.Len() == 0 {
+	if e.schedule.Len() == 0 {
 		return e.batch.Result(), nil
 	}
-	for names := e.queue.Next(size); len(names) > 0; names = e.queue.Next(size) {
+	for names := e.schedule.Wave(); len(names) > 0; names = e.schedule.Wave() {
 		if err := e.stage(ctx, names); err != nil {
 			return nil, err
 		}
@@ -112,8 +107,8 @@ func (e *evaluator) advance(ctx context.Context, size int) (*Graph, error) {
 	if err != nil {
 		return nil, err
 	}
-	if e.goal != nil {
-		id, err := subject(g, e.goal, e.subjectID)
+	if goal := e.schedule.Goal(); goal.Path() != "" {
+		id, err := subject(g, goal, e.subjectID)
 		if err != nil {
 			return nil, err
 		}
@@ -140,12 +135,12 @@ func (e *evaluator) stage(ctx context.Context, names []string) error {
 	if err := b.stageBatch(ctx, docs); err != nil {
 		return err
 	}
-	if goal := e.goal; goal != nil && slices.Contains(names, goal.Path()) {
+	if goal := e.schedule.Goal(); goal.Path() != "" && slices.Contains(names, goal.Path()) {
 		f, ok := b.documents[goal.Path()]
 		if !ok {
 			return fmt.Errorf("call query root %q unavailable: %s", goal.Path(), b.failures[goal.Path()].Message)
 		}
-		if goal.Incoming() {
+		if goal.Kind() == analysis.CallersGoal {
 			if _, err := pipeline.CallableAt(f, goal.Offset()); err != nil {
 				return err
 			}
@@ -162,7 +157,7 @@ func (e *evaluator) stage(ctx context.Context, names []string) error {
 }
 
 // The published graph owns symbol identity, including publication policy.
-func subject(g *Graph, goal *analysis.Goal, previous string) (string, error) {
+func subject(g *Graph, goal analysis.Goal, previous string) (string, error) {
 	if _, ok := g.nodes[previous]; ok {
 		return previous, nil
 	}

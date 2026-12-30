@@ -110,7 +110,7 @@ func (s *Session) Stream(ctx context.Context, req analysis.Request, publish func
 	if err != nil {
 		return nil, failed, err
 	}
-	return e.run(ctx, req, publish)
+	return e.run(ctx, publish)
 }
 
 // A cached extraction includes the original immutable material. Remember

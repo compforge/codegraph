@@ -61,20 +61,20 @@ if err != nil { return err }
 `local` 与 `full` 是独立的只读图。单文件请求保留缺少目标的调用位置时，不能据此断言其他文件里没有调用者。
 
 - `Options.Scope` 限制整场会话可访问的路径。请求的 `analysis.Scope.Components` 按最深归属匹配组件根，`Documents` 精确匹配文件。每组内取并集，组间取交集。空组不限制范围。
-- 未指定 `Goal` 时必须给出 `Roots`。显式根必须在范围内，去重后保留首次出现的顺序。`analysis.AllDocuments()` 单独使用，选中范围内全部文档并按路径排序。未知路径或组件在首次读取前报错。
+- 默认构图和 `analysis.Dependencies()` 要求给出 `Roots`。声明查询自动把声明文档作为第一个根。显式根必须在范围内，去重后保留首次出现的顺序。`analysis.AllDocuments()` 单独使用，选中范围内全部文档并按路径排序。未知路径或组件在首次读取前报错。
 - `Level` 控制本轮分析深度，省略时继承会话配置。每批都使用相同的分析级别。
 - 会话串行处理请求，共享原始 Facts、快照上下文和最近一个完整的反向索引。每轮在选中的材料上重新绑定。默认缓存受文件数与源码字节上限约束，可通过 `Options.ExtractionCache` 提供独立预算。未缓存的文件重读时校验内容身份。
 - 同一版本的内容必须稳定。源码变化时创建新的 Session。调用 `Release` 释放会话持有的引用，已经返回的图和调用方提供的缓存仍然可用。
 
 ## 按静态导入补充文档
 
-只知道入口文件时，在 `analysis.Request` 上设置 `FollowImports: true`。例如 `run.ts` 从 `api.ts` 导入 `load`，
+只知道入口文件时，在 `analysis.Request` 上设置 `Goal: analysis.Dependencies()`。例如 `run.ts` 从 `api.ts` 导入 `load`，
 `api.ts` 又从 `lib/index.ts` 重新导出它。只要这三个路径都在快照和搜索范围内，就可以从入口找到后两份文档。
 
 ```go
 graph, report, err := session.Analyze(ctx, analysis.Request{
     Roots: []analysis.Root{analysis.DocumentRoot("run.ts")},
-    FollowImports: true,
+    Goal: analysis.Dependencies(),
     Level: analysis.O1,
 })
 ```
@@ -83,7 +83,7 @@ graph, report, err := session.Analyze(ctx, analysis.Request{
 第二批先读 `api.ts`，再读刚发现的 `lib/index.ts`，一起发布三份文档的结果。遇到循环导入时，每个路径在同一请求内只调度一次。
 显式根之后，[调度器](engine.md#根据导入事实调度)优先读取清单，再考虑候选能覆盖的导入位置、尚未绑定的导入和组件归属。
 每次发布时的 `Pending` 反映当时的优先级。新证据可以改变后续顺序，低分候选仍会参与分析。
-未设置 `Goal` 和 `FollowImports` 时只读取显式根。`analysis.AllDocuments()` 已覆盖范围内全部文档，保持原有的路径顺序。
+默认目标只读取显式根。`analysis.AllDocuments()` 已覆盖范围内全部文档，保持原有的路径顺序。
 
 | 语言 | 补入的材料 |
 |---|---|
@@ -114,7 +114,7 @@ calls := graph.RelationsFrom(report.SubjectID, codegraph.Calls)
 ```
 
 - 使用 O1 或 O2。目标文件自动成为第一个根，可在 `Roots` 中补充清单等材料。请求仍受快照、组件、路径和预算约束。
-  `analysis.AllDocuments()` 和 `FollowImports: true` 各自指定了不同的覆盖方式，不能与目标一起使用。
+  `analysis.AllDocuments()` 只适用于默认的图请求，不能与声明查询或依赖探索组合。
 - 偏移必须落在唯一可调用声明的名称内。位置无效或发布策略移除了目标时返回错误。
   每次成功发布的 `SubjectID` 都指向该次图上的目标。预算中断时可用最近一次发布的图和 ID 查看部分结果。
 - `analysis.Complete` 表示目标所需的静态探索已结束。结果仍是已读材料的图，其他声明可能有未加载依赖的诊断。

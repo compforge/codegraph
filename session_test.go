@@ -86,7 +86,7 @@ func TestSessionScope(t *testing.T) {
 func TestSessionCallGoalLevel(t *testing.T) {
 	const name = "lib.ts"
 	const prefix = "export function "
-	for _, goal := range []*analysis.Goal{analysis.CalleesAt(name, len(prefix)), analysis.CallersAt(name, len(prefix))} {
+	for _, goal := range []analysis.Goal{analysis.CalleesAt(name, len(prefix)), analysis.CallersAt(name, len(prefix))} {
 		s, src := dependencySession(t, map[string]string{name: prefix + "run(){}"}, nil, Options{Level: analysis.O0})
 		req := analysis.Request{Goal: goal}
 		if err := req.Validate(); err != nil {
