@@ -17,6 +17,16 @@ import (
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
+func callUses(g *ir.Graph, path string) []ir.Use {
+	var calls []ir.Use
+	for _, use := range g.Uses[path] {
+		if use.Form == pkg.Calls {
+			calls = append(calls, use)
+		}
+	}
+	return calls
+}
+
 // +case=An interface argument adds a possible target only after calls bind. Finalization preserves both proofs.
 // +link=component://docs/compiler/README.md
 func TestSemanticGraphPasses(t *testing.T) {
@@ -95,6 +105,9 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 				t.Fatalf("dispatch: %v", got)
 			}
 		case "discover uses":
+			if c.Calls != nil || c.Discovery != nil {
+				t.Fatal("discovery retained consumed inputs")
+			}
 			var found bool
 			for _, u := range c.Uses["api.go"] {
 				if u.Form == pkg.Calls && len(u.Bindings) == 2 && u.Bindings[1].Roles == ir.RoleCall {
@@ -268,8 +281,8 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 			}
 		}
 	}
-	sites := c.Calls["app.js"]
-	if len(sites) != 1 || len(sites[0].Targets) != 1 || sites[0].Targets[0].Target.Path != "impl.tsx" {
+	sites := callUses(c.Graph, "app.js")
+	if len(sites) != 1 || len(sites[0].Bindings) != 1 || sites[0].Bindings[0].Target.Path != "impl.tsx" {
 		t.Fatalf("call did not follow re-export: %+v", sites)
 	}
 }
@@ -1496,8 +1509,9 @@ func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 			t.Fatalf("receiver %v selection %+v", got, s)
 		}
 	}
-	if calls != 1 || len(c.Calls["a.ts"]) == 0 || len(c.Calls["b.tsx"]) == 0 || len(c.Calls["a.ts"][0].Targets) != 1 || len(c.Calls["b.tsx"][0].Targets) != 0 {
-		t.Fatalf("provider calls=%d targets=%+v", calls, c.Calls)
+	localCalls, remoteCalls := callUses(c.Graph, "a.ts"), callUses(c.Graph, "b.tsx")
+	if calls != 1 || len(localCalls) == 0 || len(remoteCalls) == 0 || len(localCalls[0].Bindings) != 1 || len(remoteCalls[0].Bindings) != 0 {
+		t.Fatalf("provider calls=%d local=%+v remote=%+v", calls, localCalls, remoteCalls)
 	}
 }
 

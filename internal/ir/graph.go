@@ -66,6 +66,7 @@ func (p *Preparation) Release() {
 type Graph struct {
 	Result
 	Preparation      Preparation
+	Classification   CallClassification
 	Resolution       CallResolution
 	OmittedReadCount int
 	Plan             AnalysisPlan
@@ -125,10 +126,18 @@ func (g *Graph) FinishPreparation() {
 	}
 	g.Scope.Files, g.Index.Files = files, files
 	if g.Plan.StructureOnly {
-		g.Resolution.Release()
+		g.FinishResolution()
 		return
 	}
 	g.Resolution.documents = g.Index.documentIndex
+}
+
+// FinishResolution drops member lookup and dispatch inputs after the last
+// call pass, verification and dump. Discovery reads the resolved call sites.
+// +link=component://docs/ir/README.md#事实的生命周期
+func (g *Graph) FinishResolution() {
+	g.Selections = nil
+	g.Resolution.Release()
 }
 
 // RecordRelations installs a language pass's structural facts in the shared index.

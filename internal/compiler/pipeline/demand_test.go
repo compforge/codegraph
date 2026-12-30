@@ -46,8 +46,8 @@ export function run() {
 					}
 				}
 			}
-			calls := c.Calls[path]
-			if len(calls) != 1 || len(calls[0].Targets) != 1 || calls[0].Targets[0].Target.Path != "model.ts" {
+			calls := callUses(c.Graph, path)
+			if len(calls) != 1 || len(calls[0].Bindings) != 1 || calls[0].Bindings[0].Target.Path != "model.ts" {
 				t.Fatalf("lost alias at %s demand=%v: %+v", path, demand, calls)
 			}
 		}

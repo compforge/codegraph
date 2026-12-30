@@ -32,10 +32,10 @@ func (c *checker) references(ctx context.Context, g *ir.Graph, paths []string, l
 			b := g.CalleeAt(path, call.CalleeSpan())
 			app := c.applications[ir.SourceLocation{Path: path, Span: call.Span}]
 			if b == nil && app.fun.IsType() {
-				if g.Resolution.Conversions == nil {
-					g.Resolution.Conversions = map[ir.SourceLocation]bool{}
+				if g.Classification.Conversions == nil {
+					g.Classification.Conversions = map[ir.SourceLocation]bool{}
 				}
-				g.Resolution.Conversions[ir.SourceLocation{Path: path, Span: call.Span}] = true
+				g.Classification.Conversions[ir.SourceLocation{Path: path, Span: call.Span}] = true
 			}
 			if b != nil && (app.fun.IsType() || !validType(app.fun.Type) && len(b.Targets) == 1 && g.Index.Entities[b.Targets[0].Ref].IsType()) {
 				b.Operation = ir.TypeConversion

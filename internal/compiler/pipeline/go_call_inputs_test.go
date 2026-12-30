@@ -152,11 +152,11 @@ func TestGoCheckpointOperands(t *testing.T) {
 			if err := Finish(ctx, restored, cfg.Limits); err != nil {
 				t.Fatal(err)
 			}
-			calls := restored.Calls["api.go"]
-			if len(calls) != 2 || len(calls[0].Targets) != tc.methods || len(calls[1].Targets) != tc.callbacks {
+			calls := callUses(restored, "api.go")
+			if len(calls) != 2 || len(calls[0].Bindings) != tc.methods || len(calls[1].Bindings) != tc.callbacks {
 				t.Fatalf("unexpected restored calls: %+v", calls)
 			}
-			if tc.methods == 2 && calls[0].Targets[1].Basis != "interface_argument" || tc.callbacks == 1 && calls[1].Targets[0].Basis != "callable_argument" {
+			if tc.methods == 2 && calls[0].Bindings[1].Basis != "interface_argument" || tc.callbacks == 1 && calls[1].Bindings[0].Basis != "callable_argument" {
 				t.Fatalf("unexpected restored proofs: %+v", calls)
 			}
 		})
@@ -195,7 +195,7 @@ func TestGoCheckpointMethodScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, want := range map[string]int{"a.go": 1, "b.go": 1, "c_test.go": 2} {
-		if sites := r.Calls[path]; len(sites) != 1 || len(sites[0].Targets) != want || sites[0].Targets[0].Target.Path != "a.go" || sites[0].Targets[0].Basis != "method_name" {
+		if sites := callUses(r, path); len(sites) != 1 || len(sites[0].Bindings) != want || sites[0].Bindings[0].Target.Path != "a.go" || sites[0].Bindings[0].Basis != "method_name" {
 			t.Fatalf("%s: unexpected fallback %+v", path, sites)
 		}
 	}

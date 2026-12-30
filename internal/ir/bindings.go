@@ -156,10 +156,10 @@ func (out *Graph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) erro
 // The syntax identifies a callee even if binding later classifies a conversion.
 func (out *Graph) indexCallee(path string, r Reference, id int) {
 	if r.UseKind() == CallTargetUse {
-		if out.Resolution.callees == nil {
-			out.Resolution.callees = map[SourceLocation]int{}
+		if out.Classification.callees == nil {
+			out.Classification.callees = map[SourceLocation]int{}
 		}
-		out.Resolution.callees[SourceLocation{Path: path, Span: r.Span}] = id
+		out.Classification.callees[SourceLocation{Path: path, Span: r.Span}] = id
 	}
 }
 

@@ -193,7 +193,7 @@ graph, report, err := codegraph.Analyze(debugCtx, snapshot, docs, opts)
 ```
 
 - `VerifyPhases` 在各阶段检查已交付的事实，包括声明身份、绑定与成员选择、依赖发现输入、调用与实参、使用位置和最终导航索引。错误带上阶段名称。
-- `Trace` 为每个 Pass 输出一行，记录阶段、单元、耗时、执行结果和工作量增量。`calls` 统计调用位置，`targets` 统计这些位置的候选目标。阶段验证与快照输出耗时单独排除在 Pass 计时之外。
+- `Trace` 为每个 Pass 输出一行，记录阶段、单元、耗时、执行结果和工作量增量。`calls` 统计调用位置，`targets` 统计这些位置的候选目标。`discover uses` 逐文档移交调用目标，调用工作表的计数相应减少。阶段验证与快照输出耗时单独排除在 Pass 计时之外。
 - `Dump` 输出阶段结束时的文本快照。`DumpAfter` 精确匹配上表阶段名的小写形式，留空选择所有实际运行的阶段。`Path` 限定事实来源文件，跨文件目标仍保留。可先在 `binding and inference` 查找 `bind` 和 `select`，再在 `call resolution` 对照 `call` 的目标与依据，最后在 `dependency finalization` 核对 `use` 和 `edge`。
 
 三项默认关闭，可独立使用。`Analyze`、`Compile`、`WriteSemanticCheckpoint` 和 `ResumeSemanticIR` 均读取传入的 context。
@@ -360,7 +360,9 @@ Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver]
 例如内建属性可读并不保证可调用。结果按文档写入 `CallSite.Origin` 和 [DiscoveryInputs](../../internal/ir/discovery.go)，
 分别沿用调用表和引用表的原始序号。引用是否参与发现由局部归属、成员省略和计划共同决定。
 此时到达定义已经就绪，可以为显式继承子句补齐直接导入项，并按调用或引用序号保留唯一可见的导入项及失败原因。
-发现完成后逐文件释放临时输入，补料时重新计算。
+[DiscoverUses](../../internal/compiler/analysis/dependency/discovery.go) 将 `CallSite.Targets` 直接交给 `Use.Bindings`。
+处理同一文档中的名称引用时，仍要检查实际调用的目标，才能判断是否保留独立的读取关系和诊断。
+该文档处理完成后释放调用表和发现输入。之后从 `Use` 读取调用证据，词法导航仍可读取 `Result.Bindings`。
 
 [Go 适配器](../../internal/frontend/golang/passes.go)在语言级 Pipeline 中声明两条规则。类型声明不能作运行时值，调用诊断保留接收者名。
 当 go/types 已提供 `TypeName` 时，`names` 可以直接标记类型用途，调用目标另由转换分类处理。缺少 SDK 对象时，

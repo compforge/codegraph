@@ -178,6 +178,7 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 
 // Rebuild lookup indexes from bindings without charging proofs.
 func (g *Graph) decodeFiles(ctx context.Context, dec *gob.Decoder) error {
+	defer g.Classification.Release()
 	for _, gap := range g.Gaps {
 		switch gap.Code {
 		case "unresolved_call", "dynamic_call", "dynamic_reference", "unresolved_reference", "unresolved_resource", "resource_not_loaded":

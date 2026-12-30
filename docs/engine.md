@@ -21,6 +21,13 @@ Document → Frontend → ir.Facts
 
 ## 围绕 Semantic Graph 协作
 
+**Semantic Graph 是分析过程的共享状态。** Frontend 提供语义事实和语言能力，Compiler 编排 Pass，
+每个 Pass 从图中读取当前动作所需的事实，增删或更新节点、边及其属性。Scheduler 根据分析目标和已知证据选择后续文档，
+Backend 从求解结果生成 Symbol Graph 及其衍生图。
+
+例如，调用分类把词法绑定关联到调用位置，分派为该位置补充目标和证据，依赖发现再把它们交给使用记录。
+后续 Pass 直接读取使用记录，原来的[调用工作表](ir/README.md#事实的生命周期)就可以释放。
+
 **一项事实是否进入 [Semantic Graph](ir/README.md)，取决于内部分析需求和外部消费需求。**
 满足其中一项就有保留的理由。先确定谁需要这项事实，再决定用节点、边还是属性表达。
 

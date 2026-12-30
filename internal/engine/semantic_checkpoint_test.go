@@ -245,6 +245,9 @@ export function run(s:string) {
 		if len(before) != 1 || before[0].Form != pkg.Extends || before[0].Direct == nil || len(before[0].Bindings) != 1 || len(f.ResourceReferences) != 1 {
 			t.Fatalf("%s: expected only the bound heritage clause, got %+v", level, before)
 		}
+		if !reflect.DeepEqual(g.Classification, ir.CallClassification{}) {
+			t.Fatal("checkpoint retained the reconstructed callee index")
+		}
 		if len(g.Calls[main]) != 3 || g.Calls[main][0].Callee == nil || g.Calls[main][0].Callee.Reason != "import_target_unknown" {
 			t.Fatalf("%s: missing callee binding: %+v", level, g.Calls[main])
 		}
@@ -324,7 +327,12 @@ func TestCheckpointBeforeCallResolution(t *testing.T) {
 		if err := pipeline.Finish(ctx, g, h.Limits.irLimits()); err != nil {
 			t.Fatal(err)
 		}
-		got := g.Calls["api.go"][0].Targets
+		var got []ir.UseBinding
+		for _, use := range g.Uses["api.go"] {
+			if use.Form == pkg.Calls {
+				got = append(got, use.Bindings...)
+			}
+		}
 		if len(got) != 1 || got[0].Basis != "callable_argument" || got[0].Location == nil || got[0].Location.Path != "caller.go" || g.FlowSteps != steps {
 			t.Fatalf("%s: unexpected callback %+v, steps %d/%d", level, got, g.FlowSteps, steps)
 		}
