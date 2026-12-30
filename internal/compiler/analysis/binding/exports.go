@@ -221,8 +221,8 @@ func solveExports(ctx context.Context, rules []ir.ExportRule, plan exportPlan, l
 }
 
 // Count ambiguity within each lookup space only after convergence.
-func (c *exportClosure) bindings(ctx context.Context, index *ir.Index, plan exportPlan, proofs map[string]int) (map[ir.ExportKey]ir.ExportBinding, error) {
-	table := make(map[ir.ExportKey]ir.ExportBinding)
+func (c *exportClosure) bindings(ctx context.Context, index *ir.Index, plan exportPlan, proofs map[string]int) (ir.ExportTable, error) {
+	table := make(ir.ExportTable)
 	for _, proof := range c.order {
 		f := proof.fact
 		if err := ctx.Err(); err != nil {
@@ -235,6 +235,10 @@ func (c *exportClosure) bindings(ctx context.Context, index *ir.Index, plan expo
 			proofs[f.key.Path]++
 		}
 		b := table[f.key]
+		if b == nil {
+			b = new(ir.ExportBinding)
+			table[f.key] = b
+		}
 		t := ir.BindingTarget{Ref: f.target, Confidence: proof.confidence}
 		switch f.kind {
 		case exportBoundary:
@@ -255,9 +259,8 @@ func (c *exportClosure) bindings(ctx context.Context, index *ir.Index, plan expo
 		case exportValue:
 			b.Values = append(b.Values, t)
 		}
-		table[f.key] = b
 	}
-	for k, b := range table {
+	for _, b := range table {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -266,7 +269,6 @@ func (c *exportClosure) bindings(ctx context.Context, index *ir.Index, plan expo
 		b.QueriedValues = index.ConstrainAmbiguous(b.QueriedValues)
 		b.Declarations = index.ConstrainAmbiguous(b.Declarations)
 		b.Values = index.ConstrainAmbiguous(b.Values)
-		table[k] = b
 	}
 	return table, nil
 }

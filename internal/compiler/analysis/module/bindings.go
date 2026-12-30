@@ -42,7 +42,10 @@ func (space lookupSpace) meaning() ir.BindingSpace {
 	return ir.ValueSpace
 }
 
-func (space lookupSpace) selectTargets(binding ir.ExportBinding) []bindingTarget {
+func (space lookupSpace) selectTargets(binding *ir.BindingTargets) []bindingTarget {
+	if binding == nil {
+		return nil
+	}
 	switch space {
 	case sourceItems:
 		return binding.Items
@@ -66,7 +69,10 @@ func (b moduleBinder) lookupExports(paths []string, confidence ir.Confidence, na
 			return nil, err
 		}
 		binding := b.namespaces.Exports[ir.ExportKey{Path: path, Name: name}]
-		targets := space.selectTargets(binding)
+		if binding == nil {
+			continue
+		}
+		targets := space.selectTargets(&binding.BindingTargets)
 		if !b.fits(len(out) + len(targets)) {
 			return nil, ErrEdgeLimit
 		}
@@ -132,13 +138,13 @@ func (b moduleBinder) itemTargets(ref Ref, name string, qualified bool, space lo
 	if !ok || space == valueDeclarations && bound.TypeOnly {
 		return nil, ir.Unresolved, nil
 	}
-	targets := space.selectTargets(bound.ExportBinding)
+	targets := space.selectTargets(bound.Targets)
 	if qualified {
-		if !bound.Namespace {
+		if bound.Namespace == nil {
 			return nil, ir.NotApplicable, nil
 		}
 		var err error
-		targets, err = b.lookupExports(bound.MemberModules, bound.Confidence, name, space)
+		targets, err = b.lookupExports(bound.Namespace.Modules, bound.Namespace.Confidence, name, space)
 		if err != nil {
 			return nil, ir.Unresolved, err
 		}
@@ -150,44 +156,52 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 	imp := f.Imports[item.Site.Import]
 	paths := b.namespaces.ModulePaths(f, imp)
 	confidence := b.namespaces.ImportConfidence(f, imp, len(paths))
-	bound := ir.BoundImport{Confidence: confidence, TypeOnly: item.Binding.TypeOnly}
+	bound := ir.BoundImport{TypeOnly: item.Binding.TypeOnly}
 	if item.Binding.Form == ir.FormNamespace {
-		bound.Namespace = true
+		bound.Namespace = &ir.NamespaceImport{Confidence: confidence}
 		// Python import a.b loads a.b but binds a. The loaded module
 		// proves neither the identity of a nor the members of a.
 		if b.namespaces.policy.NestedImport(imp) {
 			return bound, nil
 		}
-		bound.MemberModules = paths
+		bound.Namespace.Modules = paths
 		if len(paths) > b.limit {
 			return bound, ErrEdgeLimit
 		}
-		for _, p := range paths {
-			bound.Declarations = append(bound.Declarations, bindingTarget{Ref: b.namespaces.Roots[p], Confidence: confidence})
-		}
-		bound.Types, bound.QueriedValues = bound.Declarations, bound.Declarations
-		if !bound.TypeOnly {
-			bound.Values = bound.Declarations
+		if len(paths) > 0 {
+			roots := make([]bindingTarget, len(paths))
+			for i, p := range paths {
+				roots[i] = bindingTarget{Ref: b.namespaces.Roots[p], Confidence: confidence}
+			}
+			bound.Targets = &ir.BindingTargets{Declarations: roots, Types: roots, QueriedValues: roots}
+			if !bound.TypeOnly {
+				bound.Targets.Values = roots
+			}
 		}
 		return bound, nil
 	}
-	for _, view := range []struct {
-		space lookupSpace
-		dest  *[]bindingTarget
-	}{
-		{allDeclarations, &bound.Declarations}, {typeDeclarations, &bound.Types},
-		{queriedValues, &bound.QueriedValues}, {valueDeclarations, &bound.Values}, {sourceItems, &bound.Items},
-	} {
-		if bound.TypeOnly && view.space == valueDeclarations {
-			continue
+	var binding *ir.ExportBinding
+	if len(paths) == 1 {
+		binding = b.namespaces.Exports[ir.ExportKey{Path: paths[0], Name: item.Binding.ImportedName}]
+		if binding != nil {
+			// Enforce the original lookup width even on a reused projection.
+			width := max(len(binding.Declarations), len(binding.Items), len(binding.Types), len(binding.QueriedValues))
+			if !bound.TypeOnly {
+				width = max(width, len(binding.Values))
+			}
+			if !b.fits(width) {
+				return bound, ErrEdgeLimit
+			}
+			bound.Targets = b.namespaces.ImportTargets(binding, confidence)
 		}
-		targets, err := b.lookupExports(paths, confidence, item.Binding.ImportedName, view.space)
+	} else if len(paths) > 1 {
+		var err error
+		bound.Targets, err = b.mergeImports(paths, confidence, item.Binding)
 		if err != nil {
 			return bound, err
 		}
-		*view.dest = targets
 	}
-	if len(bound.Declarations) == 0 {
+	if bound.Targets == nil || len(bound.Targets.Declarations) == 0 {
 		switch {
 		case imp.Form == ir.FormDynamic:
 			bound.Failure = "dynamic_specifier"
@@ -196,7 +210,9 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 		case len(paths) > 1:
 			bound.Failure = "ambiguous_module"
 		default:
-			binding := b.namespaces.Exports[ir.ExportKey{Path: paths[0], Name: item.Binding.ImportedName}]
+			if binding == nil {
+				binding = &ir.ExportBinding{}
+			}
 			if e, ok := b.namespaces.Resolution.External[f.Path].(*externalUses); !ok || !e.bindForwarded(item, binding) {
 				bound.Failure = b.exportFailure(paths[0], binding)
 			}
@@ -205,16 +221,39 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 	return bound, nil
 }
 
+// Multiple source modules require fresh deduplication across the full set.
+func (b moduleBinder) mergeImports(paths []string, confidence ir.Confidence, binding ir.ModuleBinding) (*ir.BindingTargets, error) {
+	var merged ir.BindingTargets
+	for _, view := range []struct {
+		space lookupSpace
+		dest  *[]bindingTarget
+	}{
+		{allDeclarations, &merged.Declarations}, {typeDeclarations, &merged.Types},
+		{queriedValues, &merged.QueriedValues}, {valueDeclarations, &merged.Values}, {sourceItems, &merged.Items},
+	} {
+		if binding.TypeOnly && view.space == valueDeclarations {
+			continue
+		}
+		targets, err := b.lookupExports(paths, confidence, binding.ImportedName, view.space)
+		if err != nil {
+			return nil, err
+		}
+		*view.dest = targets
+	}
+	return &merged, nil
+}
+
 // +spec=A repository re-export is evidence of a route, not of a repository target.
 // +link=component://docs/compiler/analysis.md#模块导出表
-func (b moduleBinder) exportFailure(path string, binding ir.ExportBinding) string {
+func (b moduleBinder) exportFailure(path string, binding *ir.ExportBinding) string {
 	switch binding.Boundary {
 	case ir.ExportExternal:
 		return "external_reexport"
 	case ir.ExportUnavailable:
 		return "module_not_loaded"
 	case 0:
-		if len(binding.Items) == 0 && b.namespaces.Exports[ir.ExportKey{Path: path, Wildcard: true}].Boundary == 0 {
+		wildcard := b.namespaces.Exports[ir.ExportKey{Path: path, Wildcard: true}]
+		if len(binding.Items) == 0 && (wildcard == nil || wildcard.Boundary == 0) {
 			return "export_not_bound"
 		}
 	}
@@ -236,7 +275,7 @@ func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, []Issue, error) {
 			return nil, nil, err
 		}
 		b.namespaces.BoundImports[item.Ref] = bound
-		if bound.Namespace {
+		if bound.Namespace != nil {
 			continue
 		}
 		span := f.Imports[item.Site.Import].Bindings[item.Site.Binding].Span
@@ -250,7 +289,10 @@ func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, []Issue, error) {
 		if item.Kind == "Export" {
 			basis = "re_export"
 		}
-		for _, target := range bound.Declarations {
+		if bound.Targets == nil {
+			continue
+		}
+		for _, target := range bound.Targets.Declarations {
 			if len(edges) >= b.limit {
 				return nil, nil, ErrEdgeLimit
 			}

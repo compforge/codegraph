@@ -60,7 +60,10 @@ func TestIncrementalExports(t *testing.T) {
 			}
 			stable = next
 		}
-		return g.Index.Exports[key("api")]
+		if api := g.Index.Exports[key("api")]; api != nil {
+			return *api
+		}
+		return ir.ExportBinding{}
 	}
 	base := []ir.ExportRule{local("stable"), route("api", "mid"), route("mid", "api"), route("mid", "a")}
 	first := check(append(slices.Clone(base), local("a"))...)

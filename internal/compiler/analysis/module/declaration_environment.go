@@ -8,7 +8,7 @@ import (
 // +spec=Only a unique external name with a declaration in this build can
 // supply a forwarded contract. Keep the local module and its source items.
 // +link=component://docs/compiler/analysis.md#模块导出表
-func (e *externalUses) bindForwarded(item ir.ModuleItem, binding ir.ExportBinding) bool {
+func (e *externalUses) bindForwarded(item ir.ModuleItem, binding *ir.ExportBinding) bool {
 	if e.environment.Modules == nil || binding.Boundary != ir.ExportExternal || len(binding.External) == 0 {
 		return false
 	}
