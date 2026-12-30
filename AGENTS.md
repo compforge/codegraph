@@ -25,6 +25,7 @@ Compiler 统一编排各语言的分析过程，负责通用分析与求解。Ba
 
 | 设计文档 | 代码目录 | 主要职责 |
 |---|---|---|
+| [Analysis API](docs/analysis.md#analysis-api) | [pkg/analysis](pkg/analysis) | 定义快照、范围、请求、查询目标和覆盖报告。根包 Session 执行请求并发布 Graph |
 | [Scheduler](docs/engine.md#按分析请求调度文档) | [scheduler/](internal/scheduler) | 过滤候选、根据导入证据和编译反馈排序，选择下一批 Document。语言规则由 Frontend 提供，读取和发布由 Engine 负责 |
 | [Frontend](docs/frontend/README.md) | [frontend/](internal/frontend) | 识别材料、解析源码并提取脱离语法树的单文件 Facts |
 | [语言适配器](docs/frontend/README.md#语言接入) | [适配契约](internal/frontend/adapters/adapter.go) · [注册表](internal/frontend/registry.go) | 登记各语言的提取、组织和分析规则。多语言共享的类型运算放在 [types/](internal/compiler/analysis/types)，例如[泛型实例化](docs/compiler/analysis.md#泛型实例化) |
@@ -68,7 +69,7 @@ Semantic IR（ir.Result）
 源码导航可以另外保留 `CallSite`。能定位到文件的导入还可直接支撑 Document 依赖。
 [三层图](docs/backend/graph.md#直接关系如何形成)按发布的证据建立索引，查询无需读取编译器状态。
 
-[Session](session.go) 按[请求](request.go)从固定快照读取材料。请求之间可以复用原始 Facts，每轮独立绑定和发布。
+[Session](session.go) 按[请求](pkg/analysis/request.go)从固定快照读取材料。请求之间可以复用原始 Facts，每轮独立绑定和发布。
 [Extractor](extractor.go) 逐份处理 Document。[Batch](batch.go) 持有同一快照接纳的材料。
 [一次构建](engine.go)根据分析级别制定计划，把 Facts、清单和调用方的解析上下文组织为 `AnalysisScope`。
 [Frontend](internal/frontend/scope.go) 按编译单元准备[外部依赖](docs/analysis.md#仓内目标与外部依赖)的判定环境。

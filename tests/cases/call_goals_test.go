@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 type caseSource struct {
@@ -30,7 +31,7 @@ func checkCallGoals(ctx context.Context, t *testing.T, spec Case, docs []cg.Docu
 				t.Fatal("expected a declaration name and explicit reads")
 			}
 			source := &caseSource{docs: make(map[string]cg.Document)}
-			snap := cg.Snapshot{ID: spec.ID}
+			snap := analysis.Snapshot{ID: spec.ID}
 			for _, doc := range docs {
 				snap.Documents = append(snap.Documents, doc.Path)
 				source.docs[doc.Path] = doc
@@ -40,13 +41,13 @@ func checkCallGoals(ctx context.Context, t *testing.T, spec Case, docs []cg.Docu
 				t.Fatal(err)
 			}
 			defer s.Release()
-			goalAt, edges := cg.CalleesAt, (*cg.Graph).RelationsFrom
+			goalAt, edges := analysis.CalleesAt, (*cg.Graph).RelationsFrom
 			if incoming {
-				goalAt, edges = cg.CallersAt, (*cg.Graph).RelationsTo
+				goalAt, edges = analysis.CallersAt, (*cg.Graph).RelationsTo
 			}
 			goal := goalAt(n.NameLocation.Path, n.NameLocation.StartByte)
-			g, r, err := s.Analyze(ctx, cg.AnalysisRequest{Goal: goal})
-			if err != nil || r.Status != cg.AnalysisComplete || r.SubjectID != n.ID {
+			g, r, err := s.Analyze(ctx, analysis.Request{Goal: goal})
+			if err != nil || r.Status != analysis.Complete || r.SubjectID != n.ID {
 				t.Fatalf("status=%s subject=%s want=%s err=%v", r.Status, r.SubjectID, n.ID, err)
 			}
 			if !slices.Equal(source.reads, reads) {

@@ -134,8 +134,8 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 func (e *evaluator) proposeCallers(ctx context.Context) error {
 	index := e.session.references
 	n := e.published.nodes[e.subjectID]
-	owner := e.batch.resolution.Owner(e.goal.path).Root
-	err := index.refs.Candidates(ctx, e.goal.path, n.Name, func(name string, dependent bool) {
+	owner := e.batch.resolution.Owner(e.goal.Path()).Root
+	err := index.refs.Candidates(ctx, e.goal.Path(), n.Name, func(name string, dependent bool) {
 		e.queue.Propose(scheduler.Proposal{
 			Path: name, Manifest: frontend.IsManifest(name), Dependent: dependent,
 			Local: owner != "" && owner == e.batch.resolution.Owner(name).Root,

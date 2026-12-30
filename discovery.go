@@ -56,7 +56,7 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 		}
 		owner := e.batch.resolution.Owner(name).Root
 		var demand ir.ImportDemand
-		if e.goal != nil && name == e.goal.path {
+		if e.goal != nil && name == e.goal.Path() {
 			demand = e.demand
 		}
 		if err := e.dependencies.Visit(ctx, f, demand, func(dep frontend.Dependency) {
@@ -68,7 +68,7 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 				p.Import = scheduler.Site{Path: name, Start: dep.Import.Start}
 				// A back edge can consume a different export of the root.
 				// Revisit its facts once with all imports enabled.
-				if e.demand != nil && dep.Path == e.goal.path {
+				if e.demand != nil && dep.Path == e.goal.Path() {
 					e.demand = nil
 					paths = append(paths, dep.Path)
 				}
