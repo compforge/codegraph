@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/alitto/pond/v2"
-
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/frontend"
@@ -302,7 +301,7 @@ func (g *batchQueue) buildQueued() {
 
 		report, err, works := g.buildAvailable()
 		for _, work := range works {
-			work.report, work.err = cloneReport(report), err
+			work.report, work.err = report.Clone(), err
 			close(work.done)
 		}
 	}
@@ -404,7 +403,7 @@ func (g *batchQueue) Wait(ctx context.Context) (analysis.GraphReport, error) {
 		if err := ctx.Err(); err != nil {
 			return g.Report(), err
 		}
-		return cloneReport(work.report), work.err
+		return work.report.Clone(), work.err
 	}
 }
 

@@ -29,7 +29,7 @@ func TestDocumentImportProjection(t *testing.T) {
 			pair := row["a"].(string) + " -> " + row["b"].(string)
 			edge := row["d"].(Relation)
 			got[pair] = edge
-			if len(edge.SourceRelationIDs) != 1 || g.relations[edge.SourceRelationIDs[0]].Kind != want[pair] {
+			if len(edge.SourceRelationIDs) != 1 || proofByID(t, g, edge.SourceRelationIDs[0]).Kind != want[pair] {
 				t.Errorf("%s: expected one %s proof, got %v", pair, want[pair], edge.SourceRelationIDs)
 			}
 		}
@@ -85,7 +85,7 @@ func TestDocumentImportEvidence(t *testing.T) {
 				if d.Source != DocumentID(tc.path) || d.Target != DocumentID(tc.target) || d.Confidence != tc.confidence || len(d.SourceRelationIDs) != 1 {
 					t.Fatal(d)
 				}
-				proof := g.relations[d.SourceRelationIDs[0]]
+				proof := proofByID(t, g, d.SourceRelationIDs[0])
 				if proof.Source != d.Source || proof.Kind != Imports || proof.Location.Path != tc.path ||
 					len(proof.Evidence) != 1 || proof.Evidence[0].Location == nil || proof.Evidence[0].Location.Path != tc.target {
 					t.Fatal(proof)
@@ -167,7 +167,7 @@ func TestAppliedTypeDependency(t *testing.T) {
 			if len(ids) != 1 {
 				t.Fatalf("%s source relations: %v", level, ids)
 			}
-			proof := g.relations[ids[0]]
+			proof := proofByID(t, g, ids[0])
 			target, _ := g.Node(proof.Target)
 			if proof.Kind != Reads || proof.Confidence != Constrained || proof.Location.Path != "app/read.ts" || target.QualifiedName != "Row.title" || len(proof.Evidence) == 0 || proof.Evidence[0].Basis != "typed_member" {
 				t.Fatalf("%s unexpected proof: %+v", level, proof)
@@ -256,7 +256,7 @@ func checkCompoundDependencies(t *testing.T, docs []Document, want []string) {
 			}
 			var names []string
 			for _, id := range rows[0]["d"].(Relation).SourceRelationIDs {
-				proof := g.relations[id]
+				proof := proofByID(t, g, id)
 				target, _ := g.Node(proof.Target)
 				if proof.Kind != Reads || proof.Confidence != Constrained || proof.Location.Path != "app/use.ts" || len(proof.Evidence) == 0 || proof.Evidence[0].Basis != "typed_member" {
 					t.Fatalf("%s unexpected proof: %+v", level, proof)

@@ -1,6 +1,11 @@
-package codegraph
+package graph
 
-import "context"
+import (
+	"context"
+
+	"github.com/compforge/codegraph/internal/backend/identity"
+	"github.com/compforge/codegraph/pkg"
+)
 
 // Only depends_on groups multiple published relations by endpoint pair.
 // The original edge table owns their locations and evidence.
@@ -27,42 +32,42 @@ func (l *dependencyLevel[N]) link(source, target string, ids ...string) {
 }
 
 type graphLevels struct {
-	symbols     map[string]SymbolKind
-	documents   dependencyLevel[DocumentKind]
-	directories dependencyLevel[DirectoryKind]
+	symbols     map[string]pkg.SymbolKind
+	documents   dependencyLevel[pkg.DocumentKind]
+	directories dependencyLevel[pkg.DirectoryKind]
 }
 
 // +spec=Classify a published relation from its kind and both admitted
 // endpoints. Cross-level edges remain queryable without a level.
 // +link=component://docs/backend/graph.md#直接关系如何形成
-func (l *graphLevels) relationLevel(r Relation) string {
+func (l *graphLevels) relationLevel(r pkg.Relation) string {
 	switch {
 	case isSymbolRelation(r.Kind) && l.symbols[r.Source] != "" && l.symbols[r.Target] != "":
 		return "symbol"
-	case r.Kind == LinksTo && l.documents.nodes[r.Source] != "" && l.documents.nodes[r.Target] != "":
+	case r.Kind == pkg.LinksTo && l.documents.nodes[r.Source] != "" && l.documents.nodes[r.Target] != "":
 		return "document"
-	case r.Kind == LocatedIn && l.directories.nodes[r.Source] != "" && l.directories.nodes[r.Target] != "":
+	case r.Kind == pkg.LocatedIn && l.directories.nodes[r.Source] != "" && l.directories.nodes[r.Target] != "":
 		return "directory"
 	}
 	return ""
 }
 
-func isSymbolRelation(kind RelationKind) bool {
+func isSymbolRelation(kind pkg.RelationKind) bool {
 	switch kind {
-	case Uses, Calls, Reads, Writes, UsesType, Captures, Extends, Implements, Overrides, Contains, Encloses:
+	case pkg.Uses, pkg.Calls, pkg.Reads, pkg.Writes, pkg.UsesType, pkg.Captures, pkg.Extends, pkg.Implements, pkg.Overrides, pkg.Contains, pkg.Encloses:
 		return true
 	}
 	return false
 }
 
-func documentKind(n Node) DocumentKind {
+func documentKind(n pkg.Node) pkg.DocumentKind {
 	switch {
 	case n.Symlink != "":
-		return DocumentSymlink
+		return pkg.DocumentSymlink
 	case n.Gitlink != "":
-		return DocumentGitlink
+		return pkg.DocumentGitlink
 	default:
-		return DocumentFile
+		return pkg.DocumentFile
 	}
 }
 
@@ -70,22 +75,22 @@ func documentKind(n Node) DocumentKind {
 // +link=component://docs/backend/graph.md
 func (g *Graph) buildLevels(ctx context.Context) error {
 	l := graphLevels{
-		symbols:     make(map[string]SymbolKind),
-		documents:   newDependencyLevel[DocumentKind](),
-		directories: newDependencyLevel[DirectoryKind](),
+		symbols:     make(map[string]pkg.SymbolKind),
+		documents:   newDependencyLevel[pkg.DocumentKind](),
+		directories: newDependencyLevel[pkg.DirectoryKind](),
 	}
 	for id, n := range g.nodes {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		switch n.Kind {
-		case DocumentNodeKind:
+		case pkg.DocumentNodeKind:
 			l.documents.nodes[id] = documentKind(n)
-		case DirectoryNodeKind:
-			l.directories.nodes[id] = DirectoryVertex
+		case pkg.DirectoryNodeKind:
+			l.directories.nodes[id] = pkg.DirectoryVertex
 		default:
 			if n.IsSymbol() {
-				l.symbols[id] = SymbolKind(n.Kind)
+				l.symbols[id] = pkg.SymbolKind(n.Kind)
 			}
 		}
 	}
@@ -94,19 +99,19 @@ func (g *Graph) buildLevels(ctx context.Context) error {
 			return err
 		}
 		switch r.Kind {
-		case Imports:
+		case pkg.Imports:
 			// Only the document's direct module resolution can prove a file
 			// dependency. Item navigation and terminal names are separate facts.
 			if l.documents.nodes[r.Source] == "" {
 				continue
 			}
 			switch g.nodes[r.Target].Kind {
-			case DocumentNodeKind:
+			case pkg.DocumentNodeKind:
 				l.documents.link(r.Source, r.Target, id)
-			case Module, Package:
+			case pkg.Module, pkg.Package:
 				for _, proof := range r.Evidence {
 					if proof.Location != nil {
-						l.documents.link(r.Source, DocumentID(proof.Location.Path), id)
+						l.documents.link(r.Source, identity.DocumentKey(proof.Location.Path).ID(), id)
 					}
 				}
 			}
@@ -136,11 +141,11 @@ func (g *Graph) buildLevels(ctx context.Context) error {
 
 func (g *Graph) documentEndpoint(id string) string {
 	n := g.nodes[id]
-	if n.Kind == DocumentNodeKind {
+	if n.Kind == pkg.DocumentNodeKind {
 		return id
 	}
 	if n.Location != nil {
-		return DocumentID(n.Location.Path)
+		return identity.DocumentKey(n.Location.Path).ID()
 	}
 	return ""
 }

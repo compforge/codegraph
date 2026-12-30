@@ -73,6 +73,9 @@ func languageSDK(name string) bool {
 }
 
 func permittedImport(from, dep string) bool {
+	if from == "backend/graph" {
+		return dep == "backend/emission" || dep == "backend/identity" || dep == "graphstore"
+	}
 	if from == "scheduler" {
 		return dep == from
 	}

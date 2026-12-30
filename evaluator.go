@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/compforge/codegraph/internal/backend/graph"
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
@@ -68,7 +69,7 @@ func (e *evaluator) run(ctx context.Context, publish func(*Graph, analysis.Repor
 				return e.published, e.report(), fmt.Errorf("analyze batch (%d pending): %w", e.schedule.Len(), err)
 			}
 			e.published = next
-			e.schedule.Commit(next.report.Diagnostics)
+			e.schedule.Commit(graph.Diagnostics(next))
 			if e.callers != nil && e.callers.cached {
 				if err := e.indexCallers(ctx); err != nil {
 					return next, e.report(), err
@@ -105,7 +106,7 @@ func (e *evaluator) advance(ctx context.Context) (*Graph, error) {
 		return nil, err
 	}
 	if goal := e.schedule.Goal(); goal.Path() != "" {
-		id, err := subject(g, goal, e.subjectID)
+		id, err := graph.SymbolAt(g, goal.Path(), goal.Offset(), e.subjectID)
 		if err != nil {
 			return nil, err
 		}
@@ -151,26 +152,4 @@ func (e *evaluator) stage(ctx context.Context, names []string) error {
 	}
 	b.sourceBytes = total
 	return nil
-}
-
-// The published graph owns symbol identity, including publication policy.
-func subject(g *Graph, goal analysis.Goal, previous string) (string, error) {
-	if _, ok := g.nodes[previous]; ok {
-		return previous, nil
-	}
-	var id string
-	for _, n := range g.nodes {
-		loc := n.NameLocation
-		if !n.IsSymbol() || loc == nil || loc.Path != goal.Path() || goal.Offset() < loc.StartByte || goal.Offset() >= loc.EndByte {
-			continue
-		}
-		if id != "" {
-			return "", fmt.Errorf("ambiguous published declaration at %s byte %d", goal.Path(), goal.Offset())
-		}
-		id = n.ID
-	}
-	if id == "" {
-		return "", fmt.Errorf("callable at %s byte %d was not published", goal.Path(), goal.Offset())
-	}
-	return id, nil
 }

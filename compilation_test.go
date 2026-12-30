@@ -7,8 +7,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/backend/graph"
 	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/backend/inspect"
 	"github.com/compforge/codegraph/internal/backend/selection"
@@ -188,7 +190,12 @@ func TestSemanticProjectionReplay(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !reflect.DeepEqual(out.Nodes, want.nodes) || !reflect.DeepEqual(out.Relations, want.relations) || !reflect.DeepEqual(out.Parents, want.parents) || out.References != report.Publication.References {
+				publication := b.opts.publicationInput(report)
+				replay, err := graph.New(ctx, out, report, publication.queryOptions(), time.Time{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(replay.Nodes(), want.Nodes()) || !reflect.DeepEqual(replay.Relations(), want.Relations()) || out.References != report.Publication.References {
 					t.Fatalf("round %d differs from a fresh build: %d nodes, %d relations, %d references", round, len(out.Nodes), out.RelationCount(), out.References)
 				}
 				if round == 0 {
@@ -273,7 +280,7 @@ def entry(): pass
 			}
 		}
 		for _, r := range g.Relations() {
-			if r.Kind == Decorates && g.nodes[r.Source].Kind != DecoratorUse {
+			if src, _ := g.Node(r.Source); r.Kind == Decorates && src.Kind != DecoratorUse {
 				t.Fatalf("unexpected decorator source: %+v", r)
 			}
 		}

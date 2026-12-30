@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/alitto/pond/v2"
-
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
@@ -140,7 +139,7 @@ func waitBackgroundBuild(t *testing.T, g *batchQueue) analysis.GraphReport {
 		if work.err != nil {
 			t.Fatal(work.err)
 		}
-		return cloneReport(work.report)
+		return work.report.Clone()
 	case <-time.After(10 * time.Second):
 		t.Fatal("background graph build did not complete")
 		return analysis.GraphReport{}

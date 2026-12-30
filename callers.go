@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/compforge/codegraph/internal/backend/graph"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/scheduler"
@@ -101,7 +102,8 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 	}
 	goal := e.schedule.Goal()
 	owner := b.resolution.Owner(goal.Path()).Root
-	search, err := c.index.Search(ctx, goal.Path(), e.published.nodes[e.subjectID].Name, func(name string, dependent bool) {
+	target, _ := e.published.Node(e.subjectID)
+	search, err := c.index.Search(ctx, goal.Path(), target.Name, func(name string, dependent bool) {
 		e.schedule.Propose(scheduler.Proposal{
 			Path: name, Manifest: frontend.IsManifest(name), Dependent: dependent,
 			Local: owner != "" && owner == b.resolution.Owner(name).Root,
@@ -150,7 +152,7 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 		return err
 	}
 	complete := c.next == len(c.paths)
-	e.schedule.Scanned(complete, e.published.report.Diagnostics)
+	e.schedule.Scanned(complete, graph.Diagnostics(e.published))
 	if complete {
 		if !c.cached {
 			e.session.references = &callerIndex{paths: c.paths, refs: c.index}

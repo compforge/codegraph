@@ -1,4 +1,4 @@
-package codegraph
+package graph
 
 import (
 	"context"
@@ -10,25 +10,26 @@ import (
 
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/graphstore"
+	"github.com/compforge/codegraph/pkg"
 )
 
 // Exercise query policy on graph values alone, including DAGs and cyclic input.
 func namespaceQueryGraph() *Graph {
-	g := &Graph{nodes: map[string]Node{}, relations: emission.EdgeTable{}, timeout: time.Second, limits: graphstore.Limits{Hops: 8, Rows: 100, Bytes: 1 << 20}}
-	for _, n := range []Node{
-		{ID: "root", Kind: Module}, {ID: "a", Kind: Namespace}, {ID: "b", Kind: Namespace},
-		{ID: "class", Kind: Class, Location: &Location{Path: "a.ts"}, Markers: []Marker{{Text: "original"}}},
-		{ID: "f", Kind: Method}, {ID: "g", Kind: Function},
+	g := &Graph{nodes: map[string]pkg.Node{}, relations: emission.EdgeTable{}, timeout: time.Second, limits: graphstore.Limits{Hops: 8, Rows: 100, Bytes: 1 << 20}}
+	for _, n := range []pkg.Node{
+		{ID: "root", Kind: pkg.Module}, {ID: "a", Kind: pkg.Namespace}, {ID: "b", Kind: pkg.Namespace},
+		{ID: "class", Kind: pkg.Class, Location: &pkg.Location{Path: "a.ts"}, Markers: []pkg.Marker{{Text: "original"}}},
+		{ID: "f", Kind: pkg.Method}, {ID: "g", Kind: pkg.Function},
 	} {
 		g.nodes[n.ID] = n
 	}
-	for _, r := range []Relation{
-		{ID: "ra", Source: "root", Target: "a", Kind: Contains, Confidence: Exact},
-		{ID: "rb", Source: "root", Target: "b", Kind: Contains, Confidence: Constrained},
-		{ID: "ac", Source: "a", Target: "class", Kind: Contains, Confidence: Exact},
-		{ID: "bc", Source: "b", Target: "class", Kind: Contains, Confidence: Constrained},
-		{ID: "cf", Source: "class", Target: "f", Kind: Contains, Confidence: Exact},
-		{ID: "ag", Source: "a", Target: "g", Kind: Contains, Confidence: Exact},
+	for _, r := range []pkg.Relation{
+		{ID: "ra", Source: "root", Target: "a", Kind: pkg.Contains, Confidence: pkg.Exact},
+		{ID: "rb", Source: "root", Target: "b", Kind: pkg.Contains, Confidence: pkg.Constrained},
+		{ID: "ac", Source: "a", Target: "class", Kind: pkg.Contains, Confidence: pkg.Exact},
+		{ID: "bc", Source: "b", Target: "class", Kind: pkg.Contains, Confidence: pkg.Constrained},
+		{ID: "cf", Source: "class", Target: "f", Kind: pkg.Contains, Confidence: pkg.Exact},
+		{ID: "ag", Source: "a", Target: "g", Kind: pkg.Contains, Confidence: pkg.Exact},
 	} {
 		g.relations[r.ID] = fixtureEdge(r)
 	}
@@ -47,7 +48,7 @@ func TestNamespaceQueriesConfidenceIdentityAndDetachment(t *testing.T) {
 	if g.nodes["class"].Location.Path != "a.ts" || g.nodes["class"].Markers[0].Text != "original" {
 		t.Fatal("query aliases graph")
 	}
-	got, err = g.NamespaceAncestors(ctx, "f", NamespaceOptions{MinConfidence: Constrained})
+	got, err = g.NamespaceAncestors(ctx, "f", NamespaceOptions{MinConfidence: pkg.Constrained})
 	if err != nil || len(got) != 4 || got[1].Node.ID != "a" || got[2].Node.ID != "b" {
 		t.Fatal(got, err)
 	}
@@ -77,7 +78,7 @@ func TestNamespaceQueriesBudgetsCancellationAndCycles(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			g := namespaceQueryGraph()
 			ctx := context.Background()
-			want := ErrQueryBudget
+			want := graphstore.ErrBudget
 			switch kind {
 			case "hops":
 				g.limits.Hops = 2
@@ -105,7 +106,7 @@ func TestNamespaceQueriesBudgetsCancellationAndCycles(t *testing.T) {
 	}
 	g = namespaceQueryGraph()
 	g.limits.Hops = 3
-	g.relations["cycle"] = fixtureEdge(Relation{ID: "cycle", Source: "class", Target: "root", Kind: Contains, Confidence: Exact})
+	g.relations["cycle"] = fixtureEdge(pkg.Relation{ID: "cycle", Source: "class", Target: "root", Kind: pkg.Contains, Confidence: pkg.Exact})
 	after, err := g.NamespaceAncestors(context.Background(), "f", NamespaceOptions{})
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatal(after, err)
@@ -114,11 +115,11 @@ func TestNamespaceQueriesBudgetsCancellationAndCycles(t *testing.T) {
 
 func TestDocumentNamespaceIsExplicit(t *testing.T) {
 	g := namespaceQueryGraph()
-	g.nodes["doc"] = Node{ID: "doc", Kind: DocumentNodeKind}
+	g.nodes["doc"] = pkg.Node{ID: "doc", Kind: pkg.DocumentNodeKind}
 	// The declared class has a source location, yet the language can select it
 	// as its document root. An unrelated synthetic contribution is not a root.
-	g.relations["org"] = fixtureEdge(Relation{ID: "org", Source: "doc", Target: "class", Kind: InNamespace, Confidence: Exact, Evidence: []Evidence{{Basis: "document_namespace", Confidence: Exact, Location: &Location{Path: "a.ts"}}}})
-	g.relations["unrelated"] = fixtureEdge(Relation{ID: "unrelated", Source: "doc", Target: "b", Kind: Declares, Confidence: Exact})
+	g.relations["org"] = fixtureEdge(pkg.Relation{ID: "org", Source: "doc", Target: "class", Kind: pkg.InNamespace, Confidence: pkg.Exact, Evidence: []pkg.Evidence{{Basis: "document_namespace", Confidence: pkg.Exact, Location: &pkg.Location{Path: "a.ts"}}}})
+	g.relations["unrelated"] = fixtureEdge(pkg.Relation{ID: "unrelated", Source: "doc", Target: "b", Kind: pkg.Declares, Confidence: pkg.Exact})
 	got, err := g.NamespaceAncestors(context.Background(), "doc", NamespaceOptions{})
 	if err != nil || len(got) != 3 || got[0].Node.ID != "class" || got[0].Depth != 1 {
 		t.Fatal(got, err)
@@ -138,14 +139,14 @@ func TestNamespaceProofConfidenceAndCache(t *testing.T) {
 	g := namespaceQueryGraph()
 	// A weaker direct route is shorter than the exact route via a. The result
 	// must explain the selected route, not borrow confidence from a longer one.
-	g.relations["shortcut"] = fixtureEdge(Relation{ID: "shortcut", Source: "root", Target: "class", Kind: Contains, Confidence: Constrained})
+	g.relations["shortcut"] = fixtureEdge(pkg.Relation{ID: "shortcut", Source: "root", Target: "class", Kind: pkg.Contains, Confidence: pkg.Constrained})
 	ctx := context.Background()
 	for _, tc := range []struct {
-		minimum    Confidence
+		minimum    pkg.Confidence
 		depth      int
-		confidence Confidence
-	}{{Exact, 3, Exact}, {Constrained, 2, Constrained}} {
-		matches, err := g.CommonNamespaces(ctx, []string{"f", "g"}, NamespaceOptions{MinConfidence: tc.minimum, Kinds: []NodeKind{Module}})
+		confidence pkg.Confidence
+	}{{pkg.Exact, 3, pkg.Exact}, {pkg.Constrained, 2, pkg.Constrained}} {
+		matches, err := g.CommonNamespaces(ctx, []string{"f", "g"}, NamespaceOptions{MinConfidence: tc.minimum, Kinds: []pkg.NodeKind{pkg.Module}})
 		if err != nil || len(matches) != 1 || matches[0].Depth != tc.depth || matches[0].Confidence != tc.confidence || len(matches[0].Paths) != 2 {
 			t.Fatal(matches, err)
 		}
@@ -175,17 +176,17 @@ func TestNamespaceProofConfidenceAndCache(t *testing.T) {
 func TestNamespaceEqualDistanceUsesStrongerProof(t *testing.T) {
 	g := namespaceQueryGraph()
 	// Both paths from class to root have two hops. Only the path through a is exact.
-	matches, err := g.NamespaceAncestors(context.Background(), "class", NamespaceOptions{MinConfidence: Constrained, Kinds: []NodeKind{Module}})
-	if err != nil || len(matches) != 1 || matches[0].Confidence != Exact || matches[0].Paths[0].Nodes[1].ID != "a" {
+	matches, err := g.NamespaceAncestors(context.Background(), "class", NamespaceOptions{MinConfidence: pkg.Constrained, Kinds: []pkg.NodeKind{pkg.Module}})
+	if err != nil || len(matches) != 1 || matches[0].Confidence != pkg.Exact || matches[0].Paths[0].Nodes[1].ID != "a" {
 		t.Fatal(matches, err)
 	}
 }
 
 func TestNamespaceRoleComesFromMembership(t *testing.T) {
 	g := namespaceQueryGraph()
-	g.nodes["outer"] = Node{ID: "outer", Kind: Function}
-	g.relations["local"] = fixtureEdge(Relation{ID: "local", Source: "outer", Target: "f", Kind: Contains, Confidence: Exact})
-	matches, err := g.NamespaceAncestors(context.Background(), "f", NamespaceOptions{Kinds: []NodeKind{Function}})
+	g.nodes["outer"] = pkg.Node{ID: "outer", Kind: pkg.Function}
+	g.relations["local"] = fixtureEdge(pkg.Relation{ID: "local", Source: "outer", Target: "f", Kind: pkg.Contains, Confidence: pkg.Exact})
+	matches, err := g.NamespaceAncestors(context.Background(), "f", NamespaceOptions{Kinds: []pkg.NodeKind{pkg.Function}})
 	if err != nil || len(matches) != 1 || matches[0].Node.ID != "outer" {
 		t.Fatal(matches, err)
 	}

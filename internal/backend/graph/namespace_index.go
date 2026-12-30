@@ -1,8 +1,10 @@
-package codegraph
+package graph
 
 import (
 	"context"
 	"sort"
+
+	"github.com/compforge/codegraph/pkg"
 )
 
 type namespaceStep struct {
@@ -40,13 +42,13 @@ func (g *Graph) namespaces(ctx context.Context) (*namespaceIndex, error) {
 			return nil, err
 		}
 		switch r.Kind {
-		case Contains:
+		case pkg.Contains:
 			index.parents[r.Target] = append(index.parents[r.Target], namespaceStep{r.Source, id})
 			index.owners[r.Source] = true
-		case InNamespace:
+		case pkg.InNamespace:
 			index.parents[r.Source] = append(index.parents[r.Source], namespaceStep{r.Target, id})
 			index.owners[r.Target] = true
-		case OccursIn:
+		case pkg.OccursIn:
 			index.parents[r.Source] = append(index.parents[r.Source], namespaceStep{r.Target, id})
 		}
 	}
@@ -65,9 +67,9 @@ func (g *Graph) namespaces(ctx context.Context) (*namespaceIndex, error) {
 
 // Concrete kinds cover empty namespaces; graph ownership also admits other
 // language-defined member owners, such as a function containing local declarations.
-func namespaceKind(kind NodeKind) bool {
+func namespaceKind(kind pkg.NodeKind) bool {
 	switch kind {
-	case Package, Module, Namespace, Class, Struct, Interface, Type, Enum, Record, Trait, Union:
+	case pkg.Package, pkg.Module, pkg.Namespace, pkg.Class, pkg.Struct, pkg.Interface, pkg.Type, pkg.Enum, pkg.Record, pkg.Trait, pkg.Union:
 		return true
 	}
 	return false

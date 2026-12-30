@@ -84,8 +84,12 @@ run → send                 calls               calls
 
 ## 索引与发布
 
-[构建协调器](../../engine.go)取得公共值后[建立三层索引](../../levels.go)，成功后由 Batch 一次发布。
-[Graph Store](../../internal/graphstore) 为只读查询提供存储与执行能力。后端无需了解查询引擎。
+[Graph](../../internal/backend/graph/graph.go) 接管 Emission 生成的节点、关系和物理归属表，直接在这些表上[建立三层索引](../../internal/backend/graph/levels.go)。
+索引构建成功后，Engine 才能发布新图。取消或失败时，调用方已经取得的图仍可继续查询。
+
+[原生查询](../../internal/backend/graph/projections.go)读取发布索引，聚合边通过原始关系 ID 保留证据。
+[Namespace 索引](../../internal/backend/graph/namespace_index.go)与 [Cypher 索引](../../internal/backend/graph/cypher.go)分别在首次使用时创建。
+[Graph Store](../../internal/graphstore) 封装 GoGraph。查询只依赖发布时保留的数据，Compiler 释放工作集后仍然可用。
 
 回到 [`item.save()`](../compiler/README.md#追踪一次方法调用)。可以沿 `run → Session.save` 查声明依赖，
 沿 `app.ts → model.ts` 查文件依赖，也可以在发布了 `CallSite` 时查询源码位置。

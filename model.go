@@ -3,10 +3,8 @@ package codegraph
 import (
 	"fmt"
 
-	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
-	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // Component supplies the analysis inputs for a repository-relative root.
@@ -52,34 +50,6 @@ const (
 type Location = pkg.Location
 
 type Node = pkg.Node
-
-func cloneNode(n Node) Node {
-	n.Tags = append([]Tag(nil), n.Tags...)
-	n.Manifest = cloneManifest(n.Manifest)
-	if n.Resource != nil {
-		r := *n.Resource
-		n.Resource = &r
-	}
-	if n.Binding != nil {
-		b := *n.Binding
-		n.Binding = &b
-	}
-	if n.Location != nil {
-		loc := *n.Location
-		n.Location = &loc
-	}
-	if n.NameLocation != nil {
-		loc := *n.NameLocation
-		n.NameLocation = &loc
-	}
-	if n.SignatureLocation != nil {
-		loc := *n.SignatureLocation
-		n.SignatureLocation = &loc
-	}
-	n.Markers = append([]Marker(nil), n.Markers...)
-	n.Documentation = append([]Documentation(nil), n.Documentation...)
-	return n
-}
 
 func declarationKind(kind string) (NodeKind, error) {
 	if concrete := ir.ConcreteKind(kind); concrete != "" {
@@ -139,19 +109,6 @@ type Path = pkg.Path
 
 type Subgraph = pkg.Subgraph
 
-// cloneRelation detaches both the proof list and optional supporting locations.
-func cloneRelation(r Relation) Relation {
-	r.SourceRelationIDs = append([]string(nil), r.SourceRelationIDs...)
-	r.Evidence = append([]Evidence(nil), r.Evidence...)
-	for i := range r.Evidence {
-		if r.Evidence[i].Location != nil {
-			loc := *r.Evidence[i].Location
-			r.Evidence[i].Location = &loc
-		}
-	}
-	return r
-}
-
 type DiagnosticSubject = pkg.DiagnosticSubject
 
 const (
@@ -193,17 +150,6 @@ const (
 
 type OutlineCoverage = pkg.OutlineCoverage
 
-func cloneDiagnostics(in []Diagnostic) []Diagnostic {
-	out := append([]Diagnostic(nil), in...)
-	for i := range out {
-		if out[i].Outline != nil {
-			outline := *out[i].Outline
-			out[i].Outline = &outline
-		}
-	}
-	return out
-}
-
 type Documentation = pkg.Documentation
 
 type MarkerKind = pkg.MarkerKind
@@ -217,15 +163,6 @@ const (
 )
 
 type Marker = pkg.Marker
-
-func cloneReport(r analysis.GraphReport) analysis.GraphReport {
-	r.Analysis.Resolutions = append([]ResolutionCount(nil), r.Analysis.Resolutions...)
-	r.Documents = append([]string(nil), r.Documents...)
-	r.Diagnostics = cloneDiagnostics(r.Diagnostics)
-	r.Remarks.Missed = cloneDiagnostics(r.Remarks.Missed)
-	r.Remarks.Analysis = cloneDiagnostics(r.Remarks.Analysis)
-	return r
-}
 
 const (
 	Uses = pkg.Uses
@@ -256,6 +193,3 @@ const (
 
 	BindsTo = pkg.BindsTo
 )
-
-// DocumentID identifies a document node by its snapshot-relative logical path.
-func DocumentID(name string) string { return identity.DocumentKey(name).ID() }

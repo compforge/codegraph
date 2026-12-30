@@ -3,22 +3,20 @@ package codegraph
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 
+	"github.com/compforge/codegraph/internal/backend/graph"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
-// ExpansionPolicy selects additional materials from a bounded, caller-supplied
-// candidate set. Direction follows dependencies, e.g. caller -> callee.
-type ExpansionPolicy string
+type ExpansionPolicy = graph.ExpansionPolicy
 
 const (
-	SeedsOnly          ExpansionPolicy = ""
-	BetweenSeeds       ExpansionPolicy = "between_seeds"
-	DirectDependencies ExpansionPolicy = "direct_dependencies"
-	DirectDependents   ExpansionPolicy = "direct_dependents"
+	SeedsOnly          = graph.SeedsOnly
+	BetweenSeeds       = graph.BetweenSeeds
+	DirectDependencies = graph.DirectDependencies
+	DirectDependents   = graph.DirectDependents
 )
 
 // DocumentExpansion describes exploration within one snapshot. BetweenSeeds
@@ -72,10 +70,11 @@ func AnalyzeLocal(ctx context.Context, snapshot string, seeds []Document, expand
 	if err != nil {
 		return nil, report, fmt.Errorf("explore documents: %w", err)
 	}
-	paths, err := exploration.expansionPaths(ctx, seedIDs, expand)
+	paths, err := graph.ExpansionPaths(ctx, exploration, seedIDs, expand.Policy, expand.SourceKinds, expand.MaxHops)
 	if err != nil {
 		return nil, report, fmt.Errorf("select documents: %w", err)
 	}
+
 	report.Added, report.Omitted = selectExpansion(paths, expand.MaxAdded)
 	byPath := make(map[string]Document, len(expand.Candidates))
 	for _, d := range expand.Candidates {
@@ -126,39 +125,33 @@ func (expand *DocumentExpansion) normalize(opts Options) error {
 	return nil
 }
 
-type expansionPath struct {
-	files      []string
-	hops       int
-	confidence Confidence
-}
-
 // +spec=Admit every missing document of a dependency path together. Seeds and shared documents never consume extra slots.
 // +link=component://docs/analysis.md
-func selectExpansion(paths []expansionPath, limit int) (added, omitted []string) {
+func selectExpansion(paths []graph.ExpansionPath, limit int) (added, omitted []string) {
 	selected := map[string]bool{}
 	if limit > 0 {
-		slices.SortFunc(paths, func(a, b expansionPath) int {
-			if a.hops != b.hops {
-				return cmp.Compare(a.hops, b.hops)
+		slices.SortFunc(paths, func(a, b graph.ExpansionPath) int {
+			if a.Hops != b.Hops {
+				return cmp.Compare(a.Hops, b.Hops)
 			}
-			if a.confidence != b.confidence {
-				if a.confidence.AtLeast(b.confidence) {
+			if a.Confidence != b.Confidence {
+				if a.Confidence.AtLeast(b.Confidence) {
 					return -1
 				}
 				return 1
 			}
-			return slices.Compare(a.files, b.files)
+			return slices.Compare(a.Files, b.Files)
 		})
 	}
 	for _, p := range paths {
 		missing := 0
-		for _, file := range p.files {
+		for _, file := range p.Files {
 			if !selected[file] {
 				missing++
 			}
 		}
 		fits := limit == 0 || len(added)+missing <= limit
-		for _, file := range p.files {
+		for _, file := range p.Files {
 			if selected[file] {
 				continue
 			}
@@ -176,119 +169,4 @@ func selectExpansion(paths []expansionPath, limit int) (added, omitted []string)
 	slices.Sort(added)
 	slices.Sort(omitted)
 	return added, omitted
-}
-
-// +spec=Only eligible dependencies crossing the seed boundary count toward the exploration budget. A bridge must follow the same intermediate declaration.
-// +link=component://docs/analysis.md
-func (g *Graph) expansionPaths(ctx context.Context, seeds map[string]bool, expand DocumentExpansion) ([]expansionPath, error) {
-	ctx, cancel := context.WithTimeout(ctx, g.timeout)
-	defer cancel()
-	if expand.MaxHops > g.limits.Hops {
-		return nil, fmt.Errorf("document expansion hops: %w", ErrQueryBudget)
-	}
-	accepts := func(kind RelationKind) bool {
-		return matchesRelation(kind, expand.SourceKinds)
-	}
-	var paths []expansionPath
-	var used int64
-	record := func(files []string, proof []Relation) error {
-		if len(paths) >= g.limits.Rows {
-			return fmt.Errorf("document expansion paths: %w", ErrQueryBudget)
-		}
-		data, err := json.Marshal(proof)
-		if err != nil {
-			return err
-		}
-		used += int64(len(data)) + 1
-		if used > g.limits.Bytes {
-			return fmt.Errorf("document expansion bytes: %w", ErrQueryBudget)
-		}
-		confidence := Exact
-		for _, r := range proof {
-			confidence = confidence.Weaker(r.Confidence)
-		}
-		paths = append(paths, expansionPath{files: files, hops: len(proof), confidence: confidence})
-		return nil
-	}
-
-	// Document edges provide the first hop. Only bridge selection needs an
-	// index of the original subsequent steps, including within-file calls.
-	next := map[string][]string{}
-	if expand.Policy == BetweenSeeds {
-		for id, r := range g.relations {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			if r.Kind.IsDependency() && accepts(r.Kind) {
-				next[r.Source] = append(next[r.Source], id)
-			}
-		}
-	}
-	var bridge func(string, []Relation) error
-	bridge = func(start string, proof []Relation) error {
-		current := proof[len(proof)-1].Target
-		if g.levels.symbols[current] == "" {
-			return nil
-		}
-		for _, id := range next[current] {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			r := g.relations[id].Relation(id)
-			target := g.documentEndpoint(r.Target)
-			if seeds[target] {
-				if target == start {
-					continue
-				}
-				files := make([]string, 0, len(proof))
-				for _, step := range proof {
-					files = append(files, g.nodes[step.Target].Location.Path)
-				}
-				slices.Sort(files)
-				if err := record(slices.Compact(files), append(proof, r)); err != nil {
-					return err
-				}
-				continue
-			}
-			if len(proof)+1 >= expand.MaxHops || slices.ContainsFunc(proof, func(step Relation) bool { return step.Target == r.Target }) {
-				continue
-			}
-			if err := bridge(start, append(proof, r)); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-
-	for source, edges := range g.levels.documents.outgoing {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		for target, ids := range edges {
-			seed, candidate := source, target
-			if expand.Policy == DirectDependents {
-				seed, candidate = candidate, seed
-			}
-			if !seeds[seed] || seeds[candidate] {
-				continue
-			}
-			for _, id := range ids {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-				r := g.relations[id].Relation(id)
-				if !accepts(r.Kind) {
-					continue
-				}
-				if expand.Policy == BetweenSeeds {
-					if err := bridge(seed, []Relation{r}); err != nil {
-						return nil, err
-					}
-				} else if err := record([]string{g.nodes[candidate].Path}, []Relation{r}); err != nil {
-					return nil, err
-				}
-			}
-		}
-	}
-	return paths, ctx.Err()
 }
