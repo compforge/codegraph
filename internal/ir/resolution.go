@@ -13,7 +13,8 @@ import (
 type ModuleStatus uint8
 
 const (
-	ModuleResolved ModuleStatus = iota + 1
+	ModuleUnknown ModuleStatus = iota
+	ModuleResolved
 	ModuleExternal
 	ModuleDynamic
 	ModuleMissing

@@ -55,10 +55,14 @@ func TestArtifactIdentity(t *testing.T) {
 
 func TestArtifactInvalidReferences(t *testing.T) {
 	for name, damage := range map[string]func(*graphRecord){
-		"path":      func(d *graphRecord) { d.Files[0].Path = "/bad" },
-		"duplicate": func(d *graphRecord) { d.Nodes = append(d.Nodes, d.Nodes[0]) },
-		"group":     func(d *graphRecord) { d.Files[0].DeclarationGroups[0][0] = -1 },
-		"parent":    func(d *graphRecord) { d.Files[0].Declarations[0].Parent = 10 },
+		"path":          func(d *graphRecord) { d.Files[0].Path = "/bad" },
+		"node level":    func(d *graphRecord) { d.Nodes[0].Level = "O3" },
+		"edge level":    func(d *graphRecord) { d.Edges[0].Level = "O3" },
+		"module status": func(d *graphRecord) { d.Files[0].Imports = []moduleResolution{{Status: 99}} },
+		"import site":   func(d *graphRecord) { d.Nodes[0].Binding = &ModuleBinding{Site: ImportSite{Import: 1}} },
+		"duplicate":     func(d *graphRecord) { d.Nodes = append(d.Nodes, d.Nodes[0]) },
+		"group":         func(d *graphRecord) { d.Files[0].DeclarationGroups[0][0] = -1 },
+		"parent":        func(d *graphRecord) { d.Files[0].Declarations[0].Parent = 10 },
 		"cycle": func(d *graphRecord) {
 			d.Files[0].Declarations[0].Parent = 1
 			d.Files[0].Declarations[1].Parent = 0

@@ -13,6 +13,7 @@ import (
 // original order so omitted uses never renumber the retained ones.
 // +link=component://docs/ir/README.md#跨进程复用
 type fileRecord struct {
+	Imports                          []moduleResolution
 	Path, Language, Gitlink, Symlink string
 	Source                           []byte
 	Manifest                         *Manifest
@@ -37,7 +38,7 @@ type graphRecord struct {
 func (v View) fileRecord(path string) fileRecord {
 	f := v.files[path]
 	return fileRecord{
-		Path: path, Language: f.Language, Gitlink: f.Gitlink, Symlink: f.Symlink, Source: f.source, Manifest: f.manifest,
+		Imports: v.imports[path], Path: path, Language: f.Language, Gitlink: f.Gitlink, Symlink: f.Symlink, Source: f.source, Manifest: f.manifest,
 		DeclarationGroups: v.declarationGroups[path], ResourceReferences: f.resources, Uses: v.uses[path], Occurrences: v.occurrences[path],
 		Declarations: f.declarations, Calls: f.calls, References: f.references, TypeRelations: f.typeRelations,
 	}
@@ -156,13 +157,38 @@ func (d *graphRecord) restore(ctx context.Context) (*Result, error) {
 			return nil, err
 		}
 		x.Files[f.Path], g.Uses[f.Path] = f, r.Uses
+		if len(r.Imports) > 0 {
+			if x.imports == nil {
+				x.imports = make(map[string][]moduleResolution)
+			}
+			for ordinal, row := range r.Imports {
+				if row.Status > ModuleMissing || !inSource(row.Span, f.Source) {
+					return nil, fmt.Errorf("%s: invalid import %d", f.Path, ordinal)
+				}
+				for id, failure := range row.Failures {
+					if id < 0 || failure.Reason == "" || !inSource(failure.Span, f.Source) {
+						return nil, fmt.Errorf("%s: invalid binding %d of import %d", f.Path, id, ordinal)
+					}
+				}
+			}
+			x.imports[f.Path] = r.Imports
+		}
 		if len(r.Occurrences) != 0 {
 			x.Occurrences[f.Path] = r.Occurrences
 		}
 	}
 	for _, e := range d.Nodes {
+		if e.Level != "" && e.Level.Validate() != nil {
+			return nil, fmt.Errorf("invalid node level %q", e.Level)
+		}
 		if _, exists := x.Nodes[e.Ref]; exists {
 			return nil, fmt.Errorf("duplicate entity %+v", e.Ref)
+		}
+		if b := e.Binding; b != nil && b.Site.Import >= 0 {
+			if e.Location == nil || b.Site.Import >= len(x.imports[e.Location.Path]) || e.Ref != b.Site.Ref(e.Location.Path) {
+				return nil, fmt.Errorf("invalid import site for %+v", e.Ref)
+			}
+			b.module = &x.imports[e.Location.Path][b.Site.Import]
 		}
 		x.Nodes[e.Ref] = e
 	}

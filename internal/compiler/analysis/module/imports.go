@@ -23,7 +23,7 @@ func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, nam
 		targets := namespaces.ModulePaths(f, imp)
 		gitlinks := namespaces.Modules[imp.Key(f.Path)].Gitlinks
 		count := len(targets) + len(gitlinks)
-		switch status := namespaces.Resolution.ModuleStatus(f, i, count); status {
+		switch status := namespaces.ResolveModule(f, i, count); status {
 		case ir.ModuleExternal:
 			continue
 		case ir.ModuleDynamic, ir.ModuleMissing:

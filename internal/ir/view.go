@@ -12,6 +12,7 @@ import (
 // receive detached pointers and slices.
 // +link=component://docs/ir/README.md#共享索引
 type View struct {
+	imports map[string][]moduleResolution
 	EmitIndex
 	groups            map[Ref]*Symbol
 	declarationGroups map[string][][]int
@@ -25,7 +26,7 @@ func (g *Result) View(ctx context.Context) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	v := View{EmitIndex: index, groups: g.Index.groups, bindings: g.Bindings, uses: g.Uses, gaps: g.Gaps}
+	v := View{imports: g.Index.imports, EmitIndex: index, groups: g.Index.groups, bindings: g.Bindings, uses: g.Uses, gaps: g.Gaps}
 	if len(v.groups) == 0 {
 		return v, nil
 	}

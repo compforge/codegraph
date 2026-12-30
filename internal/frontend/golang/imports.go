@@ -33,7 +33,7 @@ func bindImports(ctx context.Context, g *ir.Graph, paths []string, _ int) error 
 				targets = packages[dir]
 				links = x.GitlinkPaths([]string{dir})
 			}
-			switch status := x.Resolution.ModuleStatus(f, i, len(targets)+len(links)); status {
+			switch status := x.ResolveModule(f, i, len(targets)+len(links)); status {
 			case ir.ModuleExternal:
 				continue
 			case ir.ModuleDynamic, ir.ModuleMissing:
