@@ -11,6 +11,7 @@ import (
 // +spec=Scan the starting block from the beginning if a back edge returns to it.
 // +link=component://docs/compiler/analysis.md#闭包捕获
 func MayWriteAfter(ctx context.Context, g *ir.Graph, blocks []ir.BasicBlock, start, access int) (bool, error) {
+	cfg := ir.NewFlowGraph(blocks)
 	variable := blocks[start].Accesses[access].Variable
 	offset := access + 1
 	queue := []int{start}
@@ -19,7 +20,8 @@ func MayWriteAfter(ctx context.Context, g *ir.Graph, blocks []ir.BasicBlock, sta
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		b := blocks[queue[0]]
+		at := queue[0]
+		b := blocks[at]
 		queue = queue[1:]
 		if err := g.ChargeFlow(1 + len(b.Accesses) - offset + len(b.Successors)); err != nil {
 			return false, err
@@ -33,7 +35,7 @@ func MayWriteAfter(ctx context.Context, g *ir.Graph, blocks []ir.BasicBlock, sta
 			}
 		}
 		offset = 0
-		for _, edge := range b.Successors {
+		for edge := range cfg.Outgoing(at) {
 			if !seen[edge.To] {
 				seen[edge.To] = true
 				queue = append(queue, edge.To)

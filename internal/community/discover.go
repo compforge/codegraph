@@ -145,8 +145,8 @@ func (g projection) summarize(ctx context.Context, groups []pkg.Community) error
 			}
 			i := g.index[id]
 			var strength float64
-			for _, j := range g.adj[i] {
-				w := g.weight(i, j)
+			for edge := range g.Outgoing(i) {
+				j, w := edge.to, edge.weight
 				if membership[j] != k+1 {
 					c.BoundaryEdges++
 					c.BoundaryWeight += w

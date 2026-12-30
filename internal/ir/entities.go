@@ -28,6 +28,9 @@ type Entity struct {
 	Comments                      []Comment
 	Documentation                 []Documentation
 }
+
+func (e Entity) Key() Ref { return e.Ref }
+
 type SourceLocation struct {
 	Path string
 	Span

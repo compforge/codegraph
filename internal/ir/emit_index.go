@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/graph"
 )
 
 // EmitIndex is the read-only input to graph selection and emission.
@@ -114,6 +115,41 @@ func (e Entity) info() EntityInfo {
 	return info
 }
 
+var (
+	_ graph.Graph[Ref, EdgeView] = EmitIndex{}
+	_ graph.Node[Ref]            = Entity{}
+	_ graph.Edge[Ref]            = EdgeView{}
+)
+
+func (v EmitIndex) Nodes() iter.Seq[Ref] { return maps.Keys(v.entities) }
+
+// Directional queries scan the canonical edge table without retaining a
+// per-entity index. Whole-graph consumers should range over Edges once.
+func (v EmitIndex) Outgoing(ref Ref) iter.Seq[EdgeView] {
+	return v.incident(ref, false)
+}
+
+func (v EmitIndex) Incoming(ref Ref) iter.Seq[EdgeView] {
+	return v.incident(ref, true)
+}
+
+func (v EmitIndex) incident(ref Ref, incoming bool) iter.Seq[EdgeView] {
+	return func(yield func(EdgeView) bool) {
+		if !v.HasEntity(ref) {
+			return
+		}
+		for i := range v.edges {
+			endpoint := v.edges[i].Source
+			if incoming {
+				endpoint = v.edges[i].Target
+			}
+			if endpoint == ref && !yield(v.Edge(i)) {
+				return
+			}
+		}
+	}
+}
+
 func (v EmitIndex) Info(ref Ref) EntityInfo { return v.entities[ref].info() }
 
 func (v EmitIndex) Entities() iter.Seq2[Ref, EntityInfo] {
@@ -163,6 +199,9 @@ type EdgeView struct {
 	Span           Span
 	proofs         []Evidence
 }
+
+func (e EdgeView) SourceKey() Ref { return e.Source }
+func (e EdgeView) TargetKey() Ref { return e.Target }
 
 func (v EmitIndex) Edge(id int) EdgeView {
 	e := v.edges[id]
