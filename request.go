@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
+
+	"github.com/compforge/codegraph/internal/scheduler"
 )
 
 // AnalysisStatus describes coverage of a request, independently of diagnostics.
@@ -65,7 +66,7 @@ func AllDocuments() []Root { return []Root{{all: true}} }
 
 // +spec=Validate the entire request against the snapshot before reading any material.
 // +link=component://docs/analysis.md#同一快照上的多次请求
-func (s *Session) schedule(ctx context.Context, req AnalysisRequest, b *Batch) (*scheduler, error) {
+func (s *Session) newEvaluator(ctx context.Context, req AnalysisRequest, b *Batch) (*evaluator, error) {
 	if len(req.Roots) == 0 {
 		return nil, errors.New("analysis requires roots")
 	}
@@ -88,7 +89,8 @@ func (s *Session) schedule(ctx context.Context, req AnalysisRequest, b *Batch) (
 			(len(documents) == 0 || documents[name] == DocumentNodeKind) &&
 			(len(components) == 0 || components[s.config.resolution.Owner(name).Root])
 	}
-	q := &scheduler{}
+	e := &evaluator{session: s, batch: b}
+	var paths []string
 	if len(req.Roots) == 1 && req.Roots[0].all {
 		candidates := s.catalog
 		if len(documents) > 0 {
@@ -99,14 +101,14 @@ func (s *Session) schedule(ctx context.Context, req AnalysisRequest, b *Batch) (
 				return nil, err
 			}
 			if allowed(name) {
-				q.pending = append(q.pending, name)
+				paths = append(paths, name)
 			}
 		}
-		slices.Sort(q.pending)
-		return q, nil
+		e.queue = scheduler.All(paths)
+		return e, nil
 	}
 
-	seen := make(map[string]*documentCandidate)
+	paths = make([]string, 0, len(req.Roots))
 	for _, root := range req.Roots {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -121,14 +123,11 @@ func (s *Session) schedule(ctx context.Context, req AnalysisRequest, b *Batch) (
 		if !allowed(name) {
 			return nil, fmt.Errorf("root %q is outside search scope", name)
 		}
-		if _, known := seen[name]; !known {
-			q.pending = append(q.pending, name)
-			seen[name] = nil
-		}
+		paths = append(paths, name)
 	}
+	e.queue = scheduler.New(paths, allowed)
 	if req.FollowImports {
-		q.allowed, q.candidates = allowed, seen
-		q.follow(s, b.documents)
+		e.dependencies = s.dependencies(b.documents, allowed)
 	}
-	return q, nil
+	return e, nil
 }

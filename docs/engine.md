@@ -51,10 +51,15 @@ Full Analysis 是要求覆盖范围内全部目标的一种请求。局部请求
 如果 Compiler 已绑定 `./a`，只对 `./z` 报告缺口，下一批应优先读取 `z.ts`。`a.ts` 仍留在候选中。
 在没有绑定反馈的 O0 下，两个候选可以按路径打破平局。
 
-启用[按静态导入补充文档](analysis.md#按静态导入补充文档)后，[Scheduler](../scheduler.go) 为一次请求维护队列。
+启用[按静态导入补充文档](analysis.md#按静态导入补充文档)后，[Scheduler](../internal/scheduler) 为一次请求维护队列。
 显式根始终按调用方给出的顺序先读。调度过程借鉴 Kubernetes 的
 [Filter 和 Score](https://kubernetes.io/docs/concepts/scheduling-eviction/scheduling-framework/)，
-把读取资格和优先级分开。调度器只处理路径与证据，Evaluator 负责预算、读取、编译与发布。
+把读取资格和优先级分开。
+
+[Evaluator](../evaluator.go) 按预算从 [Queue](../internal/scheduler/queue.go) 取得下一组路径，读取材料并提取事实。
+[候选发现](../discovery.go)把 Frontend 提出的路径、导入位置、清单标记和组件归属转换为 `scheduler.Proposal`。
+调度包只保留排序需要的证据。每次发布成功后，Evaluator 调用 `Commit` 推进覆盖范围，
+[评分规则](../internal/scheduler/score.go)根据本轮诊断调整剩余顺序。
 
 | 阶段 | 依据与动作 |
 |---|---|

@@ -104,11 +104,10 @@ func (s *Session) Analyze(ctx context.Context, req AnalysisRequest) (*Graph, Ses
 	if err != nil {
 		return nil, failed, err
 	}
-	schedule, err := s.schedule(ctx, req, b)
+	e, err := s.newEvaluator(ctx, req, b)
 	if err != nil {
 		return nil, failed, err
 	}
-	e := evaluator{session: s, batch: b, schedule: schedule}
 	return e.run(ctx, req)
 }
 
