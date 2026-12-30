@@ -26,37 +26,55 @@ func (f *Facts) RecordLocal(at Span, declaration int) {
 // Local resolves ordinary names from the final lexical table. No cross-file
 // result is cached in document facts, even when expanding a local build.
 func (f Facts) Local(r Reference) (int, MatchState) {
+	match := f.lookupReference(r)
+	return match.Target, match.State
+}
+
+// LexicalMatch accompanies a candidate during binding. Bindings borrows the
+// scope's declarations before reaching definitions select the visible writes.
+// A syntax-specific constraint can decide State without a table lookup.
+type LexicalMatch struct {
+	Target   int
+	State    MatchState
+	Bindings []Binding
+}
+
+func (f Facts) lookupReference(r Reference) LexicalMatch {
+	match := LexicalMatch{Target: -1}
 	if _, ok := f.Lexical.InlineImport(r.Span); ok {
-		return -1, NotApplicable
+		return match
 	}
 	if target, ok := f.localNames[r.Span]; ok {
 		if target < 0 {
-			return -1, Shadowed
+			match.State = Shadowed
+		} else {
+			match.Target, match.State = target, Bound
 		}
-		return target, Bound
+		return match
 	}
-	if f.Lexical == nil {
-		return -1, NotApplicable
+	if f.Lexical == nil || r.Receiver != "" || r.Member {
+		return match
 	}
-	if !r.Member && r.Receiver == "" && r.Space() == TypeSpace && f.Lexical.TypeParameterAt(r.Name, r.Span) {
-		return -1, Shadowed
+	if r.Space() == TypeSpace && f.Lexical.TypeParameterAt(r.Name, r.Span) {
+		match.State = Shadowed
+		return match
 	}
-	if r.Receiver != "" || r.Member {
-		return -1, NotApplicable
+	match.Bindings = f.Lexical.LookupIn(r.Name, r.Span, r.Space())
+	if len(match.Bindings) == 0 || HasImport(match.Bindings) {
+		return match
 	}
-	bs := f.Lexical.LookupIn(r.Name, r.Span, r.Space())
-	if len(bs) == 0 || HasImport(bs) {
-		return -1, NotApplicable
-	}
-	for _, b := range bs {
+	for _, b := range match.Bindings {
 		if b.Target < 0 {
-			return -1, Shadowed
+			match.State = Shadowed
+			return match
 		}
 	}
-	if len(bs) > 1 {
-		return -1, Candidates
+	if len(match.Bindings) > 1 {
+		match.State = Candidates
+	} else {
+		match.Target, match.State = match.Bindings[0].Target, Bound
 	}
-	return bs[0].Target, Bound
+	return match
 }
 
 // typeof occurs in a type expression but queries the value declaration.

@@ -61,7 +61,11 @@ func (x *Index) VisibleBindings(f Facts, name string, at Span, space BindingSpac
 	if f.Lexical == nil {
 		return nil
 	}
-	bs := f.Lexical.LookupIn(name, at, space)
+	return x.ReachingBindings(f, name, at, f.Lexical.LookupIn(name, at, space))
+}
+
+// ReachingBindings selects visible writes from a borrowed lexical lookup.
+func (x *Index) ReachingBindings(f Facts, name string, at Span, bs []Binding) []Binding {
 	reaching, tracked := x.Reaching[f.Path]
 	// A single declaration keeps its storage identity across writes.
 	// Its value consumers read Uses directly.

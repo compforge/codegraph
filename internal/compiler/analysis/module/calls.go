@@ -6,6 +6,19 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
+// A bare callee that passed reference filtering cannot be shadowed.
+// Calls without a matching reference still need their own lexical check.
+func shadowedCallee(f ir.Facts, call ir.Call, callee *ir.ReferenceBinding) bool {
+	if callee != nil && callee.Path == f.Path {
+		r := f.References[callee.Reference]
+		if !r.Member && r.Receiver == "" && r.Name == call.Name && r.Space() == ir.ValueSpace {
+			return false
+		}
+	}
+	_, state := f.Local(ir.Reference{Name: call.Name, Span: call.CalleeSpan(), Kind: ir.CallTargetUse})
+	return state == ir.Shadowed
+}
+
 // +spec=Keep the lexical inputs of receiver hints independently of the
 // method lookup. A checked selection can still exclude every hint.
 // +link=component://docs/compiler/pipeline.md#调用解析的证据
@@ -19,15 +32,12 @@ func (r Rules) PrepareCalls(ctx context.Context, g *ir.Graph, paths []string, li
 	binder := moduleBinder{ctx: ctx, files: g.Scope.Files, limit: limit, namespaces: &NamespaceIndex{g.Index, r.Policy}}
 	for _, path := range paths {
 		f := g.Scope.Files[path]
-		for _, call := range g.CandidateCalls(f) {
+		for site, call := range g.CandidateCalls(f) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if !call.Imported && !call.Blocked && call.Receiver == "" {
-				at := call.CalleeSpan()
-				if _, state := f.Local(ir.Reference{Name: call.Name, Span: at, Kind: ir.CallTargetUse}); state == ir.Shadowed {
-					m.Shadowed[ir.SourceLocation{Path: path, Span: at}] = true
-				}
+			if !call.Imported && !call.Blocked && call.Receiver == "" && shadowedCallee(f, call, site.Callee) {
+				m.Shadowed[ir.SourceLocation{Path: path, Span: call.CalleeSpan()}] = true
 			}
 			for _, hint := range call.Targets {
 				if hint.Annotation.End > hint.Annotation.Start {

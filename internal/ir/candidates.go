@@ -32,18 +32,19 @@ func (r ResolutionContext) CandidateCalls(f Facts) iter.Seq[Call] {
 	}
 }
 
-func (r ResolutionContext) CandidateReferences(f Facts, plan AnalysisPlan) iter.Seq2[int, Reference] {
+func (r ResolutionContext) CandidateReferences(f Facts, plan AnalysisPlan) iter.Seq2[int, LexicalMatch] {
 	external := r.External[f.Path]
-	return func(yield func(int, Reference) bool) {
+	return func(yield func(int, LexicalMatch) bool) {
 		for i, ref := range f.References {
-			target, state := f.Local(ref)
+			local := f.lookupReference(ref)
+			target, state := local.Target, local.State
 			if !ref.Candidate(state) || plan.OmitReference(f, ref, target, state) {
 				continue
 			}
 			if external != nil && external.ReferenceOrigin(ref, state != NotApplicable).OutsideRepository() {
 				continue
 			}
-			if !yield(i, ref) {
+			if !yield(i, local) {
 				return
 			}
 		}

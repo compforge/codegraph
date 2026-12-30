@@ -47,7 +47,8 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 	for _, name := range names {
 		f := files[name]
 		imports := ns.importedFiles(f)
-		for ordinal, r := range result.Scope.Resolution.CandidateReferences(f, result.Plan) {
+		for ordinal, local := range result.Scope.Resolution.CandidateReferences(f, result.Plan) {
+			r := f.References[ordinal]
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -99,18 +100,19 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 				} else if result.Index.Roots[ref.Path] != result.Index.Roots[name] {
 					basis = "imported_name"
 				}
+				checked := []bindingTarget{{Ref: ref, Confidence: confidence}}
 				operation := r.UseKind()
 				if _, isType := obj.(*types.TypeName); isType {
 					if operation != ir.CallTargetUse {
 						operation = pkg.UsesType
 					}
-					if err := result.BindName(site, ir.NameBinding{Targets: []bindingTarget{{Ref: ref, Confidence: confidence}}}, limit); err != nil {
+					if err := result.BindName(site, ir.NameBinding{Targets: checked}, limit); err != nil {
 						return err
 					}
 				} else if operation == pkg.UsesType {
 					operation = pkg.Reads
 				}
-				if err := bind(name, ordinal, []Ref{ref}, confidence, basis, operation); err != nil {
+				if err := result.Bind(f, ordinal, ir.ReferenceBinding{Targets: checked, Basis: basis, Operation: operation}, limit); err != nil {
 					return err
 				}
 				continue
@@ -119,7 +121,7 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 				result.DeferSelector(name, ordinal)
 				continue
 			}
-			target, state := f.Local(r)
+			target, state := local.Target, local.State
 			if state != ir.NotApplicable {
 				if state == ir.Bound {
 					targets = append(targets, ir.SourceRef(name, target))
