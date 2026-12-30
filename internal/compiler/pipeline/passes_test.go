@@ -259,7 +259,10 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 				t.Fatal("linking already published an import")
 			}
 		case "imports":
-			b := c.Index.BoundImports[ir.ImportItemRef("app.js", 0, 0)]
+			b := c.Index.BoundImports[ir.ImportItemRef("app.js", 0, 0)].Targets
+			if b == nil || b != &c.Index.Exports[ir.ExportKey{Path: "bridge.ts", Name: "run"}].BindingTargets {
+				t.Fatal("exact import did not borrow export targets")
+			}
 			if len(b.Items) != 1 || b.Items[0].Ref != ir.ImportItemRef("bridge.ts", 0, 0) || len(b.Values) != 1 || b.Values[0].Path != "impl.tsx" || len(c.Resolution.Names) != 0 {
 				t.Fatalf("expected bound item before name resolution: %+v", b)
 			}

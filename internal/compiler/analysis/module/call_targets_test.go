@@ -114,10 +114,10 @@ func TestDeferredReceiverLookupLimit(t *testing.T) {
 	f.Lexical.Add(ir.Binding{Name: "lib", Kind: "import", Target: -1, Span: ir.Span{Start: 1, End: 4}})
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
 	g.Calls[f.Path] = []ir.CallSite{{Owner: -1}}
-	g.Index.BoundImports = map[ir.Ref]ir.BoundImport{ir.ImportItemRef(f.Path, 0, 0): {Namespace: true, MemberModules: []string{"a.ts", "b.ts"}, Confidence: ir.Exact}}
-	g.Index.Exports = map[ir.ExportKey]ir.ExportBinding{}
+	g.Index.BoundImports = map[ir.Ref]ir.BoundImport{ir.ImportItemRef(f.Path, 0, 0): {Namespace: &ir.NamespaceImport{Modules: []string{"a.ts", "b.ts"}, Confidence: ir.Exact}}}
+	g.Index.Exports = ir.ExportTable{}
 	for _, path := range []string{"a.ts", "b.ts"} {
-		g.Index.Exports[ir.ExportKey{Path: path, Name: "Box"}] = ir.ExportBinding{Values: []ir.BindingTarget{{Ref: ir.DeclarationRef("model.ts", 0), Confidence: ir.Exact}}}
+		g.Index.Exports[ir.ExportKey{Path: path, Name: "Box"}] = &ir.ExportBinding{BindingTargets: ir.BindingTargets{Values: []ir.BindingTarget{{Ref: ir.DeclarationRef("model.ts", 0), Confidence: ir.Exact}}}}
 	}
 	for _, limit := range []int{1, 2} {
 		g.Resolution.Inputs.Modules = ir.ModuleCallInputs{}

@@ -155,10 +155,14 @@ func (x *Index) LocalImport(f Facts, name string, span Span, space BindingSpace)
 // +spec=Compilation never writes resolved endpoints back into cached file facts.
 // +link=component://docs/compiler/README.md
 type BoundImport struct {
-	ExportBinding
-	Failure       string // Failure of this named import, before looking up uses.
-	Namespace     bool
-	MemberModules []string
-	Confidence    Confidence
-	TypeOnly      bool
+	Targets   *BindingTargets
+	Failure   string // Failure of this named import, before looking up uses.
+	Namespace *NamespaceImport
+	TypeOnly  bool
+}
+
+// NamespaceImport defers member lookup until a use supplies the name.
+type NamespaceImport struct {
+	Modules    []string
+	Confidence Confidence
 }

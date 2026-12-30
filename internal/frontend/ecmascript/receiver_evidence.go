@@ -439,7 +439,7 @@ func matchesReceiver(ctx context.Context, g *ir.Graph, site pkg.MemberSite, proo
 			if expr.Op == ir.MemberValue {
 				base := v.Values[expr.Input]
 				item, ok := f.Lexical.ImportAt(base.Name, expr.Input, ir.ValueSpace)
-				if !ok || !g.Index.BoundImports[item.Ref(f.Path)].Namespace {
+				if !ok || g.Index.BoundImports[item.Ref(f.Path)].Namespace == nil {
 					if factory {
 						selected := g.Selections[ir.SourceLocation{Path: at.Path, Span: expr.Selector}]
 						if !called || len(selected.Members) != 1 {
@@ -466,7 +466,7 @@ func matchesReceiver(ctx context.Context, g *ir.Graph, site pkg.MemberSite, proo
 			if len(b.Targets) > 0 {
 				if len(b.Targets) != 1 || !b.Targets[0].IsDeclaration() {
 					// A namespace object can itself be the receiver of ns.fn().
-					return !factory && !mixed && imported && g.Index.BoundImports[bs[0].Item.Ref(f.Path)].Namespace, nil
+					return !factory && !mixed && imported && g.Index.BoundImports[bs[0].Item.Ref(f.Path)].Namespace != nil, nil
 				}
 				t := b.Targets[0]
 				target := g.Scope.Files[t.Path]

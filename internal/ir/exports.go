@@ -38,21 +38,73 @@ type ExportRule struct {
 	Exclude           string // a wildcard can omit a public name
 }
 
+// ExportTable shares a solved export with all its importers. Relinking an
+// affected document replaces its entries, including any derived target sets.
+type ExportTable map[ExportKey]*ExportBinding
+
 // ExportBinding preserves navigation independently of terminal lookup.
 // Type queries can inspect values across type-only boundaries. Runtime
 // value uses require at least one unrestricted route to the declaration.
 type ExportBinding struct {
-	Boundary                     ExportBoundary
-	External                     []ExternalSymbol
+	Boundary ExportBoundary
+	External []ExternalSymbol
+	BindingTargets
+
+	// Derived only on demand during serial graph preparation. The original
+	// proof strengths and all returned slices stay immutable.
+	constrained, speculative *BindingTargets
+}
+
+// BindingTargets separates navigation, declaration and runtime lookup.
+type BindingTargets struct {
 	Items, Declarations          []BindingTarget
 	Types, QueriedValues, Values []BindingTarget
+}
+
+// +spec=An unchanged export keeps its import targets across batches. Cap
+// confidence once per route strength without weakening the export itself.
+// +link=component://docs/resource.md#跨批次复用导入绑定
+func (x *Index) ImportTargets(b *ExportBinding, confidence Confidence) *BindingTargets {
+	if confidence == Exact {
+		return &b.BindingTargets
+	}
+	slot := &b.constrained
+	if confidence == Speculative {
+		slot = &b.speculative
+	}
+	if *slot == nil {
+		project := func(in []BindingTarget) []BindingTarget {
+			if len(in) == 0 {
+				return nil
+			}
+			if len(in) == 1 {
+				target := in[0]
+				target.Confidence = target.Confidence.Weaker(confidence)
+				if target.Confidence == in[0].Confidence {
+					return in
+				}
+				return []BindingTarget{target}
+			}
+			out := make([]BindingTarget, len(in))
+			for i, t := range in {
+				t.Confidence = t.Confidence.Weaker(confidence)
+				out[i] = t
+			}
+			return x.UniqueBindingTargets(out)
+		}
+		*slot = &BindingTargets{
+			Items: project(b.Items), Declarations: project(b.Declarations),
+			Types: project(b.Types), QueriedValues: project(b.QueriedValues), Values: project(b.Values),
+		}
+	}
+	return *slot
 }
 
 // ExportSolution borrows the last successful pass's immutable rules and
 // bindings. Proof counts preserve the evidence budget for reused documents.
 type ExportSolution struct {
 	Rules    []ExportRule
-	Bindings map[ExportKey]ExportBinding
+	Bindings ExportTable
 	Proofs   map[string]int
 }
 
@@ -65,7 +117,7 @@ func (g *Graph) AddExport(rule ExportRule, limit int) error {
 	return nil
 }
 
-func (g *Graph) RecordExports(bindings map[ExportKey]ExportBinding, proofs int) {
+func (g *Graph) RecordExports(bindings ExportTable, proofs int) {
 	g.Index.Exports = bindings
 	g.proofs += proofs
 }

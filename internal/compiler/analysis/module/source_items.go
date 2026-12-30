@@ -74,15 +74,18 @@ func sourceItemEdges(ctx context.Context, f ir.Facts, namespaces *NamespaceIndex
 			}
 		}
 		bound := namespaces.BoundImports[item.Ref]
-		if bound.Namespace {
-			for _, target := range bound.Declarations {
+		if bound.Targets == nil {
+			continue
+		}
+		if bound.Namespace != nil {
+			for _, target := range bound.Targets.Declarations {
 				if err := add(item, target.Ref, "aliases", target.Confidence, "namespace_import"); err != nil {
 					return nil, err
 				}
 			}
 			continue
 		}
-		for _, target := range bound.Items {
+		for _, target := range bound.Targets.Items {
 			if err := add(item, target.Ref, "aliases", target.Confidence, "imported_export"); err != nil {
 				return nil, err
 			}
