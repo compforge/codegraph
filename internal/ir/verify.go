@@ -35,10 +35,10 @@ func (g *Result) Verify(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		_, source := x.Entities[edge.Source]
-		_, target := x.Entities[edge.Target]
+		_, source := x.Nodes[edge.Source]
+		_, target := x.Nodes[edge.Target]
 		if !source || !target {
-			return fmt.Errorf("analysis relation has unregistered endpoint: kind=%s path=%s start=%d", edge.Kind, edge.Path, edge.Span.Start)
+			return fmt.Errorf("analysis relation has unregistered endpoint: kind=%s path=%s start=%d", edge.RelationKind, edge.Path, edge.Span.Start)
 		}
 	}
 	return ctx.Err()
@@ -61,7 +61,7 @@ func (x *Index) verifySymbols(ctx context.Context) error {
 			}
 			for i, ordinal := range group {
 				ref := DeclarationRef(path, ordinal)
-				if _, ok := x.Entities[ref]; !ok || s.Declarations[i] != ref || x.groups[ref] != s {
+				if _, ok := x.Nodes[ref]; !ok || s.Declarations[i] != ref || x.groups[ref] != s {
 					return fmt.Errorf("%s: inconsistent declaration group %d member ordinal %d", path, n, ordinal)
 				}
 				count++
@@ -79,12 +79,12 @@ func (x *Index) verifyUse(f *Facts, u *Use) error {
 		return fmt.Errorf("invalid syntax or owner %d", u.Owner)
 	}
 	if u.Direct != nil {
-		if _, ok := x.Entities[*u.Direct]; !ok {
+		if _, ok := x.Nodes[*u.Direct]; !ok {
 			return fmt.Errorf("unregistered direct binding %+v", *u.Direct)
 		}
 	}
 	for _, b := range u.Bindings {
-		if _, ok := x.Entities[b.Target]; !ok {
+		if _, ok := x.Nodes[b.Target]; !ok {
 			return fmt.Errorf("unregistered target %+v", b.Target)
 		}
 	}

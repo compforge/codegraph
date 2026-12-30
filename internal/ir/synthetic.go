@@ -15,10 +15,10 @@ type NamespaceKey struct {
 	Anchor, Name string
 }
 
-func (k NamespaceKey) Entity(qualifiedName string) Entity {
+func (k NamespaceKey) Node(qualifiedName string) Node {
 	enc := identity.NewEncoder("namespace").AppendString(k.Language).
 		AppendString(string(k.Kind)).AppendString(k.Anchor).AppendString(k.Name)
-	return Entity{Ref: SyntheticRef(enc.Key()), Kind: k.Kind, Name: k.Name, QualifiedName: qualifiedName, Language: k.Language}
+	return Node{Node: SyntheticRef(enc.Key()).Node(), NodeKind: k.Kind, Name: k.Name, QualifiedName: qualifiedName, Language: k.Language}
 }
 
 // Keep synthetic keys compact in Ref. IR equality compares the full
@@ -35,5 +35,5 @@ func ExportItemRef(path string, item int) Ref {
 
 func (at PropertySite) Ref() Ref {
 	enc := identity.NewEncoder("literal-property").AppendString(at.Path).AppendInt(at.Key.Start)
-	return Ref{Path: at.Path, Declaration: -1, Provenance: syntheticEntity, Key: enc.Key()}
+	return Ref{Path: at.Path, Declaration: -1, Provenance: syntheticNode, Key: enc.Key()}
 }

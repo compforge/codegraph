@@ -11,7 +11,7 @@ import (
 // +link=component://docs/resource.md#结构化身份与图-id
 func TestSyntheticKeys(t *testing.T) {
 	module := NamespaceKey{"python", pkg.Module, "lib/a.py", "a"}
-	first, qualified := module.Entity("a"), module.Entity("lib.a")
+	first, qualified := module.Node("a"), module.Node("lib.a")
 	if first.Ref != qualified.Ref || first.QualifiedName == qualified.QualifiedName {
 		t.Fatal(first, qualified)
 	}
@@ -29,7 +29,7 @@ func TestSyntheticKeys(t *testing.T) {
 		{"other", pkg.Module, "lib/a.py", "a"}, {"python", pkg.Module, "lib/a.pyi", "a"},
 		{"python", pkg.Module, "lib/a.py", "ab"}, {"python", pkg.Module, "lib/a.pya", "b"},
 	} {
-		check(key.Entity(key.Name).Ref)
+		check(key.Node(key.Name).Ref)
 	}
 	const path = "src/a:0.ts"
 	check(ImportItemRef(path, 0, -1))

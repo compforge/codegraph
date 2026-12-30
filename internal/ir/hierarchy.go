@@ -11,14 +11,14 @@ import (
 
 // ContractEdge anchors the relation at the implementing name and its proof at the contract.
 func (x *Index) ContractEdge(source, target Ref, kind pkg.RelationKind, basis string, confidence Confidence) Edge {
-	return Edge{Source: source, Target: target, Kind: kind, Basis: basis, Confidence: confidence,
+	return Edge{Edge: source.To(target), RelationKind: kind, Basis: basis, Confidence: confidence,
 		Path: source.Path, Span: x.Files[source.Path].Declarations[source.Declaration].NameSpan,
-		Evidence: []Evidence{{Basis: basis, Confidence: confidence, Location: x.Entities[target].NameLocation}}}
+		Evidence: []Evidence{{Basis: basis, Confidence: confidence, Location: x.Nodes[target].NameLocation}}}
 }
 
 // HeritageEdge identifies the same source clause during binding, lookup and finalization.
 func (site UseSite) HeritageEdge(path string, span Span, b UseBinding) Edge {
-	return Edge{Source: SourceRef(path, site.Owner), Target: b.Target, Kind: site.Form,
+	return Edge{Edge: SourceRef(path, site.Owner).To(b.Target), RelationKind: site.Form,
 		Path: path, Span: span, Basis: b.Basis, Confidence: b.Confidence}
 }
 
@@ -219,7 +219,7 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 				queue = append(queue, visit{alias, item.inherited})
 			}
 			for _, e := range h.Clauses(part) {
-				if e.Kind != pkg.Extends {
+				if e.RelationKind != pkg.Extends {
 					continue
 				}
 				base := BindingTarget{Ref: e.Target, Confidence: e.Confidence}
@@ -248,7 +248,7 @@ func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge fun
 			return nil, err
 		}
 		for step := range h.graph.Outgoing(queue[head]) {
-			if h.index.Edges[step.EdgeID].Kind != pkg.Extends {
+			if h.index.Edges[step.EdgeID].RelationKind != pkg.Extends {
 				continue
 			}
 			if err := charge(1); err != nil {
@@ -305,7 +305,7 @@ func (h *TypeHierarchy) inheritDeclarations(ctx context.Context, bases map[Ref]s
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if h.index.Edges[step.EdgeID].Kind == pkg.Extends {
+		if h.index.Edges[step.EdgeID].RelationKind == pkg.Extends {
 			counts[step.From]++
 		}
 	}
@@ -324,7 +324,7 @@ func (h *TypeHierarchy) inheritDeclarations(ctx context.Context, bases map[Ref]s
 				return err
 			}
 			edge := &h.index.Edges[step.EdgeID]
-			if edge.Kind != pkg.Extends || counts[step.From] != 1 {
+			if edge.RelationKind != pkg.Extends || counts[step.From] != 1 {
 				continue
 			}
 			if _, seen := bases[edge.Source]; !seen {

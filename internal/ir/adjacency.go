@@ -33,7 +33,7 @@ type adjacencyRows struct {
 
 var (
 	_ graph.Graph[int, ProjectedEdge] = (*Adjacency)(nil)
-	_ graph.Edge[int]                 = ProjectedEdge{}
+	_ graph.Endpoints[int]            = ProjectedEdge{}
 	_ resource.Analyzer               = (*Adjacency)(nil)
 	_ resource.Resource               = (*Adjacency)(nil)
 )

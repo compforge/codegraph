@@ -15,9 +15,9 @@ func TestDirectAliasEvidence(t *testing.T) {
 	a, b, c := DeclarationRef(f.Path, 0), DeclarationRef("b.ts", 0), DeclarationRef("c.ts", 0)
 	newGraph := func(limits Limits) *Graph {
 		g := NewGraph(NewAnalysisScope(map[string]Facts{f.Path: f}), limits)
-		g.Index.Entities[a] = Entity{Ref: a, Kind: pkg.TypeAlias}
-		g.Index.Entities[b] = Entity{Ref: b, Kind: pkg.Interface}
-		g.Index.Entities[c] = Entity{Ref: c, Kind: pkg.Class}
+		g.Index.Nodes[a] = Node{Node: a.Node(), NodeKind: pkg.TypeAlias}
+		g.Index.Nodes[b] = Node{Node: b.Node(), NodeKind: pkg.Interface}
+		g.Index.Nodes[c] = Node{Node: c.Node(), NodeKind: pkg.Class}
 		return g
 	}
 	bound := ReferenceBinding{Targets: []BindingTarget{{Ref: b, Confidence: Constrained}}}
@@ -34,7 +34,7 @@ func TestDirectAliasEvidence(t *testing.T) {
 		t.Fatalf("alias resolved to %v, %v", got, ok)
 	}
 	g = newGraph(Limits{Relations: 1})
-	g.Index.Add(Edge{Source: DocumentRef(f.Path), Target: a, Kind: pkg.Declares, Confidence: Exact})
+	g.Index.Add(Edge{Edge: DocumentRef(f.Path).To(a), RelationKind: pkg.Declares, Confidence: Exact})
 	if err := g.Bind(f, 0, bound, 1); !errors.Is(err, ErrEdgeLimit) || len(g.Bindings) != 0 {
 		t.Fatalf("exhausted budget: bindings=%v err=%v", g.Bindings, err)
 	}

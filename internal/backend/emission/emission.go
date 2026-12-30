@@ -164,12 +164,12 @@ func (a *emitter) relation(e ir.EdgeView) pkg.Relation {
 }
 func (a *emitter) emit(ctx context.Context, failures map[string]pkg.Diagnostic) error {
 	for ref := range a.ids {
-		e := a.index.Entity(ref)
+		e := a.index.Node(ref)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		id := a.ids[ref]
-		n := pkg.Node{ID: id, Kind: pkg.NodeKind(e.Kind), Entrypoint: e.Entrypoint, Name: e.Name, QualifiedName: e.QualifiedName, Language: e.Language}
+		n := pkg.Node{ID: id, Kind: pkg.NodeKind(e.NodeKind), Entrypoint: e.Entrypoint, Name: e.Name, QualifiedName: e.QualifiedName, Language: e.Language}
 		if e.Binding != nil {
 			b := pkg.ModuleBinding(*e.Binding)
 			n.Binding = &b

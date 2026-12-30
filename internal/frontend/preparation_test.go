@@ -128,7 +128,7 @@ func TestManifestOnlyScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(org.Entities) != 1 || org.Entities[0].Kind != "Module" || org.Entities[0].Name != "example.org/actual" || org.Roots[f.Path] != org.Entities[0].Ref {
+	if len(org.Nodes) != 1 || org.Nodes[0].NodeKind != "Module" || org.Nodes[0].Name != "example.org/actual" || org.Roots[f.Path] != org.Nodes[0].Ref {
 		t.Fatalf("go.mod organization: %+v", org)
 	}
 }

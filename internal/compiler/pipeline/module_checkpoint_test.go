@@ -98,7 +98,7 @@ func TestModuleCallCheckpoint(t *testing.T) {
 				_, _, span := use.Syntax(r.Scope.Files[path])
 				key := path + ":" + string(files[path].Source[span.Start:span.End])
 				for _, proof := range use.Bindings {
-					got[key] += r.Index.Entities[proof.Target].Name
+					got[key] += r.Index.Nodes[proof.Target].Name
 				}
 			}
 		}

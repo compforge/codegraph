@@ -16,7 +16,7 @@ import (
 // +link=component://docs/resource.md#关系存储
 type EmitIndex struct {
 	files       map[string]emitFile
-	entities    map[Ref]Entity
+	nodes       map[Ref]Node
 	edges       []Edge
 	occurrences map[string][]Occurrence
 }
@@ -42,7 +42,7 @@ type syntaxRecord struct {
 
 func (g *Result) EmitIndex(ctx context.Context) (EmitIndex, error) {
 	x := g.Index
-	index := EmitIndex{files: make(map[string]emitFile, len(x.Files)), entities: x.Entities, edges: x.Edges, occurrences: x.Occurrences}
+	index := EmitIndex{files: make(map[string]emitFile, len(x.Files)), nodes: x.Nodes, edges: x.Edges, occurrences: x.Occurrences}
 	for path, f := range x.Files {
 		if err := ctx.Err(); err != nil {
 			return EmitIndex{}, err
@@ -98,17 +98,17 @@ func (d declarationRecord) isCallable() bool {
 	return Declaration{Kind: d.Kind, Callable: d.Callable}.IsCallable()
 }
 
-// EntityInfo covers selection and identity. Only materialized entities need
+// NodeInfo covers selection and identity. Only materialized entities need
 // detached comments, binding metadata and source locations.
-type EntityInfo struct {
+type NodeInfo struct {
 	Kind            pkg.NodeKind
 	Local, Callable bool
 	QualifiedName   string
 	Start           int
 }
 
-func (e Entity) info() EntityInfo {
-	info := EntityInfo{Kind: e.Kind, Local: e.Local, Callable: e.Callable, QualifiedName: e.QualifiedName}
+func (e Node) info() NodeInfo {
+	info := NodeInfo{Kind: e.NodeKind, Local: e.Local, Callable: e.Callable, QualifiedName: e.QualifiedName}
 	if e.Location != nil {
 		info.Start = e.Location.Start
 	}
@@ -117,11 +117,10 @@ func (e Entity) info() EntityInfo {
 
 var (
 	_ graph.Graph[Ref, EdgeView] = EmitIndex{}
-	_ graph.Node[Ref]            = Entity{}
-	_ graph.Edge[Ref]            = EdgeView{}
+	_ graph.Endpoints[Ref]       = EdgeView{}
 )
 
-func (v EmitIndex) Nodes() iter.Seq[Ref] { return maps.Keys(v.entities) }
+func (v EmitIndex) Nodes() iter.Seq[Ref] { return maps.Keys(v.nodes) }
 
 // Directional queries scan the canonical edge table without retaining a
 // per-entity index. Whole-graph consumers should range over Edges once.
@@ -135,7 +134,7 @@ func (v EmitIndex) Incoming(ref Ref) iter.Seq[EdgeView] {
 
 func (v EmitIndex) incident(ref Ref, incoming bool) iter.Seq[EdgeView] {
 	return func(yield func(EdgeView) bool) {
-		if !v.HasEntity(ref) {
+		if !v.HasNode(ref) {
 			return
 		}
 		for i := range v.edges {
@@ -150,11 +149,11 @@ func (v EmitIndex) incident(ref Ref, incoming bool) iter.Seq[EdgeView] {
 	}
 }
 
-func (v EmitIndex) Info(ref Ref) EntityInfo { return v.entities[ref].info() }
+func (v EmitIndex) Info(ref Ref) NodeInfo { return v.nodes[ref].info() }
 
-func (v EmitIndex) Entities() iter.Seq2[Ref, EntityInfo] {
-	return func(yield func(Ref, EntityInfo) bool) {
-		for r, e := range v.entities {
+func (v EmitIndex) NodeInfos() iter.Seq2[Ref, NodeInfo] {
+	return func(yield func(Ref, NodeInfo) bool) {
+		for r, e := range v.nodes {
 			if !yield(r, e.info()) {
 				return
 			}
@@ -162,9 +161,9 @@ func (v EmitIndex) Entities() iter.Seq2[Ref, EntityInfo] {
 	}
 }
 
-func (v EmitIndex) HasEntity(ref Ref) bool { _, ok := v.entities[ref]; return ok }
-func (v EmitIndex) Entity(ref Ref) Entity {
-	e := v.entities[ref]
+func (v EmitIndex) HasNode(ref Ref) bool { _, ok := v.nodes[ref]; return ok }
+func (v EmitIndex) Node(ref Ref) Node {
+	e := v.nodes[ref]
 	e.Binding = detached(e.Binding)
 	e.Location = detached(e.Location)
 	e.SignatureLocation = detached(e.SignatureLocation)
@@ -178,7 +177,7 @@ func (v EmitIndex) Entity(ref Ref) Entity {
 // Selection determines whether a dependency uses this owner.
 // +link=component://docs/admission.md#局部绑定与依赖归属
 func (x EmitIndex) InitializerOwner(ref Ref) (Ref, bool) {
-	if !ref.IsDeclaration() || !x.entities[ref].Local {
+	if !ref.IsDeclaration() || !x.nodes[ref].Local {
 		return Ref{}, false
 	}
 	decls := x.files[ref.Path].declarations
@@ -192,22 +191,19 @@ func (x EmitIndex) InitializerOwner(ref Ref) (Ref, bool) {
 // EdgeView keeps proofs on the canonical edge, including when reached
 // through a navigation occurrence. Selection never needs to copy proofs.
 type EdgeView struct {
-	Source, Target Ref
-	Kind           pkg.RelationKind
-	Confidence     Confidence
-	Path           string
-	Span           Span
-	proofs         []Evidence
+	graph.Edge[Ref]
+	Kind       pkg.RelationKind
+	Confidence Confidence
+	Path       string
+	Span       Span
+	proofs     []Evidence
 }
-
-func (e EdgeView) SourceKey() Ref { return e.Source }
-func (e EdgeView) TargetKey() Ref { return e.Target }
 
 func (v EmitIndex) EdgeCount() int { return len(v.edges) }
 
 func (v EmitIndex) Edge(id int) EdgeView {
 	e := v.edges[id]
-	return EdgeView{Source: e.Source, Target: e.Target, Kind: e.Kind, Confidence: e.Confidence, Path: e.Path, Span: e.Span, proofs: e.Evidence}
+	return EdgeView{Edge: e.Edge, Kind: e.RelationKind, Confidence: e.Confidence, Path: e.Path, Span: e.Span, proofs: e.Evidence}
 }
 
 func (v EmitIndex) Edges() iter.Seq[EdgeView] {

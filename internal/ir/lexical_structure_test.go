@@ -31,8 +31,8 @@ func TestLiteralPropertyIdentity(t *testing.T) {
 	if key.IsDeclaration() || key.Path != f.Path || x.LiteralProperty(site, "x") != key || x.Err() != nil {
 		t.Fatal(key, x.Err())
 	}
-	if len(x.Edges) != 2 || x.Edges[0].Span != site.Span || x.Edges[1].Span != site.Span || x.Edges[0].Kind != "declares" || x.Edges[0].Source != DocumentRef(f.Path) ||
-		x.Edges[1].Kind != "encloses" || x.Edges[1].Source != DeclarationRef(f.Path, 0) {
+	if len(x.Edges) != 2 || x.Edges[0].Span != site.Span || x.Edges[1].Span != site.Span || x.Edges[0].RelationKind != "declares" || x.Edges[0].Source != DocumentRef(f.Path) ||
+		x.Edges[1].RelationKind != "encloses" || x.Edges[1].Source != DeclarationRef(f.Path, 0) {
 		t.Fatal(x.Edges)
 	}
 	x.LiteralProperty(PropertySite{SourceLocation: SourceLocation{Path: f.Path, Span: Span{Start: 25, End: 28}}, Key: Span{Start: 25, End: 26}}, "y")

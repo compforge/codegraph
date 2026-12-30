@@ -54,7 +54,7 @@ func TestDeclarationLocality(t *testing.T) {
 	}
 	for i, tc := range cases {
 		ref := DeclarationRef(f.Path, i)
-		entity := x.Entities[ref]
+		entity := x.Nodes[ref]
 		owner, ok := index.InitializerOwner(ref)
 		if entity.Local != tc.local || entity.Callable != (tc.callable || i == 0) || ok != (tc.owner >= 0) || ok && owner != DeclarationRef(f.Path, tc.owner) {
 			t.Errorf("%s local=%v callable=%v owner=%v found=%v", tc.name, entity.Local, entity.Callable, owner, ok)

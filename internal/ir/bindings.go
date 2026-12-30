@@ -141,8 +141,8 @@ func (out *Graph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) erro
 	// +link=component://docs/compiler/analysis.md#直接类型别名
 	if r.AliasTarget && b.Operation == pkg.UsesType && r.Owner >= 0 && len(b.Targets) == 1 {
 		source, target := DeclarationRef(f.Path, r.Owner), b.Targets[0]
-		if out.Index.Entities[source].Kind == pkg.TypeAlias && target.IsDeclaration() && out.Index.Entities[target.Ref].IsType() {
-			out.Index.Add(Edge{Source: source, Target: target.Ref, Kind: pkg.Aliases, Path: f.Path, Span: r.Span, Basis: "type_alias", Confidence: target.Confidence})
+		if out.Index.Nodes[source].NodeKind == pkg.TypeAlias && target.IsDeclaration() && out.Index.Nodes[target.Ref].IsType() {
+			out.Index.Add(Edge{Edge: source.To(target.Ref), RelationKind: pkg.Aliases, Path: f.Path, Span: r.Span, Basis: "type_alias", Confidence: target.Confidence})
 			if err := out.Index.Err(); err != nil {
 				return err
 			}

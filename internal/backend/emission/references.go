@@ -53,7 +53,7 @@ func (a *emitter) publishReferences(ctx context.Context) error {
 
 		ownerRef := ir.SourceRef(f.Path, owner)
 		parent := ids[a.selected.Source(ownerRef)]
-		if !a.index.HasEntity(ownerRef) {
+		if !a.index.HasNode(ownerRef) {
 			return fmt.Errorf("unpublished source-use owner: %s at %d", f.Path, span.Start)
 		}
 		loc := Location(f, span)

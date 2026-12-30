@@ -29,13 +29,13 @@ func BenchmarkBridgeSelection(b *testing.B) {
 				if i%tc.stride == 0 {
 					kind = pkg.Function
 				}
-				index.Entities[ref(i)] = ir.Entity{Ref: ref(i), Kind: kind}
+				index.Nodes[ref(i)] = ir.Node{Node: ref(i).Node(), NodeKind: kind}
 				for j := 1; j <= tc.fanout; j++ {
 					relation := pkg.Reads
 					if tc.name == "filtered" && j > 1 {
 						relation = pkg.Declares
 					}
-					index.Edges = append(index.Edges, ir.Edge{Source: ref(i), Target: ref(i + j), Kind: relation})
+					index.Edges = append(index.Edges, ir.Edge{Edge: ref(i).To(ref(i + j)), RelationKind: relation})
 				}
 			}
 			view, err := (&ir.Result{Index: index}).EmitIndex(b.Context())

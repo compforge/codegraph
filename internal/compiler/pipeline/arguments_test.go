@@ -437,7 +437,7 @@ export async function use(){ (await ` + call + `)[0].save() }`
 				t.Fatalf("expected only collect, Row and save, got %+v", calls)
 			}
 			for call, expr := range c.CandidateCalls(c.Scope.Files["app.ts"]) {
-				if expr.NameSpan == site("collect") && len(call.Targets) == 1 && call.Targets[0].Target.Path == "api.ts" && c.Index.Entities[call.Targets[0].Target].Name == "collect" {
+				if expr.NameSpan == site("collect") && len(call.Targets) == 1 && call.Targets[0].Target.Path == "api.ts" && c.Index.Nodes[call.Targets[0].Target].Name == "collect" {
 					return
 				}
 			}
@@ -504,7 +504,7 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 		switch step.name {
 		case "arguments":
 			args := c.Resolution.InterfaceDispatch.Arguments
-			if len(args) != 2 || args[0].Slot != 0 || args[1].Slot != 1 || c.Index.Entities[args[1].Callee].Name != "Pair" {
+			if len(args) != 2 || args[0].Slot != 0 || args[1].Slot != 1 || c.Index.Nodes[args[1].Callee].Name != "Pair" {
 				t.Fatal(args)
 			}
 			injection = args[1].Site
@@ -533,10 +533,10 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 			if len(calls[0].Targets) != 2 || len(calls[1].Targets) != 1 || len(calls[2].Targets) != 0 || calls[2].Gap == "" {
 				t.Fatal(calls)
 			}
-			if p := calls[0].Targets[1]; p.Basis != "interface_argument" || p.Location == nil || *p.Location != injection || c.Index.Entities[p.Target].QualifiedName != "B.Send" {
-				t.Fatal(p, c.Index.Entities[p.Target])
+			if p := calls[0].Targets[1]; p.Basis != "interface_argument" || p.Location == nil || *p.Location != injection || c.Index.Nodes[p.Target].QualifiedName != "B.Send" {
+				t.Fatal(p, c.Index.Nodes[p.Target])
 			}
-			if p := calls[1].Targets[0]; p.Basis != "callable_argument" || p.Confidence != ir.Speculative || c.Index.Entities[p.Target].Name != "Run" {
+			if p := calls[1].Targets[0]; p.Basis != "callable_argument" || p.Confidence != ir.Speculative || c.Index.Nodes[p.Target].Name != "Run" {
 				t.Fatal(p)
 			}
 			return

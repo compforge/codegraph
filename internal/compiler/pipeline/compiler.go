@@ -133,7 +133,7 @@ func (c *compilation) check(ctx context.Context) error {
 	if err := c.Index.Err(); err != nil {
 		return err
 	}
-	if len(c.Index.Entities) > c.limits.Entities {
+	if len(c.Index.Nodes) > c.limits.Entities {
 		return ir.ErrEntityLimit
 	}
 	if c.Index.EvidenceCount > c.limits.Evidence {

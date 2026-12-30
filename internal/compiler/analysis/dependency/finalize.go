@@ -127,10 +127,10 @@ func recordUse(x *ir.Index, f ir.Facts, u ir.Use, navigation bool, out map[strin
 			continue
 		}
 		for kind := range kinds(b.Roles) {
-			e := ir.Edge{Source: ir.SourceRef(f.Path, u.Owner), Target: b.Target, Kind: kind, Path: f.Path, Span: at,
+			e := ir.Edge{Edge: ir.SourceRef(f.Path, u.Owner).To(b.Target), RelationKind: kind, Path: f.Path, Span: at,
 				Evidence: []ir.Evidence{{Basis: b.Basis, Confidence: b.Confidence, Location: b.Location}}}
 			if kind == pkg.Decorates {
-				e.Kind = ir.DecoratorBinding
+				e.RelationKind = ir.DecoratorBinding
 			}
 			x.Add(e)
 			if err := x.Err(); err != nil {

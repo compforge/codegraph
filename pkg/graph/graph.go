@@ -2,19 +2,11 @@
 // Keys belong to a view and need not be externally reproducible IDs.
 package graph
 
-import (
-	"iter"
+import "iter"
 
-	"github.com/compforge/codegraph/pkg/identity"
-)
-
-// Node supplies its own key. A graph may also assign keys by position,
-// without storing an ID in each object.
-type Node[K comparable] = identity.Keyed[K]
-
-// Edge exposes endpoints to algorithms that need them. The endpoints alone
-// do not identify an edge: two calls at different sites can share both.
-type Edge[K comparable] interface {
+// Endpoints is sufficient for traversal, including projections and control
+// flow graphs that do not track semantic progress.
+type Endpoints[K comparable] interface {
 	SourceKey() K
 	TargetKey() K
 }

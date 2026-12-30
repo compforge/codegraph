@@ -28,6 +28,22 @@ Frontend 提供语义事实和语言能力，Compiler 编排 Pass，
 每个 Pass 从图中读取当前动作所需的事实，增删或更新节点、边及其属性。Scheduler 根据分析目标和已知证据选择后续文档，
 Backend 从求解结果生成 Symbol Graph 及其衍生图。
 
+```mermaid
+flowchart LR
+    API[Analysis API] -->|目标与范围| Scheduler
+    SG[Semantic Graph] -->|静态导入缺口| Scheduler
+    Scheduler -->|选择下一批| Doc[/Document/]
+    Doc -->|Engine 读取| Frontend
+    Frontend -->|写入源码事实| SG
+    SG <-->|读取事实并补全关系| Compiler
+    SG --> Backend --> Symbol[Symbol Graph]
+```
+
+**缺口驱动的文档调度**从一批已知文档出发。Engine 组织读取、编译和发布，Backend 从 Symbol Graph 进一步聚合文档和目录依赖。
+当前由静态导入缺口调整候选顺序。是否继续读取由请求目标、候选范围和预算共同决定。
+例如 Scheduler 根据缺口安排补料，候选队列留在 Scheduler 内部。文档经过 Frontend 提取和 Compiler 求解后，
+新的事实才能改变[元素的语义完整性](ir/README.md#语义完整性)。
+
 例如，调用分类把词法绑定关联到调用位置，分派为该位置补充目标和证据，依赖发现再把它们交给使用记录。
 后续 Pass 直接读取使用记录，原来的[调用工作表](ir/README.md#事实的生命周期)就可以释放。
 

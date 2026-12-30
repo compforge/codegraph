@@ -89,9 +89,9 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}}
 	input, _ := frontend.Prepare(scope, ir.AnalysisPlan{})
 	index := compileView(t, config, input)
-	entities := map[ir.Ref]ir.Entity{}
-	for ref := range index.Entities() {
-		entities[ref] = index.Entity(ref)
+	entities := map[ir.Ref]ir.Node{}
+	for ref := range index.NodeInfos() {
+		entities[ref] = index.Node(ref)
 	}
 	edges := slices.Collect(index.Edges())
 	bindings := append([]ir.Binding(nil), facts.raw.Lexical.Bindings...)
@@ -113,7 +113,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 			t.Fatal(err)
 		}
 		for ref, entity := range entities {
-			if !reflect.DeepEqual(index.Entity(ref), entity) {
+			if !reflect.DeepEqual(index.Node(ref), entity) {
 				t.Fatal("publication mutated entity", ref)
 			}
 		}

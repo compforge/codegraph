@@ -32,7 +32,7 @@ func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, nam
 		}
 		confidence := namespaces.ImportConfidence(f, imp, count)
 		for _, target := range gitlinks {
-			if err := add(Edge{Source: ir.DocumentRef(f.Path), Target: ir.DocumentRef(target), Kind: "imports", Confidence: confidence, Basis: "gitlink_boundary", Path: f.Path, Span: imp.Span}); err != nil {
+			if err := add(Edge{Edge: ir.DocumentRef(f.Path).To(ir.DocumentRef(target)), RelationKind: "imports", Confidence: confidence, Basis: "gitlink_boundary", Path: f.Path, Span: imp.Span}); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -41,9 +41,9 @@ func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, nam
 			// have no declaration location or be shared by several documents.
 			proof := ir.Evidence{
 				Basis: namespaces.ImportBasis(f, imp), Confidence: confidence,
-				Location: namespaces.Entities[ir.DocumentRef(target)].Location,
+				Location: namespaces.Nodes[ir.DocumentRef(target)].Location,
 			}
-			if err := add(Edge{Source: ir.DocumentRef(f.Path), Target: namespaces.Roots[target], Kind: "imports",
+			if err := add(Edge{Edge: ir.DocumentRef(f.Path).To(namespaces.Roots[target]), RelationKind: "imports",
 				Path: f.Path, Span: imp.Span, Evidence: []ir.Evidence{proof}}); err != nil {
 				return nil, nil, err
 			}

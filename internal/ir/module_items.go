@@ -110,12 +110,12 @@ func (x *Index) addModuleItems(f Facts) {
 	x.ModuleItems[f.Path] = ModuleItems(f)
 	for _, item := range x.ModuleItems[f.Path] {
 		binding := item.Binding
-		e := Entity{Ref: item.Ref, Kind: item.Kind, Name: item.Name, Language: f.Language, Location: &SourceLocation{Path: f.Path, Span: item.Span}, Binding: &binding}
+		e := Node{Node: item.Ref.Node(), NodeKind: item.Kind, Name: item.Name, Language: f.Language, Location: &SourceLocation{Path: f.Path, Span: item.Span}, Binding: &binding}
 		if item.NameSpan.End > item.NameSpan.Start {
 			e.NameLocation = &SourceLocation{Path: f.Path, Span: item.NameSpan}
 		}
-		x.registerEntity(e)
-		x.Add(Edge{Source: item.Ref, Target: SourceRef(f.Path, item.Owner), Kind: "occurs_in", Confidence: Exact, Basis: "source_module_item", Path: f.Path, Span: item.Span})
+		x.registerNode(e)
+		x.Add(Edge{Edge: item.Ref.To(SourceRef(f.Path, item.Owner)), RelationKind: "occurs_in", Confidence: Exact, Basis: "source_module_item", Path: f.Path, Span: item.Span})
 	}
 }
 func (x *Index) attachExports(f Facts) {
@@ -130,7 +130,7 @@ func (x *Index) attachExports(f Facts) {
 		if owner == (Ref{}) {
 			owner = DocumentRef(f.Path)
 		}
-		x.Add(Edge{Source: owner, Target: item.Ref, Kind: "exports", Confidence: Exact, Basis: "source_export", Path: f.Path, Span: item.Span})
+		x.Add(Edge{Edge: owner.To(item.Ref), RelationKind: "exports", Confidence: Exact, Basis: "source_export", Path: f.Path, Span: item.Span})
 	}
 }
 

@@ -18,7 +18,7 @@ func (e weightedEdge) TargetKey() int { return e.to }
 
 var (
 	_ graph.Graph[int, weightedEdge] = projection{}
-	_ graph.Edge[int]                = weightedEdge{}
+	_ graph.Endpoints[int]           = weightedEdge{}
 )
 
 func (g projection) Nodes() iter.Seq[int] {

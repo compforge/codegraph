@@ -63,7 +63,7 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 				t.Fatalf("%s published occurrences prematurely", p.name)
 			}
 			for _, e := range c.Index.Edges {
-				if e.Kind == pkg.Calls {
+				if e.RelationKind == pkg.Calls {
 					t.Fatalf("%s published a call prematurely", p.name)
 				}
 			}
@@ -96,7 +96,7 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 			}
 			a := c.Resolution.InterfaceDispatch.Arguments[0]
 			injection = a.Site
-			if a.Slot != 0 || a.Site.Path != "client.go" || c.Index.Entities[a.ParameterType].Name != "Sink" || c.Index.Entities[a.ArgumentType].Name != "Client" {
+			if a.Slot != 0 || a.Site.Path != "client.go" || c.Index.Nodes[a.ParameterType].Name != "Sink" || c.Index.Nodes[a.ArgumentType].Name != "Client" {
 				t.Fatal(a)
 			}
 		case "interface dispatch":
@@ -126,7 +126,7 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 					t.Fatalf("wrong call occurrence: %v", u)
 				}
 				for _, id := range u.Edges {
-					if c.Index.Edges[id].Kind != pkg.Calls {
+					if c.Index.Edges[id].RelationKind != pkg.Calls {
 						t.Fatal("use points at an unrelated edge")
 					}
 				}
@@ -342,7 +342,7 @@ func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 			if !ok || steps == 0 || !slices.Equal(v.Inputs, []ir.ExpressionKey{decl}) || len(v.Types) != 1 {
 				t.Fatalf("receiver before binding: %+v steps=%d bindings=%d", v, steps, len(c.Bindings))
 			}
-			if typ := v.Types[0].Symbol.Anchor; typ.Path != "client.ts" || c.Index.Entities[typ].Name != "Client" {
+			if typ := v.Types[0].Symbol.Anchor; typ.Path != "client.ts" || c.Index.Nodes[typ].Name != "Client" {
 				t.Fatalf("type: %+v", typ)
 			}
 		case "references":
@@ -351,7 +351,7 @@ func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 					target = b.Targets[0].Ref
 				}
 			}
-			if target.Path != "client.ts" || c.Index.Entities[target].Name != "send" {
+			if target.Path != "client.ts" || c.Index.Nodes[target].Name != "send" {
 				t.Fatalf("bound method: %+v", target)
 			}
 		case "calls":
@@ -362,7 +362,7 @@ func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 		}
 	}
 	if !slices.ContainsFunc(c.Index.Edges, func(e ir.Edge) bool {
-		return e.Kind == pkg.Calls && e.Target == target && c.Index.Entities[e.Source].Name == "run"
+		return e.RelationKind == pkg.Calls && e.Target == target && c.Index.Nodes[e.Source].Name == "run"
 	}) {
 		t.Fatal("missing call from run to Client.send")
 	}
@@ -464,12 +464,12 @@ func TestGoSignatureResultSlot(t *testing.T) {
 			}
 		case "signatures":
 			out := c.Preparation.Signatures[load].Results
-			if len(out) != 2 || c.Index.Entities[out[1].Symbol.Anchor].Name != "Item" {
+			if len(out) != 2 || c.Index.Nodes[out[1].Symbol.Anchor].Name != "Item" {
 				t.Fatalf("slots: %+v", out)
 			}
 		case "members":
 			s := c.Selections[ir.SourceLocation{Path: "app.go", Span: site("Save")}]
-			if !s.Known || s.Receiver.Symbol != c.Preparation.Signatures[load].Results[1].Symbol || len(s.Members) != 1 || c.Index.Entities[s.Members[0].Ref].Name != "Save" {
+			if !s.Known || s.Receiver.Symbol != c.Preparation.Signatures[load].Results[1].Symbol || len(s.Members) != 1 || c.Index.Nodes[s.Members[0].Ref].Name != "Save" {
 				t.Fatalf("selector: %+v", s)
 			}
 		}
@@ -754,7 +754,7 @@ func TestGoCheckedReceiverIdentity(t *testing.T) {
 		start := strings.Index(src, "Save")
 		s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + len("Save")}}]
 		receiver := s.Receiver.Symbol.Anchor
-		if receiver.Path != "item.go" || c.Index.Entities[receiver].Name != "Item" || s.Receiver.Confidence != ir.Constrained ||
+		if receiver.Path != "item.go" || c.Index.Nodes[receiver].Name != "Item" || s.Receiver.Confidence != ir.Constrained ||
 			len(s.Members) != 1 || s.Members[0].Path != "base.go" || !s.Members[0].Inherited {
 			t.Fatalf("receiver and origin: %+v", s)
 		}
@@ -827,7 +827,7 @@ func TestCallableBeforeResultSelection(t *testing.T) {
 				if expr.NameSpan != load.Span {
 					continue
 				}
-				if call.Callee == nil || len(call.Callee.Targets) != 1 || call.Callee.Targets[0].Path != "app.ts" || len(call.Targets) != 1 || call.Targets[0].Target.Path != "model.ts" || c.Index.Entities[call.Targets[0].Target].Name != "fetchItem" {
+				if call.Callee == nil || len(call.Callee.Targets) != 1 || call.Callee.Targets[0].Path != "app.ts" || len(call.Targets) != 1 || call.Targets[0].Target.Path != "model.ts" || c.Index.Nodes[call.Targets[0].Target].Name != "fetchItem" {
 					t.Fatalf("callee and function: %+v", call)
 				}
 				return
@@ -1419,7 +1419,7 @@ func TestGoGenericFieldSlots(t *testing.T) {
 			continue
 		}
 		for ref, sig := range c.Preparation.Signatures {
-			if c.Index.Entities[ref].Name != "Make" {
+			if c.Index.Nodes[ref].Name != "Make" {
 				continue
 			}
 			result := sig.Results[0].Structural
@@ -1611,8 +1611,8 @@ func TestTypeScriptContractBatch(t *testing.T) {
 				}
 				methods, types := 0, 0
 				for _, e := range c.Index.Edges {
-					if e.Kind == pkg.Implements {
-						if c.Index.Entities[e.Source].Kind == pkg.Method {
+					if e.RelationKind == pkg.Implements {
+						if c.Index.Nodes[e.Source].NodeKind == pkg.Method {
 							methods++
 						} else {
 							types++
@@ -1675,7 +1675,7 @@ func TestMergedInterfaceUses(t *testing.T) {
 func importTargets(x *ir.Index, source ir.Ref) []ir.Ref {
 	var targets []ir.Ref
 	for _, e := range x.Edges {
-		if e.Kind == pkg.Imports && e.Source == source {
+		if e.RelationKind == pkg.Imports && e.Source == source {
 			targets = append(targets, e.Target)
 		}
 	}

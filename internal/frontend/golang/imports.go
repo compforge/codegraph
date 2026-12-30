@@ -41,21 +41,21 @@ func bindImports(ctx context.Context, g *ir.Graph, paths []string, _ int) error 
 				continue
 			}
 			item := ir.ImportItemRef(name, i, -1)
-			entity := x.Entities[item]
+			entity := x.Nodes[item]
 			if imp.Alias == "" && len(targets) == 1 {
 				binding := *entity.Binding
-				binding.LocalName = x.Entities[targets[0]].Name
+				binding.LocalName = x.Nodes[targets[0]].Name
 				entity.Name, entity.Binding = binding.LocalName, &binding
-				x.Entities[item] = entity
+				x.Nodes[item] = entity
 			}
 			// The document and source occurrence share a single resolution.
 			add := func(target Ref, basis string, confidence ir.Confidence) error {
-				edge := Edge{Source: ir.DocumentRef(name), Target: target, Kind: "imports", Confidence: confidence, Basis: basis, Path: name, Span: imp.Span}
+				edge := Edge{Edge: ir.DocumentRef(name).To(target), RelationKind: "imports", Confidence: confidence, Basis: basis, Path: name, Span: imp.Span}
 				x.Add(edge)
 				edge.Source = item
 				x.Add(edge)
 				if entity.Binding.Form == ir.FormNamespace && !target.IsDocument() {
-					edge.Kind = "aliases"
+					edge.RelationKind = "aliases"
 					x.Add(edge)
 				}
 				return x.Err()

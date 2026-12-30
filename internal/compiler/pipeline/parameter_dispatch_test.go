@@ -37,7 +37,7 @@ func TestParameterInputs(t *testing.T) {
 			}
 		case "dispatch":
 			site := c.Calls["api.ts"][0]
-			if site.Gap != "" || len(site.Targets) != 1 || site.Targets[0].Location == nil || *site.Targets[0].Location != actual || c.Index.Entities[site.Targets[0].Target].Name != "save" {
+			if site.Gap != "" || len(site.Targets) != 1 || site.Targets[0].Location == nil || *site.Targets[0].Location != actual || c.Index.Nodes[site.Targets[0].Target].Name != "save" {
 				t.Fatalf("site: %+v", site)
 			}
 			return
@@ -75,7 +75,7 @@ func TestReturnedCallableStages(t *testing.T) {
 				if syntax.Span != call.Span {
 					continue
 				}
-				if len(site.Targets) != 1 || site.Targets[0].Target.Path != name.Path || c.Index.Entities[site.Targets[0].Target].Name != "wrap" {
+				if len(site.Targets) != 1 || site.Targets[0].Target.Path != name.Path || c.Index.Nodes[site.Targets[0].Target].Name != "wrap" {
 					t.Fatalf("link: %+v", site.Targets)
 				}
 				bound = true
@@ -95,7 +95,7 @@ func TestReturnedCallableStages(t *testing.T) {
 				}
 				proof := site.Targets[0]
 				if syntax.Name == "f" {
-					if c.Index.Entities[proof.Target].Name != "load" || proof.Location == nil || *proof.Location != call || site.Callee.Targets[0].Ref == proof.Target {
+					if c.Index.Nodes[proof.Target].Name != "load" || proof.Location == nil || *proof.Location != call || site.Callee.Targets[0].Ref == proof.Target {
 						t.Fatalf("copy: %+v", site)
 					}
 				} else if site.Callee.Targets[0].Ref != proof.Target || site.Callee.State == ir.Unresolved {
@@ -137,7 +137,7 @@ func TestGoParameterInputs(t *testing.T) {
 				if syntax.Name != "copy" {
 					continue
 				}
-				if site.Gap != "" || len(site.Targets) != 1 || site.Targets[0].Location == nil || *site.Targets[0].Location != actual || c.Index.Entities[site.Targets[0].Target].Name != "save" {
+				if site.Gap != "" || len(site.Targets) != 1 || site.Targets[0].Location == nil || *site.Targets[0].Location != actual || c.Index.Nodes[site.Targets[0].Target].Name != "save" {
 					t.Fatalf("site: %+v", site)
 				}
 				return
@@ -168,7 +168,7 @@ func TestGoFieldInputs(t *testing.T) {
 			expr := f.Values.Values[call.Span]
 			entry := f.Values.Values[expr.Input].Input
 			inputs := c.Resolution.ParameterInputs[ir.SourceLocation{Path: f.Path, Span: entry}]
-			if expr.Op != ir.MethodResult || len(inputs) != 1 || site.Callee == nil || len(site.Callee.Targets) != 1 || c.Index.Entities[site.Callee.Targets[0].Ref].Name != "Run" {
+			if expr.Op != ir.MethodResult || len(inputs) != 1 || site.Callee == nil || len(site.Callee.Targets) != 1 || c.Index.Nodes[site.Callee.Targets[0].Ref].Name != "Run" {
 				t.Fatalf("expr %+v inputs %+v callee %+v", expr, inputs, site.Callee)
 			}
 			at := inputs[0].Operand(c.Graph)
@@ -182,7 +182,7 @@ func TestGoFieldInputs(t *testing.T) {
 				}
 				continue
 			}
-			if site.Gap != "" || len(site.Targets) != 1 || c.Index.Entities[site.Targets[0].Target].Name != "load" || site.Targets[0].Location == nil || *site.Targets[0].Location != at {
+			if site.Gap != "" || len(site.Targets) != 1 || c.Index.Nodes[site.Targets[0].Target].Name != "load" || site.Targets[0].Location == nil || *site.Targets[0].Location != at {
 				t.Fatalf("targets %+v want %+v", site.Targets, at)
 			}
 			return

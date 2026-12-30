@@ -89,7 +89,7 @@ function Outer() {
 
 				current := compileQueryIR(t, level, tc.manifest, entry, lib)
 				call := one(current, pos)
-				if call.Form != pkg.Calls || current.Entity(call.Owner).Name != "Entry" || current.File(path).Text(call.Span) != tc.call ||
+				if call.Form != pkg.Calls || current.Node(call.Owner).Name != "Entry" || current.File(path).Text(call.Span) != tc.call ||
 					call.Status != pkg.StatusResolved || call.Origin != pkg.OriginRepository || call.Gap != nil || len(call.Bindings) != 1 {
 					t.Fatalf("rebound call: %+v", call)
 				}
@@ -113,7 +113,7 @@ function Outer() {
 				}
 
 				shadow := one(current, strings.LastIndex(tc.source, tc.call)+len(tc.call)-1)
-				if shadow.Form != pkg.Calls || current.Entity(shadow.Owner).Name != "Shadow" || shadow.Direct != nil ||
+				if shadow.Form != pkg.Calls || current.Node(shadow.Owner).Name != "Shadow" || shadow.Direct != nil ||
 					len(shadow.Bindings) != 0 || shadow.Status != pkg.StatusDynamic ||
 					shadow.Gap == nil || shadow.Gap.Code != "dynamic_call" || shadow.Gap.ImportFailure != "" {
 					t.Fatalf("shadowed call: %+v, gap %+v", shadow, shadow.Gap)
@@ -126,7 +126,7 @@ function Outer() {
 
 				capture := one(current, strings.Index(tc.source, "return saved")+len("return "))
 				if len(capture.Bindings) != 1 || capture.Bindings[0].Roles != ir.RoleRead|ir.RoleCapture ||
-					current.Entity(capture.Bindings[0].Target).QualifiedName != "Outer.saved" {
+					current.Node(capture.Bindings[0].Target).QualifiedName != "Outer.saved" {
 					t.Fatalf("capture: %+v", capture)
 				}
 				local := inspect.At(current, path, strings.LastIndex(tc.source, "saved"))
@@ -196,7 +196,7 @@ func TestSemanticQueryHeritage(t *testing.T) {
 							matches = append(matches, m)
 						}
 					}
-					if len(matches) != 1 || matches[0].Ordinal != 0 || v.Entity(matches[0].Owner).Name != "Child" {
+					if len(matches) != 1 || matches[0].Ordinal != 0 || v.Node(matches[0].Owner).Name != "Child" {
 						t.Fatalf("clause: %+v", matches)
 					}
 					return matches[0]

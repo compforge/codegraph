@@ -17,7 +17,7 @@ func BindResources(ctx context.Context, g *ir.Graph) error {
 				return err
 			}
 			target := ir.DocumentRef(ref.Path)
-			_, exists := g.Index.Entities[target]
+			_, exists := g.Index.Nodes[target]
 			if ref.Path == "" || !exists || g.Scope.Files[ref.Path].Gitlink != "" {
 				code, detail := "unresolved_resource", "resource path is not statically anchored: "+ref.Expression
 				if ref.Path != "" {

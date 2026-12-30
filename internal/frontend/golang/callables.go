@@ -15,7 +15,7 @@ func callables(ctx context.Context, g *ir.Graph, paths []string, limit int) erro
 			}
 			at := ir.SourceLocation{Path: path, Span: call.CalleeSpan()}
 			b := ir.CallableBinding{Basis: "package_function", Targets: g.Resolution.Names[at].Targets}
-			if len(b.Targets) > 0 && g.Index.Entities[b.Targets[0].Ref].IsType() {
+			if len(b.Targets) > 0 && g.Index.Nodes[b.Targets[0].Ref].IsType() {
 				continue
 			}
 			if call.Blocked {
@@ -35,7 +35,7 @@ func callables(ctx context.Context, g *ir.Graph, paths []string, limit int) erro
 						continue
 					}
 					for _, t := range g.Resolution.Names[ir.SourceLocation{Path: path, Span: hint.NameSpan}].Targets {
-						if g.Index.Entities[t.Ref].IsType() {
+						if g.Index.Nodes[t.Ref].IsType() {
 							continue
 						}
 						t.Confidence = t.Confidence.Weaker(ir.Constrained)

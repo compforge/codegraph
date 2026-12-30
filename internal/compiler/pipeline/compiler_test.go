@@ -101,7 +101,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 					t.Fatal("missing language scope or shared organization")
 				}
 				if id == "receivers" && name == "beta" {
-					g.Index.Add(ir.Edge{Source: owner, Target: member, Kind: "contains", Path: "b.probe", Confidence: "exact", Basis: "receiver_declaration"})
+					g.Index.Add(ir.Edge{Edge: owner.To(member), RelationKind: "contains", Path: "b.probe", Confidence: "exact", Basis: "receiver_declaration"})
 				}
 				if id == "contracts" {
 					methods := g.Resolution.Hierarchy
@@ -127,7 +127,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 				events = append(events, "organize:"+name)
 				p := s.Names[0]
 				key := "package:" + name
-				return ir.Organization{Entities: []ir.Entity{{Ref: ir.SyntheticRef(key), Kind: "Package", Name: name, Language: name}}, Roots: map[string]ir.Ref{p: ir.SyntheticRef(key)}, Edges: []ir.Edge{{Source: ir.DocumentRef(p), Target: ir.SyntheticRef(key), Kind: "declares", Path: p}}}, nil
+				return ir.Organization{Nodes: []ir.Node{{Node: ir.SyntheticRef(key).Node(), NodeKind: "Package", Name: name, Language: name}}, Roots: map[string]ir.Ref{p: ir.SyntheticRef(key)}, Edges: []ir.Edge{{Edge: ir.DocumentRef(p).To(ir.SyntheticRef(key)), RelationKind: "declares", Path: p}}}, nil
 			}),
 			Pipeline: fixedPipeline(pipeline),
 		}
@@ -232,11 +232,11 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 		return adapters.Adapter{Organizer: organizerFunc(func(context.Context, ir.AnalysisScope) (ir.Organization, error) {
 			if name == "alpha" {
 				return ir.Organization{Roots: map[string]ir.Ref{"a.probe": root}, Edges: []ir.Edge{
-					{Source: root, Target: child, Kind: "contains", Path: "a.probe"},
+					{Edge: root.To(child), RelationKind: "contains", Path: "a.probe"},
 				}}, nil
 			}
-			return ir.Organization{Entities: []ir.Entity{{Ref: child, Kind: "Module", Name: "B", Language: name}}, Roots: map[string]ir.Ref{"b.probe": child}, Edges: []ir.Edge{
-				{Source: ir.DocumentRef("b.probe"), Target: child, Kind: "declares", Path: "b.probe"},
+			return ir.Organization{Nodes: []ir.Node{{Node: child.Node(), NodeKind: "Module", Name: "B", Language: name}}, Roots: map[string]ir.Ref{"b.probe": child}, Edges: []ir.Edge{
+				{Edge: ir.DocumentRef("b.probe").To(child), RelationKind: "declares", Path: "b.probe"},
 			}}, nil
 		})}
 	}
@@ -245,8 +245,8 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 		t.Fatal(err)
 	}
 	index := model.Index
-	if len(index.Entities) != 5 {
-		t.Fatalf("namespace view duplicated entities: %v", index.Entities)
+	if len(index.Nodes) != 5 {
+		t.Fatalf("namespace view duplicated entities: %v", index.Nodes)
 	}
 	ns := index.Namespace(root)
 	if !reflect.DeepEqual(ns.Members("C"), []ir.Ref{ir.DeclarationRef("a.probe", 1)}) || !reflect.DeepEqual(ns.Members("B"), []ir.Ref{child}) {
@@ -258,7 +258,7 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 	sourceSites := func(owner ir.Ref) []ir.Edge {
 		var sites []ir.Edge
 		for _, e := range index.Edges {
-			if e.Kind == "declares" && e.Target == owner {
+			if e.RelationKind == "declares" && e.Target == owner {
 				sites = append(sites, e)
 			}
 		}
@@ -272,10 +272,10 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 	}
 	roots := map[ir.Ref]ir.Ref{}
 	for _, e := range index.Edges {
-		if e.Kind == "in_namespace" {
+		if e.RelationKind == "in_namespace" {
 			roots[e.Source] = e.Target
 		}
-		if e.Kind == "contains" && e.Source.IsDocument() {
+		if e.RelationKind == "contains" && e.Source.IsDocument() {
 			t.Fatal("source material became a member owner")
 		}
 	}
@@ -290,7 +290,7 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 		if limit < 2 {
 			return ir.ErrEvidenceLimit
 		}
-		e := ir.Edge{Source: ir.DocumentRef("a"), Target: ir.DocumentRef("b"), Kind: "imports", Path: "a", Basis: "first", Confidence: "constrained"}
+		e := ir.Edge{Edge: ir.DocumentRef("a").To(ir.DocumentRef("b")), RelationKind: "imports", Path: "a", Basis: "first", Confidence: "constrained"}
 		other := e
 		other.Basis = "second"
 		return g.RecordRelations([]ir.Edge{e, other}, nil, nil)
@@ -333,7 +333,7 @@ func TestCallPreparationOnlyAdapter(t *testing.T) {
 	lookup := func(lang string) adapters.Adapter {
 		if lang == "producer" {
 			return adapters.Adapter{Pipeline: fixedPipeline(extension.Pipeline{Link: []extension.Pass{{Name: "imports", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
-				g.Index.Add(ir.Edge{Source: source, Target: target, Kind: "imports", Path: "b", Basis: "fixture", Confidence: ir.Exact})
+				g.Index.Add(ir.Edge{Edge: source.To(target), RelationKind: "imports", Path: "b", Basis: "fixture", Confidence: ir.Exact})
 				return nil
 			}}}})}
 		}
@@ -440,7 +440,7 @@ func TestCallResolutionLifetime(t *testing.T) {
 				t.Fatal(err)
 			}
 			calls := callUses(c.Graph, path)
-			if len(calls) != 1 || len(calls[0].Bindings) != 1 || c.Index.Entities[calls[0].Bindings[0].Target].Name != "save" {
+			if len(calls) != 1 || len(calls[0].Bindings) != 1 || c.Index.Nodes[calls[0].Bindings[0].Target].Name != "save" {
 				t.Fatalf("discovery lost the selected method: %+v", calls)
 			}
 		}

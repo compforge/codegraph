@@ -49,10 +49,10 @@ func (ModuleOrganizer) Organize(ctx context.Context, scope ir.AnalysisScope) (ir
 		if f.Manifest == nil || f.Manifest.Format != "gomod" || f.Manifest.Name == "" {
 			continue
 		}
-		owner := moduleKey(path.Dir(p), f.Manifest.Name).Entity(f.Manifest.Name)
-		out.Entities = append(out.Entities, owner)
+		owner := moduleKey(path.Dir(p), f.Manifest.Name).Node(f.Manifest.Name)
+		out.Nodes = append(out.Nodes, owner)
 		out.Roots[p] = owner.Ref
-		out.Edges = append(out.Edges, ir.Edge{Source: ir.DocumentRef(p), Target: owner.Ref, Kind: "declares", Confidence: "exact", Basis: "source_manifest", Path: p, Span: f.Manifest.NameSpan})
+		out.Edges = append(out.Edges, ir.Edge{Edge: ir.DocumentRef(p).To(owner.Ref), RelationKind: "declares", Confidence: "exact", Basis: "source_manifest", Path: p, Span: f.Manifest.NameSpan})
 	}
 	return out, nil
 }

@@ -27,13 +27,13 @@ func (x *Index) reserve(resource string, used, adding, limit int) bool {
 	}
 	return true
 }
-func (x *Index) registerEntity(e Entity) {
+func (x *Index) registerNode(e Node) {
 	key := e.Key()
-	if _, exists := x.Entities[key]; !exists && !x.reserve("Entities", len(x.Entities), 1, x.limits.Entities) {
+	if _, exists := x.Nodes[key]; !exists && !x.reserve("Entities", len(x.Nodes), 1, x.limits.Entities) {
 		return
 	}
 	if x.err == nil {
-		x.Entities[key] = e
+		x.Nodes[key] = e
 	}
 }
 

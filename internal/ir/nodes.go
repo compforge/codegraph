@@ -9,18 +9,19 @@ import (
 	"sort"
 
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/graph"
 )
 
-// Entity describes one graph endpoint. Identity provenance is independent of
+// Node describes one graph endpoint. Identity provenance is independent of
 // its concrete kind and of its role as a symbol or namespace.
-type Entity struct {
+type Node struct {
+	graph.Node[Ref]
+	pkg.NodeKind
 	Entrypoint bool
 	Callable   bool
 	// Local marks a non-callable variable or constant outside module and namespace scope.
 	Local                         bool
 	Binding                       *ModuleBinding
-	Ref                           Ref
-	Kind                          pkg.NodeKind
 	Name, QualifiedName, Language string
 	Location                      *SourceLocation
 	NameLocation                  *SourceLocation
@@ -29,7 +30,7 @@ type Entity struct {
 	Documentation                 []Documentation
 }
 
-func (e Entity) Key() Ref { return e.Ref }
+func (r Ref) Node() graph.Node[Ref] { return graph.Node[Ref]{Ref: r} }
 
 type SourceLocation struct {
 	Path string
@@ -39,9 +40,9 @@ type SourceLocation struct {
 // Organization supplies entities, document-level semantic owners, and evidence.
 // Roots may refer to either source declarations or synthetic entities.
 type Organization struct {
-	Entities []Entity
-	Roots    map[string]Ref
-	Edges    []Edge
+	Nodes []Node
+	Roots map[string]Ref
+	Edges []Edge
 }
 type AnalysisScope struct {
 	DocumentTags map[string][]pkg.Tag
@@ -72,7 +73,7 @@ type Index struct {
 	Modules       map[ImportKey]ModuleMatch
 	Exports       ExportTable
 	BoundImports  map[Ref]BoundImport
-	Entities      map[Ref]Entity
+	Nodes         map[Ref]Node
 	Roots         map[string]Ref
 	Gitlinks      map[string]Ref
 	Edges         []Edge
@@ -100,14 +101,14 @@ func (x *documentIndex) Paths() iter.Seq[string]     { return maps.Keys(x.Files)
 func (x *documentIndex) File(path string) SourceFile { return x.Files[path].SourceFile() }
 
 func NewIndex(files map[string]Facts) *Index {
-	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[uint64]int{}, documentIndex: &documentIndex{Files: files}, Entities: map[Ref]Entity{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}}
+	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[uint64]int{}, documentIndex: &documentIndex{Files: files}, Nodes: map[Ref]Node{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}}
 }
 
-// RegisterEntities records organization endpoints and roots. The compiler adds
+// RegisterNodes records organization endpoints and roots. The compiler adds
 // edges after every language has registered, so forward membership targets exist.
-func (x *Index) RegisterEntities(o Organization) {
-	for _, e := range o.Entities {
-		x.registerEntity(e)
+func (x *Index) RegisterNodes(o Organization) {
+	for _, e := range o.Nodes {
+		x.registerNode(e)
 	}
 	for p, root := range o.Roots {
 		x.Roots[p] = root
@@ -128,11 +129,11 @@ func (x *Index) DirectTypeAlias(ref Ref) (BindingTarget, bool) {
 // ResolveTypeAlias follows only direct name bindings. A missing link,
 // conflicting targets or a cycle cannot establish a terminal declaration.
 func (x *Index) ResolveTypeAlias(ref Ref) (Ref, bool) {
-	if x.Entities[ref].Kind != pkg.TypeAlias {
+	if x.Nodes[ref].NodeKind != pkg.TypeAlias {
 		return Ref{}, false
 	}
 	seen := map[Ref]bool{}
-	for x.Entities[ref].Kind == pkg.TypeAlias {
+	for x.Nodes[ref].NodeKind == pkg.TypeAlias {
 		target, ok := x.DirectTypeAlias(ref)
 		if !ok || seen[ref] {
 			return Ref{}, false
@@ -140,7 +141,7 @@ func (x *Index) ResolveTypeAlias(ref Ref) (Ref, bool) {
 		seen[ref] = true
 		ref = target.Ref
 	}
-	return ref, x.Entities[ref].IsType()
+	return ref, x.Nodes[ref].IsType()
 }
 
 func (x *Index) Add(e Edge) {
@@ -156,7 +157,7 @@ func (x *Index) Add(e Edge) {
 // Restore derived lookups from the canonical edges without charging them again.
 func (x *Index) indexRelation(id int) {
 	e := &x.Edges[id]
-	if e.Kind == pkg.Aliases && x.Entities[e.Source].Kind == pkg.TypeAlias {
+	if e.RelationKind == pkg.Aliases && x.Nodes[e.Source].NodeKind == pkg.TypeAlias {
 		if x.typeAliases == nil {
 			x.typeAliases = make(map[Ref]int)
 		}
@@ -166,10 +167,10 @@ func (x *Index) indexRelation(id int) {
 		x.typeAliases[e.Source] = id
 		return
 	}
-	if e.Kind != pkg.Contains {
+	if e.RelationKind != pkg.Contains {
 		return
 	}
-	member := x.Entities[e.Target]
+	member := x.Nodes[e.Target]
 	name := member.Name
 	if x.members[e.Source] == nil {
 		x.members[e.Source] = map[string][]Ref{}
@@ -184,7 +185,7 @@ func (x *Index) indexRelation(id int) {
 	// +spec=Fresh and resumed call resolution derive constructor targets
 	// from direct membership, independently of the constructor's spelling.
 	// +link=component://docs/frontend/typescript.md#构造器
-	if member.Kind == pkg.Constructor && e.Source.IsDeclaration() {
+	if member.NodeKind == pkg.Constructor && e.Source.IsDeclaration() {
 		if x.constructors == nil {
 			x.constructors = make(map[Ref][]Ref)
 		}
@@ -213,7 +214,7 @@ func (x *Index) AddSources(ctx context.Context, names []string) error {
 		if f.Gitlink != "" {
 			x.Gitlinks[p] = ref
 		}
-		x.registerEntity(Entity{Ref: ref, Kind: "Document", Name: path.Base(p), Language: f.Language, Location: &SourceLocation{Path: p, Span: Span{End: len(f.Source)}}})
+		x.registerNode(Node{Node: ref.Node(), NodeKind: "Document", Name: path.Base(p), Language: f.Language, Location: &SourceLocation{Path: p, Span: Span{End: len(f.Source)}}})
 		scopes := declarationScopes(f)
 		for i, d := range f.Declarations {
 			kind := ConcreteKind(d.Kind)
@@ -221,7 +222,7 @@ func (x *Index) AddSources(ctx context.Context, names []string) error {
 				return fmt.Errorf("%s: unsupported declaration kind %q", p, d.Kind)
 			}
 			ref := DeclarationRef(p, i)
-			e := Entity{Ref: ref, Kind: kind, Entrypoint: d.Entrypoint, Name: d.Name, QualifiedName: d.QualifiedName, Language: f.Language, Location: &SourceLocation{Path: p, Span: d.Span}, Comments: d.Comments, Documentation: d.Documentation}
+			e := Node{Node: ref.Node(), NodeKind: kind, Entrypoint: d.Entrypoint, Name: d.Name, QualifiedName: d.QualifiedName, Language: f.Language, Location: &SourceLocation{Path: p, Span: d.Span}, Comments: d.Comments, Documentation: d.Documentation}
 			e.Callable = d.IsCallable()
 			if !e.Callable && (kind == pkg.Variable || kind == pkg.Constant) {
 				e.Local = localDeclaration(f, i, scopes)
@@ -232,8 +233,8 @@ func (x *Index) AddSources(ctx context.Context, names []string) error {
 			if d.SignatureSpan.End > d.SignatureSpan.Start {
 				e.SignatureLocation = &SourceLocation{Path: p, Span: d.SignatureSpan}
 			}
-			x.registerEntity(e)
-			x.Add(Edge{Source: DocumentRef(p), Target: ref, Kind: "declares", Confidence: "exact", Basis: "source_declaration", Path: p, Span: d.Span})
+			x.registerNode(e)
+			x.Add(Edge{Edge: DocumentRef(p).To(ref), RelationKind: "declares", Confidence: "exact", Basis: "source_declaration", Path: p, Span: d.Span})
 		}
 	}
 	return nil
@@ -291,14 +292,14 @@ type PropertySite struct {
 // +link=component://docs/compiler/analysis.md#对象字面量
 func (x *Index) LiteralProperty(at PropertySite, name string) Ref {
 	ref := at.Ref()
-	if _, ok := x.Entities[ref]; ok {
+	if _, ok := x.Nodes[ref]; ok {
 		return ref
 	}
 	f := x.Files[at.Path]
 	parent := SourceRef(at.Path, EnclosingDeclaration(f, at.Span))
-	x.registerEntity(Entity{Ref: ref, Kind: pkg.Property, Name: name, QualifiedName: name, Language: f.Language, Location: &at.SourceLocation, NameLocation: &SourceLocation{Path: at.Path, Span: at.Key}})
-	x.Add(Edge{Source: DocumentRef(at.Path), Target: ref, Kind: "declares", Confidence: Exact, Basis: "source_declaration", Path: at.Path, Span: at.Span})
-	x.Add(Edge{Source: parent, Target: ref, Kind: "encloses", Confidence: Exact, Basis: "lexical_nesting", Path: at.Path, Span: at.Span})
+	x.registerNode(Node{Node: ref.Node(), NodeKind: pkg.Property, Name: name, QualifiedName: name, Language: f.Language, Location: &at.SourceLocation, NameLocation: &SourceLocation{Path: at.Path, Span: at.Key}})
+	x.Add(Edge{Edge: DocumentRef(at.Path).To(ref), RelationKind: "declares", Confidence: Exact, Basis: "source_declaration", Path: at.Path, Span: at.Span})
+	x.Add(Edge{Edge: parent.To(ref), RelationKind: "encloses", Confidence: Exact, Basis: "lexical_nesting", Path: at.Path, Span: at.Span})
 	return ref
 }
 
@@ -326,7 +327,7 @@ func (x *Index) AttachDeclarations(ctx context.Context, names []string) error {
 			if d.Parent >= 0 {
 				lexical = DeclarationRef(p, d.Parent)
 			}
-			x.Add(Edge{Source: lexical, Target: DeclarationRef(p, i), Kind: "encloses", Confidence: "exact", Basis: "lexical_nesting", Path: p, Span: d.Span})
+			x.Add(Edge{Edge: lexical.To(DeclarationRef(p, i)), RelationKind: "encloses", Confidence: "exact", Basis: "lexical_nesting", Path: p, Span: d.Span})
 			owner, ok := x.Roots[p]
 			basis := "namespace_member"
 			if d.Parent >= 0 {
@@ -337,15 +338,15 @@ func (x *Index) AttachDeclarations(ctx context.Context, names []string) error {
 			}
 			target := DeclarationRef(p, i)
 			if ok && owner != target {
-				x.Add(Edge{Source: owner, Target: target, Kind: "contains", Confidence: "exact", Basis: basis, Path: p, Span: d.Span})
+				x.Add(Edge{Edge: owner.To(target), RelationKind: "contains", Confidence: "exact", Basis: basis, Path: p, Span: d.Span})
 			}
 		}
 	}
 	return nil
 }
 
-func (e Entity) IsType() bool {
-	switch e.Kind {
+func (e Node) IsType() bool {
+	switch e.NodeKind {
 	case pkg.Struct, pkg.Interface, pkg.Class, pkg.Type, pkg.TypeAlias, pkg.Enum, pkg.Record, pkg.Trait, pkg.Union:
 		return true
 	}

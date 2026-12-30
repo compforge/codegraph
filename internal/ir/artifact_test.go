@@ -41,7 +41,7 @@ func TestArtifactIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.HasEntity(prop) || !reflect.DeepEqual(slices.Collect(got.Bindings()), g.Bindings) {
+	if !got.HasNode(prop) || !reflect.DeepEqual(slices.Collect(got.Bindings()), g.Bindings) {
 		t.Fatalf("bindings after decode: %+v", got.bindings)
 	}
 	for i := range g.Uses[path] {
@@ -56,7 +56,7 @@ func TestArtifactIdentity(t *testing.T) {
 func TestArtifactInvalidReferences(t *testing.T) {
 	for name, damage := range map[string]func(*graphRecord){
 		"path":      func(d *graphRecord) { d.Files[0].Path = "/bad" },
-		"duplicate": func(d *graphRecord) { d.Entities = append(d.Entities, d.Entities[0]) },
+		"duplicate": func(d *graphRecord) { d.Nodes = append(d.Nodes, d.Nodes[0]) },
 		"group":     func(d *graphRecord) { d.Files[0].DeclarationGroups[0][0] = -1 },
 		"parent":    func(d *graphRecord) { d.Files[0].Declarations[0].Parent = 10 },
 		"cycle": func(d *graphRecord) {
@@ -120,7 +120,7 @@ func TestCheckpointIndex(t *testing.T) {
 	edge.Evidence = nil
 	edge.Basis = "additional"
 	x.Add(edge)
-	limits := Limits{Entities: len(x.Entities), Relations: len(x.Edges), Evidence: x.EvidenceCount}
+	limits := Limits{Entities: len(x.Nodes), Relations: len(x.Edges), Evidence: x.EvidenceCount}
 	decode := func() (*Graph, error) {
 		t.Helper()
 		var buf bytes.Buffer

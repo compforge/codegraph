@@ -32,7 +32,7 @@ func (c *compilation) organize(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", u.Name, err)
 		}
-		c.Index.RegisterEntities(org)
+		c.Index.RegisterNodes(org)
 		edges = append(edges, org.Edges...)
 	}
 	// All member endpoints must exist before indexing contains by name.
