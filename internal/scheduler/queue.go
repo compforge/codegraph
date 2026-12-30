@@ -5,8 +5,6 @@ package scheduler
 import (
 	"cmp"
 	"slices"
-
-	"github.com/compforge/codegraph/pkg"
 )
 
 // queue keeps staged documents pending until their batch is published.
@@ -79,7 +77,7 @@ func (q *queue) reserve(limit int) []string {
 	if q.staged > 0 && end > q.staged {
 		// The previous wave exhausted all known work. These candidates
 		// have not been through a compiler pass yet.
-		q.rank(nil)
+		q.rank()
 	}
 	names := q.pending[q.staged:end:end]
 	if q.candidates != nil {
@@ -123,17 +121,27 @@ func (q *queue) Propose(p Proposal) {
 		if c.imports == nil {
 			c.imports = make(map[Site]bool)
 		}
-		c.imports[p.Import] = true
+		if _, known := c.imports[p.Import]; !known {
+			c.imports[p.Import] = false
+		}
 	}
 }
 
 // commit advances coverage after a successful publication and returns
 // the number of newly published paths.
-func (q *queue) commit(diagnostics []pkg.Diagnostic) int {
+func (q *queue) commit(missing MissingImports) int {
 	n := q.staged
 	q.pending = q.pending[n:]
 	q.roots = max(0, q.roots-n)
 	q.staged = 0
-	q.rank(diagnostics)
+	// Keep just one bit of feedback per pending site. Reverse scans may
+	// rerank even a single remaining candidate against newly found paths.
+	for _, name := range q.pending[q.roots:] {
+		c := q.candidates[name]
+		for site := range c.imports {
+			c.imports[site] = missing[site]
+		}
+	}
+	q.rank()
 	return n
 }

@@ -23,6 +23,14 @@ func ExtractionDiagnostic(f ir.Facts, issue ir.Issue) pkg.Diagnostic {
 // GapDiagnostic maps unresolved semantic uses to the public relation vocabulary.
 // +spec=Internal use kinds must never escape through diagnostics.
 func GapDiagnostic(f ir.Facts, gap ir.Gap) pkg.Diagnostic {
+	// Module resolution is an IR fact. Keep the public diagnostic vocabulary
+	// independent from the scheduler's use of that fact.
+	switch gap.Module {
+	case ir.ModuleDynamic:
+		gap.Code, gap.ImportFailure = "unresolved_import", "dynamic_specifier"
+	case ir.ModuleMissing:
+		gap.Code = "unresolved_import"
+	}
 	kind := pkg.RelationKind(gap.Relation)
 	if !kind.IsPublic() {
 		switch kind {

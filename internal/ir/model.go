@@ -75,6 +75,7 @@ type Edge struct {
 }
 type Gap struct {
 	pkg.Resolution
+	Module                                                 ModuleStatus // Only module specifier gaps carry this state.
 	Path, Code, Reference, Relation, Reason, ImportFailure string
 	Span                                                   Span
 }

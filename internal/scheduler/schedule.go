@@ -1,7 +1,6 @@
 package scheduler
 
 import (
-	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
@@ -82,8 +81,8 @@ func (s *Schedule) Next() Action {
 // discovered imports. The queue retains them until Commit.
 func (s *Schedule) Wave() []string { return s.reserve(s.size) }
 
-func (s *Schedule) Commit(diagnostics []pkg.Diagnostic) {
-	n := s.commit(diagnostics)
+func (s *Schedule) Commit(missing MissingImports) {
+	n := s.commit(missing)
 	s.remaining -= n
 	s.size = min(s.remaining, 2*n)
 	// +spec=Only a fixed workset can fold a small final batch into the
@@ -106,9 +105,9 @@ func (s *Schedule) Commit(diagnostics []pkg.Diagnostic) {
 
 // Scanned ranks the current candidates. Only an exhaustive pass closes
 // discovery. A partial pass can yield a batch while retaining the scan.
-func (s *Schedule) Scanned(complete bool, diagnostics []pkg.Diagnostic) {
+func (s *Schedule) Scanned(complete bool) {
 	s.scanning = !complete
-	s.rank(diagnostics)
+	s.rank()
 }
 
 // Selected includes explicit roots and candidates waiting for compilation.

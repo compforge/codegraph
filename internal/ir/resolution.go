@@ -7,6 +7,33 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+// ModuleStatus describes resolution of a module specifier, independently of
+// any individual name imported from that module. Zero means no module decision.
+type ModuleStatus uint8
+
+const (
+	ModuleResolved ModuleStatus = iota + 1
+	ModuleExternal
+	ModuleDynamic
+	ModuleMissing
+)
+
+// +spec=A gitlink counts as a resolved boundary. A missing static target
+// may become resolvable with more documents. Only discovery can say which.
+// +link=component://docs/engine.md#根据导入事实调度
+func (r ResolutionContext) ModuleStatus(f Facts, ordinal, targets int) ModuleStatus {
+	switch {
+	case r.ExternalImport(f.Path, ordinal):
+		return ModuleExternal
+	case f.Imports[ordinal].Form == FormDynamic:
+		return ModuleDynamic
+	case targets > 0:
+		return ModuleResolved
+	default:
+		return ModuleMissing
+	}
+}
+
 type ImportKey struct {
 	Document            string
 	Start               int

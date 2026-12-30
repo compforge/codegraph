@@ -65,12 +65,16 @@ func (e *evaluator) run(ctx context.Context, publish func(*graph.Graph, analysis
 				return e.published, e.report(), fmt.Errorf("index callers of %q: %w", e.subject.Path(), err)
 			}
 		case scheduler.Compile:
-			next, err := e.advance(ctx)
+			batch := scheduledBatch{reaching: e.reaching}
+			if e.schedule.DiscoverImports() {
+				batch.missing = make(scheduler.MissingImports)
+			}
+			next, err := e.advance(ctx, &batch)
 			if err != nil {
 				return e.published, e.report(), fmt.Errorf("analyze batch (%d pending): %w", e.schedule.Len(), err)
 			}
 			e.published = next
-			e.schedule.Commit(graph.Diagnostics(next))
+			e.schedule.Commit(batch.missing)
 			if e.callers != nil && e.callers.cached {
 				if err := e.indexCallers(ctx); err != nil {
 					return next, e.report(), err
@@ -85,7 +89,7 @@ func (e *evaluator) run(ctx context.Context, publish func(*graph.Graph, analysis
 
 // Fill a batch in waves. A chain of single imports can reveal several new
 // documents before the next full binding and publication.
-func (e *evaluator) advance(ctx context.Context) (*graph.Graph, error) {
+func (e *evaluator) advance(ctx context.Context, batch *scheduledBatch) (*graph.Graph, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -101,7 +105,7 @@ func (e *evaluator) advance(ctx context.Context) (*graph.Graph, error) {
 		}
 	}
 	b := e.batch
-	g, err := b.evaluate(ctx, b.documents, b.failures, e.reaching)
+	g, err := b.evaluate(ctx, b.documents, b.failures, batch)
 	if err != nil {
 		return nil, err
 	}

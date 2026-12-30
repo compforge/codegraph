@@ -17,22 +17,20 @@ func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, nam
 		return nil
 	}
 	for i, imp := range f.Imports {
-		if namespaces.Resolution.ExternalImport(f.Path, i) {
-			continue
-		}
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
 		targets := namespaces.ModulePaths(f, imp)
 		gitlinks := namespaces.Modules[imp.Key(f.Path)].Gitlinks
-		confidence := namespaces.ImportConfidence(f, imp, len(targets)+len(gitlinks))
-		if len(targets)+len(gitlinks) == 0 {
-			issue := Issue{Path: f.Path, Code: "unresolved_import", Reference: imp.Path, Relation: "imports", Span: imp.Span}
-			if imp.Form == ir.FormDynamic {
-				issue.ImportFailure = "dynamic_specifier"
-			}
-			issues = append(issues, issue)
+		count := len(targets) + len(gitlinks)
+		switch status := namespaces.Resolution.ModuleStatus(f, i, count); status {
+		case ir.ModuleExternal:
+			continue
+		case ir.ModuleDynamic, ir.ModuleMissing:
+			issues = append(issues, Issue{Module: status, Path: f.Path, Reference: imp.Path, Relation: "imports", Span: imp.Span})
+			continue
 		}
+		confidence := namespaces.ImportConfidence(f, imp, count)
 		for _, target := range gitlinks {
 			if err := add(Edge{Source: ir.DocumentRef(f.Path), Target: ir.DocumentRef(target), Kind: "imports", Confidence: confidence, Basis: "gitlink_boundary", Path: f.Path, Span: imp.Span}); err != nil {
 				return nil, nil, err
