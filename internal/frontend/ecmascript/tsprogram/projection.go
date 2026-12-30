@@ -889,7 +889,7 @@ type Batch struct {
 	ExternalNames []int
 	SummaryTypes  map[string]map[string]string
 	Arrays        map[pkg.MemberSite]CheckedValue
-	declarations  map[ir.ExpressionKey][]CheckedValue
+	declarations  map[ir.ExpressionKey]declarationInputs
 	PropertyUses  map[pkg.MemberSite]pkg.RelationKind
 	Missing       map[pkg.MemberSite]MissingMember
 	Expressions   map[pkg.Location]Expression

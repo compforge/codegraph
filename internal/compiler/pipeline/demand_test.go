@@ -183,9 +183,7 @@ export function run(row: Row, other: Other) {
 				t.Fatalf("%s: %v", step.name, err)
 			}
 		}
-		if len(c.Preparation.Signatures) != 0 {
-			t.Fatal("TypeScript populated shared generic signatures")
-		}
+		checkNoSignatures(t, c.Graph)
 		calls := map[string]int{}
 		for _, e := range c.Index.Edges {
 			if e.RelationKind == pkg.Calls && e.Target.Path == "api.ts" {

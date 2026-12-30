@@ -101,13 +101,31 @@ func (targets sourceMembers) recordExpression(g *ir.Graph, site pkg.MemberSite, 
 		}
 		return t
 	}
-	for _, sig := range expr.Signatures {
-		if ref, ok := targets.functions[sourceLocation(sig.Owner)]; ok {
-			s := ir.Signature{Results: []ir.Type{resolve(sig.Result)}}
-			for _, p := range sig.Parameters {
+	for _, checked := range expr.Signatures {
+		ref, ok := targets.functions[sourceLocation(checked.Owner)]
+		if !ok {
+			continue
+		}
+		sig := g.Index.Nodes[ref].Signature()
+		if sig == nil {
+			s := ir.Signature{Results: []ir.Type{resolve(checked.Result)}}
+			for _, p := range checked.Parameters {
 				s.Parameters = append(s.Parameters, resolve(p))
 			}
-			g.Preparation.Signatures[ref] = s
+			sig = g.Index.RecordSignature(ref, s)
+		}
+		// A typeof parameter query reads the declaration slot. The callback
+		// and its inferred argument types remain specific to this use.
+		for slot, p := range checked.Parameters {
+			if p.Key.Path == "" || sig == nil {
+				continue
+			}
+			if _, known := g.Values.Lookup(p.Key); known {
+				continue
+			}
+			if t := sig.Parameter(slot); t.Known() {
+				g.Values.Record(p.Key, ir.Value{Types: ir.TypeSet{t}, Inputs: p.Inputs})
+			}
 		}
 	}
 	record := func(f tsprogram.CheckedValue) {

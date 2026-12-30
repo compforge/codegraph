@@ -166,6 +166,19 @@ O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复
 `aliases` 边与 `imports` 边同样检查端点和证据。`type A = B` 与 `type B = A` 的两跳都可以有证据，
 但沿环找不到最终声明。[链式查找](../compiler/analysis.md#直接类型别名)单独处理终点和环。
 
+## 声明签名
+
+[`Node.Signature()`](../../internal/ir/signatures.go) 在准备阶段提供声明的形参和结果类型。
+读取时用声明自己的 `Ref`。[重载](#声明与符号身份)的多份声明可以共享一个 Symbol，各自的签名仍属于各自的节点。
+没有提供签名时返回 `nil`。已知的空签名和某个槽位的类型未知都能单独表达。
+
+以 [`keep<T extends Row>(item: T): T`](../../tests/cases/testdata/typescript/calls/declaration-signatures/) 为例，
+声明保留 `T`，两个调用点分别推导出 `Row` 和 `Draft`。实例化结果留在对应的表达式上。
+[签名查询](../compiler/analysis.md#按需读取签名)按需提供证据，缺少签名本身不会产生调度缺口。
+
+`FinishPreparation` 清除节点上的签名。Go 的结构类型可能携带适配器数据，签名不进入检查点。
+下节的返回摘要记录函数体的可达出口，调用解析仍要读取它。
+
 ## 函数返回摘要
 
 例如[工厂返回回调](../../tests/cases/testdata/typescript/calls/factory-returns/)时，调用者需要知道哪些返回表达式可达、是否存在无值出口。
@@ -193,7 +206,8 @@ Frontend 用 `FlowBody.ResultOwner` 标明函数体对应的声明。Compiler �
 | [`ir.Facts`](../../internal/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
 | [`ir.ResolutionContext`](../../internal/ir/resolution.go) | 本轮模块映射、声明环境与按文档区分的仓外来源规则 | 随材料重新准备，调用解析前从工作图释放 |
 | [`ir.Graph`](../../internal/ir/graph.go) | 本轮 AnalysisScope、分析计划和正在构建的 Result | 当前编译的 Pass 共享，补料后重建 |
-| [`ir.Preparation`](../../internal/ir/graph.go) | 带守卫的 CFG、类型收窄、签名和成员查询状态 | 依赖输入准备完成后连同表达式求值缓存释放 |
+| [`ir.Preparation`](../../internal/ir/graph.go) | 带守卫的 CFG、类型收窄和成员查询状态 | 依赖输入准备完成后连同表达式求值缓存释放 |
+| [`ir.Node.Signature()`](#声明签名) | 声明的形参和结果槽位 | 完成依赖输入准备后释放 |
 | [`ir.Node.Summary`](#函数返回摘要) | 可达返回表达式、异步和无值出口 | 随声明节点进入检查点，调用解析结束后释放 |
 | [`ir.CallClassification`](../../internal/ir/calls.go) | 被调用名称的绑定索引、无名称绑定的类型转换位置 | `CallSite.Callee` 已直接引用绑定，分类结束或检查点恢复完成后释放索引 |
 | [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、参数与接口分派工作表，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后，与 `Graph.Selections` 一起释放 |

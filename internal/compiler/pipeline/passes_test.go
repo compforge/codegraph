@@ -399,14 +399,11 @@ func TestFactorySelectionAndSignature(t *testing.T) {
 		switch step.name {
 		case "names":
 			b := c.Resolution.Names[site("Factory")]
-			if len(b.Targets) != 1 || b.Targets[0].Ref != factory || len(c.Selections) != 0 || len(c.Preparation.Signatures) != 0 {
+			if len(b.Targets) != 1 || b.Targets[0].Ref != factory || len(c.Selections) != 0 || c.Index.Nodes[open].Signature() != nil {
 				t.Fatalf("factory binding: %+v", b)
 			}
 		case "signatures":
-			results := c.Preparation.Signatures[open].Results
-			if len(results) != 1 || results[0].Symbol.Anchor != session || !slices.Equal(results[0].Layers, []ir.TypeLayer{ir.PromiseLayer}) {
-				t.Fatalf("declared return: %+v", results)
-			}
+			t.Fatal("unexpected eager signature pass")
 		case "inference":
 			for token, want := range map[string]ir.Ref{"open": open, "save": save} {
 				sel := c.Selections[site(token)]
@@ -463,13 +460,13 @@ func TestGoSignatureResultSlot(t *testing.T) {
 				t.Fatalf("callable: %+v", binding)
 			}
 		case "signatures":
-			out := c.Preparation.Signatures[load].Results
-			if len(out) != 2 || c.Index.Nodes[out[1].Symbol.Anchor].Name != "Item" {
-				t.Fatalf("slots: %+v", out)
+			sig := c.Index.Nodes[load].Signature()
+			if sig == nil || len(sig.Results) != 2 || c.Index.Nodes[sig.Result(1).Symbol.Anchor].Name != "Item" {
+				t.Fatalf("slots: %+v", sig)
 			}
 		case "members":
 			s := c.Selections[ir.SourceLocation{Path: "app.go", Span: site("Save")}]
-			if !s.Known || s.Receiver.Symbol != c.Preparation.Signatures[load].Results[1].Symbol || len(s.Members) != 1 || c.Index.Nodes[s.Members[0].Ref].Name != "Save" {
+			if !s.Known || s.Receiver.Symbol != c.Index.Nodes[load].Signature().Result(1).Symbol || len(s.Members) != 1 || c.Index.Nodes[s.Members[0].Ref].Name != "Save" {
 				t.Fatalf("selector: %+v", s)
 			}
 		}
@@ -1425,17 +1422,12 @@ func TestGoGenericFieldSlots(t *testing.T) {
 		if step.name != "signatures" {
 			continue
 		}
-		for ref, sig := range c.Preparation.Signatures {
-			if c.Index.Nodes[ref].Name != "Make" {
-				continue
-			}
-			result := sig.Results[0].Structural
-			args := result.Shape.(*golang.GoType).Arguments
-			if result.Path != "factory.go" || len(args) != 2 || args[0].Name != "Row" || args[1].Name != "Note" {
-				t.Fatalf("application: %s %+v", result.Path, args)
-			}
-			return
+		result := declaredSignature(t, c.Graph, "factory.go", "Make").Result(0).Structural
+		args := result.Shape.(*golang.GoType).Arguments
+		if result.Path != "factory.go" || len(args) != 2 || args[0].Name != "Row" || args[1].Name != "Note" {
+			t.Fatalf("application: %s %+v", result.Path, args)
 		}
+		return
 	}
 	t.Fatal("missing Make signature")
 }

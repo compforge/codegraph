@@ -11,6 +11,28 @@ import (
 	"github.com/compforge/codegraph/pkg/graph"
 )
 
+func checkNoSignatures(t *testing.T, g *ir.Graph) {
+	t.Helper()
+	for ref, n := range g.Index.Nodes {
+		if n.Signature() != nil {
+			t.Fatalf("unexpected signature on %v", ref)
+		}
+	}
+}
+
+func declaredSignature(t *testing.T, g *ir.Graph, path, name string) *ir.Signature {
+	t.Helper()
+	for i, d := range g.Scope.Files[path].Declarations {
+		if d.Name == name {
+			if sig := g.Index.Nodes[ir.DeclarationRef(path, i)].Signature(); sig != nil {
+				return sig
+			}
+		}
+	}
+	t.Fatalf("missing signature for %s#%s", path, name)
+	return nil
+}
+
 // +case=The checker selects a member of the inferred generic result before dispatch.
 // +link=component://docs/compiler/analysis.md#泛型实参推导
 func TestTypeArgumentBeforeDispatch(t *testing.T) {
@@ -78,12 +100,11 @@ export function keep<T extends Entity, U extends T, V extends Entity>(x: U): U {
 		if !selected.Known || len(selected.Members) != 1 || selected.Members[0].Ref.Path != "model.ts" || selected.Receiver.Confidence != ir.Constrained {
 			t.Fatalf("selection: %+v", selected)
 		}
-		for ref, sig := range c.Preparation.Signatures {
-			if ref.Path == "api.ts" && len(sig.Parameters) == 1 && sig.Parameters[0].Parameter == u && len(sig.Results) == 1 && sig.Results[0].Parameter == u {
-				return
-			}
+		sig := declaredSignature(t, c.Graph, "api.ts", "keep")
+		if len(sig.Parameters) != 1 || sig.Parameter(0).Parameter != u || len(sig.Results) != 1 || sig.Result(0).Parameter != u {
+			t.Fatalf("lost symbolic signature: %+v", sig)
 		}
-		t.Fatal("missing symbolic signature")
+		return
 	}
 	t.Fatal("missing inference pass")
 }
@@ -119,20 +140,17 @@ export function handle<T extends Row>(input: T) {}`,
 		case "signatures":
 			t.Fatal("unexpected eager signature pass")
 		case "names":
-			if _, ok := c.Values.Lookup(expected); ok || len(c.Preparation.Signatures) != 0 || len(c.Calls) != 0 {
+			checkNoSignatures(t, c.Graph)
+			if _, ok := c.Values.Lookup(expected); ok || len(c.Calls) != 0 {
 				t.Fatal("premature query evaluation")
 			}
 		case "inference":
-			for ref, sig := range c.Preparation.Signatures {
-				if ref.Path == "api.ts" && c.Scope.Files[ref.Path].Declarations[ref.Declaration].Name == "visit" {
-					target := sig.Parameter(0).Symbol.Anchor
-					if target.Path != "model.ts" || !target.IsDeclaration() || c.Scope.Files[target.Path].Declarations[target.Declaration].Name != "handle" {
-						t.Fatalf("signature target: %+v", target)
-					}
-					queried = target
-					parameter = c.Preparation.Signatures[target].Parameter(0)
-				}
+			sig := declaredSignature(t, c.Graph, "api.ts", "visit")
+			queried = sig.Parameter(0).Symbol.Anchor
+			if queried.Path != "model.ts" || !queried.IsDeclaration() || c.Index.Nodes[queried].Name != "handle" || c.Index.Nodes[queried].Signature() == nil {
+				t.Fatalf("signature target: %+v", queried)
 			}
+			parameter = c.Index.Nodes[queried].Signature().Parameter(0)
 			if parameter.Parameter.Owner.Path != "model.ts" {
 				t.Fatalf("missing symbolic parameter: %+v", parameter)
 			}

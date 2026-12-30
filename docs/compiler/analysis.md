@@ -995,10 +995,14 @@ ApparentType 保留具名应用的实参，遇到 `T[]` 先保留数组层，
 
 ### 按需读取签名
 
-[Signature](../../internal/ir/signatures.go) 按原位置保存形参与结果，未知槽位不会改变后面参数或结果的序号。
-`Parameter` 读取固定形参，`Result` 只在恰有一个结果时返回它。多返回值调用可以按原位置选择。
+[声明节点的签名](../ir/README.md#声明签名)用 `Parameter(slot)` 和 `Result(slot)` 按原位置读取形参与结果。
+未知槽位不会改变后续序号。Go 的 checker 无法直接给出调用结果时，按声明和结果槽位查询。
+例如 [`draft, row := Load()`](../../tests/cases/testdata/go/calls/declaration-signatures/) 中，
+两个变量都有 `Save` 方法，槽位 0 和 1 分别对应 `Draft.Save` 和 `Row.Save`。
+
 TS / TSX 的调用点推导由 checker 完成。默认适配器在 `inference` 阶段按需[查询签名](../../internal/frontend/ecmascript/tsprogram/query_input.go)。
-直接的 `typeof handle` 回调参数可通过类型导入关联到唯一签名，回调的期望类型记录该查询为输入。
+对于 `visit(fn: typeof handle)`，适配器将唯一的 `handle` 声明记录在 `visit` 的形参槽位中。
+回调的期望类型通过该槽位取得类型查询的输入。重复读取同一回调参数时，缓存同时提供查询所需的签名和表达式输入。
 若无参函数显式声明返回 `ReturnType<typeof build>`，则在内嵌工具类型、被查询函数的唯一签名和实际调用结果都匹配时，
 签名中保留 `ReturnType` 运算，调用结果记录类型实参及 `build` 的 `FunctionResult` 输入。
 [查询签名](../../internal/compiler/pipeline/arguments_test.go)和[读取结果](../../internal/compiler/pipeline/evaluation_test.go)均不会调用被查询的函数。
