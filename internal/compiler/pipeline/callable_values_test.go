@@ -272,13 +272,12 @@ func Convert(n int) int { return int(n) }`
 			if err != nil {
 				t.Fatal(err)
 			}
+			uses := callUses(g, f.Path)
 			calls := map[string]ir.Use{}
-			for _, u := range g.Uses[f.Path] {
-				if u.Form == pkg.Calls {
-					calls[f.Declarations[u.Owner].Name] = u
-				}
+			for _, u := range uses {
+				calls[f.Declarations[u.Owner].Name] = u
 			}
-			if len(g.Calls[f.Path]) != 4 || len(calls) != 4 {
+			if len(uses) != 4 || len(calls) != 4 {
 				t.Fatalf("calls including conversions: %+v", calls)
 			}
 			for _, name := range []string{"Size", "Push"} {

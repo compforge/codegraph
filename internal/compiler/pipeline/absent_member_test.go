@@ -30,9 +30,9 @@ func TestUnionMethodFallback(t *testing.T) {
 					t.Fatal(step.name, err)
 				}
 			}
-			calls := c.Calls[path]
+			calls := callUses(c.Graph, path)
 			if ext == ".js" {
-				if len(calls) != 1 || len(calls[0].Targets) != 1 || calls[0].Targets[0].Confidence != ir.Speculative || calls[0].Targets[0].Target.Path != path {
+				if len(calls) != 1 || len(calls[0].Bindings) != 1 || calls[0].Bindings[0].Confidence != ir.Speculative || calls[0].Bindings[0].Target.Path != path {
 					t.Fatal("lost untyped fallback", calls)
 				}
 				continue
@@ -43,7 +43,7 @@ func TestUnionMethodFallback(t *testing.T) {
 			for _, call := range calls {
 				at := c.Scope.Files[path].Calls[call.Ordinal].CalleeSpan()
 				sel := c.Selections[ir.SourceLocation{Path: path, Span: at}]
-				if !sel.Known || sel.HasResult() || sel.Receiver.Symbol.Anchor.IsDeclaration() || len(call.Targets) != 0 {
+				if !sel.Known || sel.HasResult() || sel.Receiver.Symbol.Anchor.IsDeclaration() || len(call.Bindings) != 0 {
 					t.Fatalf("%s demand=%v selection=%+v call=%+v", path, demand, sel, call)
 				}
 			}
@@ -99,11 +99,11 @@ export interface Incomplete extends MissingBase {}`
 			}
 			if !custom {
 				found := false
-				for _, call := range c.Calls["app.ts"] {
+				for _, call := range callUses(c.Graph, "app.ts") {
 					if c.Scope.Files["app.ts"].Calls[call.Ordinal].Start == strings.Index(src, "item.missing") {
 						found = true
-						if len(call.Targets) != 0 {
-							t.Fatalf("decoy target %+v", call.Targets)
+						if len(call.Bindings) != 0 {
+							t.Fatalf("decoy target %+v", call.Bindings)
 						}
 					}
 				}

@@ -14,8 +14,6 @@ type CallResolution struct {
 	InterfaceDispatch InterfaceDispatch
 	// ParameterInputs indexes observed calls by the parameter's entry definition.
 	ParameterInputs map[SourceLocation][]ArgumentBinding
-	Conversions     map[SourceLocation]bool // proven type applications without a bindable callee token
-	callees         map[SourceLocation]int
 
 	// Attached only after detaching the file table or decoding a checkpoint.
 	documents *documentIndex

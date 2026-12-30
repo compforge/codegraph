@@ -102,7 +102,9 @@ CodeGraph 还需要保留源码身份，才能把推导结果还原到具体使�
 | [`ir.Graph`](../../internal/ir/graph.go) | 本轮 AnalysisScope、分析计划和正在构建的 Result | 当前编译的 Pass 共享，补料后重建 |
 | [`ir.Preparation`](../../internal/ir/graph.go) | 带守卫的 CFG、类型收窄、签名和成员查询状态 | 依赖输入准备完成后连同表达式求值缓存释放 |
 | [`ir.FunctionSummary`](../../internal/ir/flow.go) | 可达返回值、异步和无值出口 | 调用解析按声明位置读取，恢复时无需重建 CFG |
-| [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、函数摘要、参数与接口分派工作表，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后释放 |
+| [`ir.CallClassification`](../../internal/ir/calls.go) | 被调用名称的绑定索引、无名称绑定的类型转换位置 | `CallSite.Callee` 已直接引用绑定，分类结束或检查点恢复完成后释放索引 |
+| [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、函数摘要、参数与接口分派工作表，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后，与 `Graph.Selections` 一起释放 |
+| [`ir.CallSite`](../../internal/ir/calls.go) | 调用的词法绑定、目标证据、来源和诊断线索 | 依赖发现把目标交给 `Use.Bindings`，处理完同一文档内的引用和诊断后释放 |
 | [`ir.Result`](../../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
 | [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |
 | [`ir.EmitIndex`](../../internal/ir/emit_index.go) | Selection 和 Emission 共用的精简语法、源码、实体、边和导航记录 | 直接构图时保留到 Emission 结束 |

@@ -75,8 +75,12 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				reference(g, f, i, inputs, bound[i], calls[f.References[i].Span])
 			}
 		}
+		// Uses own the targets now. References above still needed the callee
+		// to distinguish a failed binding from a failed invocation.
+		delete(g.Calls, path)
 		delete(g.Discovery, path)
 	}
+	g.Calls, g.Discovery = nil, nil
 	return nil
 }
 

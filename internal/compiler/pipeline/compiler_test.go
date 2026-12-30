@@ -11,6 +11,7 @@ import (
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/frontend/adapters"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 func fixedPipeline(pipeline extension.Pipeline) func() extension.Pipeline {
@@ -395,7 +396,7 @@ func TestCallOperationComposition(t *testing.T) {
 func TestCallResolutionLifetime(t *testing.T) {
 	const path = "app.ts"
 	for _, canceled := range []bool{false, true} {
-		c := startProgram(t, map[string]string{path: "function save() {} function run() { const f = save; f() }"})
+		c := startProgram(t, map[string]string{path: "class Task { save() {} } function run(t: Task) { const f = t.save; f() }"})
 		original := c.Scope.Files
 		values := original[path].Values
 		if err := c.run(t.Context(), c.preparationPhases()); err != nil {
@@ -405,11 +406,15 @@ func TestCallResolutionLifetime(t *testing.T) {
 		if !reflect.DeepEqual(c.Preparation, ir.Preparation{}) || len(c.Resolution.Inputs.Plans) == 0 {
 			t.Fatal("invalid state at checkpoint")
 		}
+		if !reflect.DeepEqual(c.Classification, ir.CallClassification{}) || len(c.Selections) == 0 || len(c.Calls[path]) != 1 || c.Calls[path][0].Callee == nil {
+			t.Fatal("expected selected member and bound call without classification indexes")
+		}
 		if values == nil || c.Scope.Files[path].Values == nil || len(c.Index.Reaching) == 0 {
 			t.Fatal("missing value flow or reaching definitions before resolution")
 		}
 		phases := c.resolutionPhases()
-		ctx, cancel := context.WithCancel(t.Context())
+		var dump strings.Builder
+		ctx, cancel := context.WithCancel(WithDebug(t.Context(), pkg.CompilerDebug{VerifyPhases: true, Dump: &dump}))
 		if canceled {
 			cancel()
 		}
@@ -423,13 +428,20 @@ func TestCallResolutionLifetime(t *testing.T) {
 			t.Fatalf("resolution returned %v, want %v", err, want)
 		}
 		checkResolutionReleased(t, c.Graph)
-		c.Resolution.Release()
+		c.FinishResolution()
 		if original[path].Values != values || len(values.Values) == 0 {
 			t.Fatal("released the caller's extraction facts")
 		}
 		if !canceled {
-			if err := c.run(t.Context(), phases[1:]); err != nil || len(c.Uses[path]) == 0 {
-				t.Fatal("dependency discovery lost resolved calls", err)
+			if !strings.Contains(dump.String(), " select known=true") || !strings.Contains(dump.String(), ` call "f"`) {
+				t.Fatalf("missing resolution evidence before release: %s", dump.String())
+			}
+			if err := c.run(t.Context(), phases[1:]); err != nil {
+				t.Fatal(err)
+			}
+			calls := callUses(c.Graph, path)
+			if len(calls) != 1 || len(calls[0].Bindings) != 1 || c.Index.Entities[calls[0].Bindings[0].Target].Name != "save" {
+				t.Fatalf("discovery lost the selected method: %+v", calls)
 			}
 		}
 	}
@@ -437,7 +449,7 @@ func TestCallResolutionLifetime(t *testing.T) {
 
 func checkResolutionReleased(t *testing.T, g *ir.Graph) {
 	t.Helper()
-	if !reflect.DeepEqual(g.Resolution, ir.CallResolution{}) || g.Index.Reaching != nil {
+	if !reflect.DeepEqual(g.Resolution, ir.CallResolution{}) || g.Selections != nil || g.Index.Reaching != nil {
 		t.Fatal("retained call resolution state")
 	}
 	for path, file := range g.Scope.Files {

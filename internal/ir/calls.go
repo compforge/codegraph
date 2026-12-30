@@ -14,6 +14,16 @@ func (c Call) CalleeSpan() Span {
 	return c.NameSpan
 }
 
+// CallClassification connects application syntax to lexical bindings.
+// CallSite.Callee borrows the binding directly once classification finishes.
+// +link=component://docs/ir/README.md#事实的生命周期
+type CallClassification struct {
+	callees     map[SourceLocation]int
+	Conversions map[SourceLocation]bool // Type applications without a bindable callee token.
+}
+
+func (c *CallClassification) Release() { *c = CallClassification{} }
+
 // A qualified import can name a module export or an instance member. Module
 // binding resolves exports before inference. A deferred selector on an imported
 // value can therefore use the same checked selection as a local receiver.
@@ -41,7 +51,7 @@ type CallSite struct {
 
 // CalleeAt exposes the name binding before applications are classified.
 func (g *Graph) CalleeAt(path string, at Span) *ReferenceBinding {
-	if i, ok := g.Resolution.callees[SourceLocation{Path: path, Span: at}]; ok {
+	if i, ok := g.Classification.callees[SourceLocation{Path: path, Span: at}]; ok {
 		return &g.Bindings[i]
 	}
 	return nil

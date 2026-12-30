@@ -104,8 +104,8 @@ func (c *compilation) run(ctx context.Context, phases []phase) error {
 
 func (c *compilation) runPhase(ctx context.Context, phase phase) error {
 	// Validation and dumps may still read the phase inputs.
-	if phase.state != nil {
-		defer phase.state.Release()
+	if phase.finish != nil {
+		defer phase.finish()
 	}
 	opts := debug(ctx)
 	for _, p := range phase.passes {

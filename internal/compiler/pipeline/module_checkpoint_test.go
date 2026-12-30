@@ -94,10 +94,10 @@ func TestModuleCallCheckpoint(t *testing.T) {
 		checkResolutionReleased(t, r)
 		got := map[string]string{}
 		for _, path := range []string{"use.js", "use.py"} {
-			for _, site := range r.Calls[path] {
-				span := r.Scope.Files[path].Calls[site.Ordinal].Span
+			for _, use := range callUses(r, path) {
+				_, _, span := use.Syntax(r.Scope.Files[path])
 				key := path + ":" + string(files[path].Source[span.Start:span.End])
-				for _, proof := range site.Targets {
+				for _, proof := range use.Bindings {
 					got[key] += r.Index.Entities[proof.Target].Name
 				}
 			}
