@@ -128,11 +128,25 @@ func (g *Graph) cloneSources() *Graph {
 	x.Nodes = maps.Clone(g.Index.Nodes)
 	x.Gitlinks = maps.Clone(g.Index.Gitlinks)
 	x.groups = maps.Clone(g.Index.groups)
+	for owner, members := range g.Index.members {
+		x.members[owner] = cloneMembership(members)
+	}
+	x.constructors = cloneMembership(g.Index.constructors)
 	x.Edges = slices.Clone(g.Index.Edges)
 	x.edgeIDs = maps.Clone(g.Index.edgeIDs)
 	x.EvidenceCount = g.Index.EvidenceCount
 	x.pendingDeclarations = slices.Clip(g.Index.pendingDeclarations)
 	return &Graph{Result: Result{Index: x}, Scope: scope}
+}
+
+// Membership lists are append-only. Keep existing references shared while
+// ensuring a solve can add members without writing into a sibling's storage.
+func cloneMembership[K comparable](src map[K][]Ref) map[K][]Ref {
+	dst := maps.Clone(src)
+	for k, refs := range dst {
+		dst[k] = slices.Clip(refs)
+	}
+	return dst
 }
 
 // StageSources also isolates the file table for transactional admission.

@@ -24,7 +24,7 @@ func TestIncrementalDeclarations(t *testing.T) {
 	}
 	a, b := DeclarationRef(f.Path, 0), DeclarationRef(f.Path, 1)
 	group := first.Index.groups[a]
-	if group == nil || group.ID.Anchor != b || group != g.Index.groups[b] || len(g.Index.Edges) != 2 || len(g.Index.pendingDeclarations) != 0 {
+	if group == nil || group.ID.Anchor != b || group != g.Index.groups[b] || len(g.Index.Edges) != 4 || len(g.Index.pendingDeclarations) != 0 {
 		t.Fatal("missing retained declarations")
 	}
 	loc := first.Index.Nodes[a].Location
@@ -36,11 +36,11 @@ func TestIncrementalDeclarations(t *testing.T) {
 		t.Fatal(got)
 	}
 	x := second.Index
-	second.BeginAnalysis(Limits{Entities: 6, Relations: 3, Evidence: 4})
+	second.BeginAnalysis(Limits{Entities: 6, Relations: 6, Evidence: 7})
 	if err := x.DeclareSources(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if x.groups[a] != group || x.Nodes[a].Location != loc || len(first.Index.Edges) != 2 || len(x.Edges) != 3 || x.EvidenceCount != 3 {
+	if x.groups[a] != group || x.Nodes[a].Location != loc || len(first.Index.Edges) != 4 || len(x.Edges) != 6 || x.EvidenceCount != 6 {
 		t.Fatal("duplicate or replaced declaration")
 	}
 	for i, e := range x.Edges {
@@ -54,7 +54,7 @@ func TestIncrementalDeclarations(t *testing.T) {
 	edge := x.Edges[0]
 	edge.Evidence = []Evidence{{Basis: "additional", Confidence: Exact}}
 	x.Add(edge)
-	if x.EvidenceCount != 4 || len(x.Edges) != 3 || g.Index.Nodes[a].QualifiedName != "" || len(g.Index.Edges[0].Evidence) != 1 || len(first.Index.Edges[0].Evidence) != 1 {
+	if x.EvidenceCount != 7 || len(x.Edges) != 6 || g.Index.Nodes[a].QualifiedName != "" || len(g.Index.Edges[0].Evidence) != 1 || len(first.Index.Edges[0].Evidence) != 1 {
 		t.Fatal("solve changed shared evidence or a previous publication")
 	}
 }
@@ -111,7 +111,67 @@ func TestDeclarationRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := DeclarationRef("b.ts", 0)
-	if stage.Index.Nodes[ref].NodeKind != pkg.Class || g.Index.Nodes[ref].Location != nil || len(g.Index.Edges) != 2 {
+	if stage.Index.Nodes[ref].NodeKind != pkg.Class || g.Index.Nodes[ref].Location != nil || len(g.Index.Edges) != 4 {
 		t.Fatal("staging did not isolate the declaration delta")
 	}
+}
+
+// +case=Nested members survive a later solve with their lexical parents and
+// constructor lookup. A failed pass or a solve-local member cannot leak back.
+// +link=component://docs/ir/README.md#声明与符号身份
+func TestIncrementalMembers(t *testing.T) {
+	g := NewSources(AnalysisScope{})
+	const path = "box.ts"
+	g.AddDocument(Facts{Path: path, Declarations: []Declaration{
+		{Name: "Box", Kind: "class", Parent: -1, Span: Span{End: 40}},
+		{Name: "constructor", Kind: "constructor", Parent: 0, Span: Span{Start: 4, End: 12}},
+		{Name: "run", Kind: "method", Parent: 0, Span: Span{Start: 15, End: 25}},
+	}})
+	owner, ctor, method := DeclarationRef(path, 0), DeclarationRef(path, 1), DeclarationRef(path, 2)
+	for _, tc := range []struct {
+		limits Limits
+		want   error
+	}{
+		{Limits{Relations: 7}, ErrEdgeLimit},
+		{Limits{Evidence: 7}, ErrEvidenceLimit},
+	} {
+		work := g.ForkSources()
+		work.BeginAnalysis(tc.limits)
+		if err := work.Index.DeclareSources(t.Context()); !errors.Is(err, tc.want) {
+			t.Fatalf("got %v, want %v", err, tc.want)
+		}
+		if len(g.Index.Edges) != 0 || len(g.Index.members) != 0 || len(g.Index.constructors) != 0 {
+			t.Fatal("partial structure escaped a failed pass")
+		}
+	}
+	if err := g.ForkSources().Index.DeclareSources(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check := func(x *Index) {
+		t.Helper()
+		if len(x.Edges) != 8 || x.EvidenceCount != 8 || !slices.Equal(x.Namespace(owner).Members("run"), []Ref{method}) || !slices.Equal(x.Constructors(owner), []Ref{ctor}) {
+			t.Fatalf("inconsistent structure: edges=%v members=%v constructors=%v", x.Edges, x.members, x.constructors)
+		}
+		for _, kind := range []pkg.RelationKind{pkg.Encloses, pkg.Contains} {
+			if _, ok := x.EdgeID(Edge{Edge: owner.To(method), RelationKind: kind, Path: path, Span: Span{Start: 15, End: 25}}); !ok {
+				t.Fatalf("missing %s", kind)
+			}
+		}
+	}
+	check(g.Index)
+	work := g.ForkSources()
+	work.BeginAnalysis(Limits{Relations: 8, Evidence: 8})
+	if err := work.Index.DeclareSources(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check(work.Index)
+	stage := g.StageSources()
+	extra := SyntheticRef("extra")
+	stage.Index.RegisterNodes(Organization{Nodes: []Node{{Node: extra.Node(), Name: "run", NodeKind: pkg.Constructor}}})
+	stage.Index.Add(Edge{Edge: owner.To(extra), RelationKind: pkg.Contains})
+	if len(stage.Index.Namespace(owner).Members("run")) != 2 || len(stage.Index.Constructors(owner)) != 2 {
+		t.Fatal("missing staged member")
+	}
+	check(g.Index)
+	check(work.Index)
 }

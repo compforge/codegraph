@@ -18,12 +18,12 @@ func TestLocalAdmissionSteps(t *testing.T) {
 	layout := ir.NewScopeFacts(100)
 	anonymous := layout.AddScope(ir.Span{End: 10}, 0, "function")
 	f := ir.Facts{Path: path, Lexical: layout.BeginAnalysis(), Declarations: []ir.Declaration{
-		{Kind: "function", Name: "run", Parent: -1},
-		{Kind: "variable", Name: "temp", Parent: 0},
+		{Kind: "function", Name: "run", Parent: -1, Span: ir.Span{Start: 10, End: 50}},
+		{Kind: "variable", Name: "temp", Parent: 0, Span: ir.Span{Start: 20, End: 25}},
 		{Kind: "constant", Name: "anon", Parent: -1},
-		{Kind: "property", Name: "handler", Callable: true, Parent: -1},
-		{Kind: "constant", Name: "captured", Parent: 0},
-		{Kind: "variable", Name: "nested", Parent: 3},
+		{Kind: "property", Name: "handler", Callable: true, Parent: -1, Span: ir.Span{Start: 51, End: 95}},
+		{Kind: "constant", Name: "captured", Parent: 0, Span: ir.Span{Start: 30, End: 35}},
+		{Kind: "variable", Name: "nested", Parent: 3, Span: ir.Span{Start: 65, End: 70}},
 	}}
 	f.Lexical.Add(ir.Binding{Name: "anon", Target: 2, Scope: anonymous})
 	x := ir.NewSources(ir.NewAnalysisScope(map[string]ir.Facts{path: f})).Index
@@ -32,8 +32,8 @@ func TestLocalAdmissionSteps(t *testing.T) {
 	}
 	ref := func(i int) ir.Ref { return ir.DeclarationRef(path, i) }
 	x.Add(ir.Edge{Edge: ref(3).To(ref(4)), RelationKind: pkg.Captures})
-	// Eight entities including the root directory, six declarations, four locals and seven relations.
-	// The capture takes two propagation steps under either bridge policy.
+	// Both bridge policies scan 16 edges twice (6 declares, 6 encloses, 3 contains, 1 capture).
+	// Folding also follows both structural edges to the captured local and visits it once more.
 	for _, tc := range []struct {
 		name   string
 		policy Policy
@@ -41,8 +41,8 @@ func TestLocalAdmissionSteps(t *testing.T) {
 	}{
 		{"all", Policy{}, 8},
 		{"globals", Policy{GlobalVariablesOnly: true}, 14},
-		{"bridges", Policy{IncludeDependencyBridges: true}, 30},
-		{"fold", Policy{GlobalVariablesOnly: true, IncludeDependencyBridges: true, NodeKinds: []pkg.NodeKind{pkg.Function}}, 34},
+		{"bridges", Policy{IncludeDependencyBridges: true}, 48},
+		{"fold", Policy{GlobalVariablesOnly: true, IncludeDependencyBridges: true, NodeKinds: []pkg.NodeKind{pkg.Function}}, 55},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			view, err := (&ir.Result{Index: x}).EmitIndex(t.Context())

@@ -249,10 +249,10 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 
 | Pass | 读取 | 产生 |
 |---|---|---|
-| declarations | 新接纳且含声明的 Document 及其 Facts | 跨批复用的声明节点、声明组和 `declares` 边 |
+| declarations | 新接纳且含声明的 Document 及其 Facts | 跨批复用的声明节点、声明组、`declares`、`encloses` 和嵌套声明的 `contains` |
 | module items | 当前所有文档的导入导出语法 | 本轮独立的导入导出项和绑定位置 |
-| organization | 语言和模块上下文 | Package、Module 等组织实体及根 |
-| structure | 声明、组织根 | 名称空间、词法嵌套、直接成员索引 |
+| organization | 语言和模块上下文 | Package、Module 等组织实体、文档根和 `in_namespace` |
+| structure | 顶层声明、导出项、组织根 | 命名空间的顶层成员和导出归属 |
 | reaching definitions | [StructuredFlow](analysis.md#结构化控制流) 中的执行体、读写、分支、异常处理和跳转 | 读取位置和模块出口的定义集合（含[稳定闭包捕获](analysis.md#闭包捕获)）、可能未赋值的路径、函数摘要和路径条件所需的 CFG |
 | module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |
 | exports | 直接成员、导入导出项、已定位的模块、模块出口定义 | 每种语言登记的公开名称、局部声明与转导出规则 |

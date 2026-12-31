@@ -86,7 +86,8 @@ flowchart TB
 Frontend 从文档提取声明、导入和使用位置。文档通过接纳检查后，Engine 调用
 [`Graph.AddDocument`](../internal/ir/graph.go)，在 [Semantic Graph](ir/README.md) 中登记 Document、关联的 Facts 和祖先 Directory。
 此时依赖发现就可以读取导入位置和[项目配置](frontend/README.md#manifest-格式)。
-Compiler 的 `declarations` Pass 只为新文档添加[声明节点、声明组和 `declares` 边](ir/README.md#声明与符号身份)。
+Compiler 的 `declarations` Pass 只为新文档登记[声明和单文件结构关系](ir/README.md#声明与符号身份)。
+例如类和类体内的方法一起进入图，后续批次可以直接查询该类的成员和构造器。
 同一文档的导入目标可能随补料变化，`module items` Pass 为本轮求解单独建立导入导出项。
 
 例如接纳 `src/lib/run.go` 后，图中就有 `src/lib`、`src` 和根目录 `.`。

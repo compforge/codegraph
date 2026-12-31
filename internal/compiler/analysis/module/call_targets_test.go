@@ -27,7 +27,7 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 			t.Fatal(err)
 		}
 		x.Roots[f.Path] = ir.DocumentRef(f.Path)
-		if err := x.AttachDeclarations(context.Background(), []string{f.Path}); err != nil {
+		if err := x.AttachNamespaceMembers(context.Background(), []string{f.Path}); err != nil {
 			t.Fatal(err)
 		}
 		g := &ir.Graph{Result: ir.Result{Index: x}, Scope: ir.NewAnalysisScope(files)}

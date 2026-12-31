@@ -208,18 +208,23 @@ func (x *Index) DeclareSources(ctx context.Context) error {
 	return nil
 }
 
-// +spec=Each source declaration contributes one node and one declares edge.
-// Retain only this delta before module items or solve-specific attributes exist.
+// +spec=Only declares introduces a node. Lexical and nested membership
+// edges depend on the same document and commit with that declaration.
 // +link=component://docs/ir/README.md#声明与符号身份
 func (source *Index) retainDeclarations(work *Index, start int) {
 	if source.groups == nil && work.groups != nil {
 		source.groups = make(map[Ref]*Symbol)
 	}
 	for _, e := range work.Edges[start:] {
-		ref := e.Target
-		source.Nodes[ref] = work.Nodes[ref]
-		if group := work.groups[ref]; group != nil {
-			source.groups[ref] = group
+		switch e.RelationKind {
+		case pkg.Declares:
+			ref := e.Target
+			source.Nodes[ref] = work.Nodes[ref]
+			if group := work.groups[ref]; group != nil {
+				source.groups[ref] = group
+			}
+		case pkg.Contains:
+			source.indexMembership(&e)
 		}
 		slot, _, _ := source.edgeSlot(e.Key())
 		source.appendEdge(slot, e)
@@ -259,7 +264,9 @@ func (x *Index) declareDocuments(ctx context.Context) error {
 				e.SignatureLocation = &SourceLocation{Path: p, Span: d.SignatureSpan}
 			}
 			x.registerNode(e)
-			x.Add(Edge{Edge: DocumentRef(p).To(ref), RelationKind: "declares", Confidence: "exact", Basis: "source_declaration", Path: p, Span: d.Span})
+			if err := x.declareStructure(ref, f.Declarations); err != nil {
+				return err
+			}
 		}
 	}
 	return x.Err()
@@ -294,7 +301,7 @@ func localDeclaration(f Facts, i int, scopes []*Scope) bool {
 		}
 		return true
 	}
-	// AttachDeclarations validates parent ranges and nesting after registration.
+	// The lexical parent chain may still contain unvalidated forward references.
 	parent := f.Declarations[i].Parent
 	for remaining := len(f.Declarations); parent >= 0 && parent < len(f.Declarations) && remaining > 0; remaining-- {
 		d := f.Declarations[parent]
@@ -328,46 +335,27 @@ func (x *Index) LiteralProperty(at PropertySite, name string) Ref {
 	return ref
 }
 
-// AttachDeclarations records lexical nesting independently of semantic ownership.
-// +spec=Every retained declaration has one encloses parent in its own document; binding never reparents that lexical edge.
-// +why=`Source provenance cannot substitute for an absent semantic owner`
-func (x *Index) AttachDeclarations(ctx context.Context, names []string) error {
-	for _, p := range names {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		x.attachExports(x.Files[p])
-		decls := x.Files[p].Declarations
-		for i, d := range decls {
-			if d.Parent < -1 || d.Parent >= len(decls) {
-				return fmt.Errorf("%s: invalid lexical parent for %s", p, d.Name)
-			}
-			if d.Parent >= 0 {
-				parent := decls[d.Parent]
-				if parent.Start > d.Start || parent.End < d.End || parent.End-parent.Start <= d.End-d.Start {
-					return fmt.Errorf("%s: lexical parent must strictly enclose %s", p, d.Name)
-				}
-			}
-			lexical := DocumentRef(p)
-			if d.Parent >= 0 {
-				lexical = DeclarationRef(p, d.Parent)
-			}
-			x.Add(Edge{Edge: lexical.To(DeclarationRef(p, i)), RelationKind: "encloses", Confidence: "exact", Basis: "lexical_nesting", Path: p, Span: d.Span})
-			owner, ok := x.Roots[p]
-			basis := "namespace_member"
-			if d.Parent >= 0 {
-				owner, ok = DeclarationRef(p, d.Parent), true
-				basis = "declaration"
-			} else if d.Receiver != "" {
-				continue
-			}
-			target := DeclarationRef(p, i)
-			if ok && owner != target {
-				x.Add(Edge{Edge: owner.To(target), RelationKind: "contains", Confidence: "exact", Basis: basis, Path: p, Span: d.Span})
-			}
+// +spec=Every retained declaration has one encloses parent in its own document.
+// A receiver or namespace can change semantic ownership without reparenting it.
+// +link=component://docs/ir/README.md#声明与符号身份
+func (x *Index) declareStructure(ref Ref, decls []Declaration) error {
+	d := decls[ref.Declaration]
+	if d.Parent < -1 || d.Parent >= len(decls) {
+		return fmt.Errorf("%s: invalid lexical parent for %s", ref.Path, d.Name)
+	}
+	if d.Parent >= 0 {
+		parent := decls[d.Parent]
+		if parent.Start > d.Start || parent.End < d.End || parent.End-parent.Start <= d.End-d.Start {
+			return fmt.Errorf("%s: lexical parent must strictly enclose %s", ref.Path, d.Name)
 		}
 	}
-	return nil
+	x.Add(Edge{Edge: DocumentRef(ref.Path).To(ref), RelationKind: pkg.Declares, Confidence: Exact, Basis: "source_declaration", Path: ref.Path, Span: d.Span})
+	edge := SourceRef(ref.Path, d.Parent).To(ref)
+	x.Add(Edge{Edge: edge, RelationKind: pkg.Encloses, Confidence: Exact, Basis: "lexical_nesting", Path: ref.Path, Span: d.Span})
+	if d.Parent >= 0 {
+		x.Add(Edge{Edge: edge, RelationKind: pkg.Contains, Confidence: Exact, Basis: "declaration", Path: ref.Path, Span: d.Span})
+	}
+	return x.Err()
 }
 
 func (e Node) IsType() bool {

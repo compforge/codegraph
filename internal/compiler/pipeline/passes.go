@@ -36,17 +36,11 @@ func (c *compilation) organize(ctx context.Context) error {
 		edges = append(edges, org.Edges...)
 	}
 	// All member endpoints must exist before indexing contains by name.
-	for _, e := range edges {
-		c.Index.Add(e)
-	}
-	return nil
+	return c.Index.AttachNamespaces(ctx, c.Scope.Names, edges)
 }
 
 func (c *compilation) structure(ctx context.Context) error {
-	if err := c.Index.AttachNamespaces(ctx, c.Scope.Names); err != nil {
-		return err
-	}
-	return c.Index.AttachDeclarations(ctx, c.Scope.Names)
+	return c.Index.AttachNamespaceMembers(ctx, c.Scope.Names)
 }
 
 // +spec=Every document participates, even if its language has no call passes.

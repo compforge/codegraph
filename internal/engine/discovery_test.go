@@ -418,7 +418,7 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	if first.result.Index.Nodes[ref].Location != doc.Location || loc == nil || first.result.Index.Nodes[symbol].Location != loc {
 		t.Fatal("the declaration pass did not retain the source declaration")
 	}
-	if len(x.Nodes) != 3 || len(x.Edges) != 1 || x.Edges[0].RelationKind != pkg.Declares || x.Edges[0].Target != symbol || x.EvidenceCount != 1 {
+	if len(x.Nodes) != 3 || len(x.Edges) != 2 || x.Edges[1].RelationKind != pkg.Encloses || x.Edges[0].RelationKind != pkg.Declares || x.Edges[0].Target != symbol || x.EvidenceCount != 2 {
 		t.Fatalf("unexpected source graph after solving: nodes=%d edges=%v", len(x.Nodes), x.Edges)
 	}
 	proof := &x.Edges[0].Evidence[0]
@@ -443,7 +443,7 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	line, _, _ := strings.Cut(trace.String(), "\n")
-	if !strings.Contains(line, `pass="declarations"`) || !strings.Contains(line, "entities=+1 edges=+1") {
+	if !strings.Contains(line, `pass="declarations"`) || !strings.Contains(line, "entities=+1 edges=+2") {
 		t.Fatalf("expected only the new function: %s", line)
 	}
 	if x.Nodes[symbol].Location != loc || &x.Edges[0].Evidence[0] != proof {
