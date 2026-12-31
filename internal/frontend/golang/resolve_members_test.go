@@ -24,9 +24,9 @@ func TestAliasMemberWithoutTypeShape(t *testing.T) {
 	} {
 		g.Index.RegisterNode(node)
 	}
-	g.Index.Add(Edge{Edge: owner.To(user), RelationKind: pkg.Aliases, Confidence: ir.Exact})
+	g.Index.AddEvidence(ir.EdgeKey{Source: owner, Target: user, Kind: pkg.Aliases}, ir.Evidence{Confidence: ir.Exact})
 	for _, member := range []Ref{field, method} {
-		g.Index.Add(Edge{Edge: user.To(member), RelationKind: pkg.Contains, Confidence: ir.Exact})
+		g.Index.AddEvidence(ir.EdgeKey{Source: user, Target: member, Kind: pkg.Contains}, ir.Evidence{Confidence: ir.Exact})
 	}
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)

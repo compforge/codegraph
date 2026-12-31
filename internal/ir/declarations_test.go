@@ -44,16 +44,14 @@ func TestIncrementalDeclarations(t *testing.T) {
 		t.Fatal("duplicate or replaced declaration")
 	}
 	for i, e := range x.Edges {
-		if id, ok := g.Index.EdgeID(e); !ok || id != i {
+		if id, ok := g.Index.EdgeID(e.Key()); !ok || id != i {
 			t.Fatalf("edge %d has source index %d, present=%v", i, id, ok)
 		}
 	}
 	n := x.Nodes[a]
 	n.QualifiedName = "scope.run"
 	x.Nodes[a] = n
-	edge := x.Edges[0]
-	edge.Evidence = []Evidence{{Basis: "additional", Confidence: Exact}}
-	x.Add(edge)
+	x.AddEvidence(x.Edges[0].Key(), Evidence{Basis: "additional", Confidence: Exact})
 	if x.EvidenceCount != 7 || len(x.Edges) != 6 || g.Index.Nodes[a].QualifiedName != "" || len(g.Index.Edges[0].Evidence) != 1 || len(first.Index.Edges[0].Evidence) != 1 {
 		t.Fatal("solve changed shared evidence or a previous publication")
 	}
@@ -153,7 +151,7 @@ func TestIncrementalMembers(t *testing.T) {
 			t.Fatalf("inconsistent structure: edges=%v members=%v constructors=%v", x.Edges, x.members, x.constructors)
 		}
 		for _, kind := range []pkg.RelationKind{pkg.Encloses, pkg.Contains} {
-			if _, ok := x.EdgeID(Edge{Edge: owner.To(method), RelationKind: kind, Path: path, Span: Span{Start: 15, End: 25}}); !ok {
+			if _, ok := x.EdgeID(EdgeKey{Source: owner, Target: method, Kind: kind, Path: path, Span: Span{Start: 15, End: 25}}); !ok {
 				t.Fatalf("missing %s", kind)
 			}
 		}
@@ -168,7 +166,7 @@ func TestIncrementalMembers(t *testing.T) {
 	stage := g.StageSources()
 	extra := SyntheticRef("extra")
 	stage.Index.RegisterNode(Node{Node: extra.Node(), Name: "run", NodeKind: pkg.Constructor})
-	stage.Index.Add(Edge{Edge: owner.To(extra), RelationKind: pkg.Contains})
+	stage.Index.AddEvidence(EdgeKey{Source: owner, Target: extra, Kind: pkg.Contains}, Evidence{})
 	if len(stage.Index.Namespace(owner).Members("run")) != 2 || len(stage.Index.Constructors(owner)) != 2 {
 		t.Fatal("missing staged member")
 	}
@@ -219,11 +217,11 @@ func TestIncrementalModuleItems(t *testing.T) {
 		if node.Location == nil || node.Binding == nil || node.Binding.Site != item.Site {
 			t.Fatal("missing source site", item)
 		}
-		if _, ok := x.EdgeID(Edge{Edge: item.Ref.To(doc), Path: path, RelationKind: pkg.OccursIn}); !ok {
+		if _, ok := x.EdgeID(EdgeKey{Source: item.Ref, Target: doc, Path: path, Kind: pkg.OccursIn}); !ok {
 			t.Fatal("missing owner", item)
 		}
 		if item.Kind == pkg.Export {
-			if _, ok := x.EdgeID(Edge{Edge: doc.To(item.Ref), Path: path, RelationKind: pkg.Exports}); !ok {
+			if _, ok := x.EdgeID(EdgeKey{Source: doc, Target: item.Ref, Path: path, Kind: pkg.Exports}); !ok {
 				t.Fatal("missing export", item)
 			}
 		}

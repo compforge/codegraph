@@ -78,14 +78,14 @@ func (f Facts) emitFile() emitFile {
 	return out
 }
 
-func (f emitFile) syntax(site UseSite) (string, string, Span) {
+func (f emitFile) syntax(site SiteID) (string, string, Span) {
 	var s syntaxRecord
-	switch site.Form {
-	case pkg.Calls:
+	switch site.Kind {
+	case SiteCall:
 		s = f.calls[site.Ordinal]
-	case pkg.Extends, pkg.Implements:
+	case SiteHeritage:
 		s = f.typeRelations[site.Ordinal]
-	case pkg.UsesResource:
+	case SiteResource:
 		r := f.resources[site.Ordinal]
 		return r.Name, r.Receiver, r.Span
 	default:
@@ -268,7 +268,7 @@ func (v EmitIndex) Occurrences(path string) iter.Seq[Site] {
 			u.Direct = detached(u.Direct)
 			u.Edges = slices.Clone(u.Edges)
 			s := Site{Occurrence: u}
-			s.Name, s.Receiver, s.Span = f.syntax(u.UseSite)
+			s.Name, s.Receiver, s.Span = f.syntax(u.ID(path))
 			if u.Kind == pkg.UsesResource {
 				s.Resource = f.resources[u.Ordinal]
 			}

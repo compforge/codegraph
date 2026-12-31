@@ -65,9 +65,15 @@ func (x *Index) declareNamespace(path string, f Facts) error {
 		if _, ok := x.Nodes[root]; !ok {
 			x.RegisterNode(Node{Node: root.Node(), NodeKind: ns.Kind, Language: ns.Language, Name: ns.Name, QualifiedName: ns.QualifiedName})
 		}
-		x.Add(Edge{Edge: DocumentRef(path).To(root), RelationKind: pkg.Declares, Path: path, Span: span, Confidence: Exact, Basis: ns.Basis})
+		x.AddEvidence(
+			EdgeKey{Source: DocumentRef(path), Target: root, Kind: pkg.Declares, Path: path, Span: span},
+			Evidence{Confidence: Exact, Basis: ns.Basis},
+		)
 	}
 	x.Roots[path] = root
-	x.Add(Edge{Edge: DocumentRef(path).To(root), RelationKind: pkg.InNamespace, Path: path, Span: span, Confidence: Exact, Basis: "document_namespace"})
+	x.AddEvidence(
+		EdgeKey{Source: DocumentRef(path), Target: root, Kind: pkg.InNamespace, Path: path, Span: span},
+		Evidence{Confidence: Exact, Basis: "document_namespace"},
+	)
 	return x.Err()
 }

@@ -100,7 +100,7 @@ func recordUse(x *ir.Index, f ir.Facts, u ir.Use, navigation bool, out map[strin
 			i++
 		}
 		if i == len(occurrences) {
-			occurrences = append(occurrences, ir.Occurrence{UseSite: u.UseSite, Kind: kind})
+			occurrences = append(occurrences, ir.Occurrence{UseSite: u.UseSite, Direct: u.Direct, Kind: kind})
 		}
 		if id >= 0 && !slices.Contains(occurrences[i].Edges, id) {
 			occurrences[i].Edges = append(occurrences[i].Edges, id)
@@ -119,7 +119,7 @@ func recordUse(x *ir.Index, f ir.Facts, u ir.Use, navigation bool, out map[strin
 	_, _, at := u.Syntax(f)
 	for _, b := range u.Bindings {
 		if u.IsHeritage() {
-			id, ok := x.EdgeID(u.HeritageEdge(f.Path, at, b))
+			id, ok := x.EdgeID(u.HeritageEdge(f.Path, at, b.Target))
 			if !ok {
 				return fmt.Errorf("%s: missing %s edge for clause %d", f.Path, u.Form, u.Ordinal)
 			}
@@ -127,17 +127,15 @@ func recordUse(x *ir.Index, f ir.Facts, u ir.Use, navigation bool, out map[strin
 			continue
 		}
 		for kind := range kinds(b.Roles) {
-			e := ir.Edge{Edge: ir.SourceRef(f.Path, u.Owner).To(b.Target), RelationKind: kind, Path: f.Path, Span: at,
-				Evidence: []ir.Evidence{{Basis: b.Basis, Confidence: b.Confidence, Location: b.Location}}}
+			key := ir.EdgeKey{Source: ir.SourceRef(f.Path, u.Owner), Target: b.Target, Kind: kind, Path: f.Path, Span: at}
 			if kind == pkg.Decorates {
-				e.RelationKind = ir.DecoratorBinding
+				key.Kind = ir.DecoratorBinding
 			}
-			x.Add(e)
+			id := x.AddEvidence(key, b.Evidence)
 			if err := x.Err(); err != nil {
 				return err
 			}
 			if navigation {
-				id, _ := x.EdgeID(e) // Add succeeded.
 				record(kind, id)
 			}
 		}

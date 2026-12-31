@@ -56,19 +56,20 @@ func Organize(ctx context.Context, x *ir.Index, paths []string) error {
 		// A manifest already contributed the module. Hints supply a root
 		// only for the current solve and have no source declaration.
 		manifest := x.Files[path.Join(module.Anchor, "go.mod")]
-		edge := Edge{RelationKind: "contains", Confidence: ir.Exact, Basis: "module_context", Path: p, Span: x.Files[p].Namespace.Span}
+		key := ir.EdgeKey{Target: ref, Kind: "contains", Path: p, Span: x.Files[p].Namespace.Span}
+		proof := ir.Evidence{Confidence: ir.Exact, Basis: "module_context"}
 		if manifest.Manifest != nil && manifest.Manifest.Name == module.Name {
-			edge.Edge = x.Roots[manifest.Path].To(ref)
-			edge.Basis = "source_manifest"
-			edge.Evidence = []ir.Evidence{{Basis: edge.Basis, Confidence: ir.Exact, Location: &ir.SourceLocation{Path: manifest.Path, Span: manifest.Manifest.NameSpan}}}
+			key.Source = x.Roots[manifest.Path]
+			proof.Basis = "source_manifest"
+			proof.Location = &ir.SourceLocation{Path: manifest.Path, Span: manifest.Manifest.NameSpan}
 		} else {
 			owner := module.Node(module.Name)
 			if _, exists := x.Nodes[owner.Ref]; !exists {
 				x.RegisterNode(owner)
 			}
-			edge.Edge = owner.Ref.To(ref)
+			key.Source = owner.Ref
 		}
-		x.Add(edge)
+		x.AddEvidence(key, proof)
 		if err := x.Err(); err != nil {
 			return err
 		}
@@ -156,7 +157,10 @@ func (c *checker) bindReceivers(ctx context.Context, g *ir.Graph, paths []string
 				confidence = ir.Constrained
 			}
 			for _, owner := range targets {
-				index.Add(Edge{Edge: owner.To(ir.SourceRef(name, i)), RelationKind: "contains", Confidence: confidence, Basis: "receiver_declaration", Path: name, Span: d.Span})
+				index.AddEvidence(
+					ir.EdgeKey{Source: owner, Target: ir.SourceRef(name, i), Kind: "contains", Path: name, Span: d.Span},
+					ir.Evidence{Confidence: confidence, Basis: "receiver_declaration"},
+				)
 				if err := index.Err(); err != nil {
 					return err
 				}

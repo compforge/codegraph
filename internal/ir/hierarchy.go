@@ -10,16 +10,16 @@ import (
 )
 
 // ContractEdge anchors the relation at the implementing name and its proof at the contract.
-func (x *Index) ContractEdge(source, target Ref, kind pkg.RelationKind, basis string, confidence Confidence) Edge {
-	return Edge{Edge: source.To(target), RelationKind: kind, Basis: basis, Confidence: confidence,
-		Path: source.Path, Span: x.Files[source.Path].Declarations[source.Declaration].NameSpan,
-		Evidence: []Evidence{{Basis: basis, Confidence: confidence, Location: x.Nodes[target].NameLocation}}}
+func (x *Index) ContractEdge(source, target Ref, kind pkg.RelationKind, basis string, confidence Confidence) EdgeProof {
+	return EdgeProof{
+		Key:      EdgeKey{Source: source, Target: target, Kind: kind, Path: source.Path, Span: x.Files[source.Path].Declarations[source.Declaration].NameSpan},
+		Evidence: Evidence{Basis: basis, Confidence: confidence, Location: x.Nodes[target].NameLocation},
+	}
 }
 
 // HeritageEdge identifies the same source clause during binding, lookup and finalization.
-func (site UseSite) HeritageEdge(path string, span Span, b UseBinding) Edge {
-	return Edge{Edge: SourceRef(path, site.Owner).To(b.Target), RelationKind: site.Form,
-		Path: path, Span: span, Basis: b.Basis, Confidence: b.Confidence}
+func (site UseSite) HeritageEdge(path string, span Span, target Ref) EdgeKey {
+	return EdgeKey{Source: SourceRef(path, site.Owner), Target: target, Kind: site.Form, Path: path, Span: span}
 }
 
 // TypeHierarchy projects explicit clauses onto local node numbers.
@@ -62,8 +62,8 @@ func (g *Graph) clauseIDs(ctx context.Context) ([]int, error) {
 				// Binding normally appends a document's clauses consecutively.
 				// Verify identity even on this fast path. Reordered and shared
 				// edges still resolve through the canonical edge table.
-				edge := u.HeritageEdge(path, f.TypeRelations[u.Ordinal].Span, b)
-				if next >= len(g.Index.Edges) || g.Index.Edges[next].Key() != edge.Key() {
+				edge := u.HeritageEdge(path, f.TypeRelations[u.Ordinal].Span, b.Target)
+				if next >= len(g.Index.Edges) || g.Index.Edges[next].Key() != edge {
 					id, ok := g.Index.EdgeID(edge)
 					if !ok {
 						return nil, fmt.Errorf("%s: missing edge for type clause %d", path, u.Ordinal)

@@ -169,7 +169,7 @@ func TestCallAndReferenceFindings(t *testing.T) {
 		site := &g.Calls["a"][0]
 		want := "dynamic_call"
 		if candidate {
-			if err := g.BindCall(site, 2, ir.UseBinding{Target: ir.DocumentRef("b"), Confidence: ir.Speculative}); err != nil {
+			if err := g.BindCall(site, 2, ir.UseBinding{Target: ir.DocumentRef("b"), Evidence: ir.Evidence{Confidence: ir.Speculative}}); err != nil {
 				t.Fatal(err)
 			}
 			want = "unresolved_reference"

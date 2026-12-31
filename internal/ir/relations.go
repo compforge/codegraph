@@ -2,6 +2,7 @@ package ir
 
 import (
 	"hash/maphash"
+	"slices"
 	"sort"
 
 	"github.com/compforge/codegraph/pkg"
@@ -23,6 +24,12 @@ type EdgeKey struct {
 	Span           Span
 }
 
+// EdgeProof is one contribution from a pass that batches structural relations.
+type EdgeProof struct {
+	Key      EdgeKey
+	Evidence Evidence
+}
+
 // EvidenceKey compares locations by value and distinguishes absent locations
 // from an explicit zero-width span.
 // +link=component://docs/resource.md#结构化身份与图-id
@@ -39,6 +46,25 @@ func (e Evidence) Key() EvidenceKey {
 		k.Location, k.Located = *e.Location, true
 	}
 	return k
+}
+
+func (a EvidenceKey) less(b EvidenceKey) bool {
+	if a.Basis != b.Basis {
+		return a.Basis < b.Basis
+	}
+	if a.Confidence != b.Confidence {
+		return b.Confidence.AtLeast(a.Confidence)
+	}
+	if a.Located != b.Located {
+		return !a.Located
+	}
+	if a.Location.Path != b.Location.Path {
+		return a.Location.Path < b.Location.Path
+	}
+	if a.Location.Start != b.Location.Start {
+		return a.Location.Start < b.Location.Start
+	}
+	return a.Location.End < b.Location.End
 }
 
 // GrowEdges reserves space for likely additions without charging them.
@@ -88,71 +114,55 @@ func (x *Index) appendEdge(slot uint64, e Edge) {
 	x.Edges = append(x.Edges, e)
 }
 
-func (x *Index) registerEdge(e Edge) bool {
-	slot, i, exists := x.edgeSlot(e.Key())
+// AddEvidence returns the canonical edge ordinal, or -1 on a budget error.
+// +spec=Independent proofs share an edge. Replaying the same proof consumes
+// no budget and never registers a second membership or alias.
+// +link=component://docs/resource.md#关系存储
+func (x *Index) AddEvidence(key EdgeKey, proof Evidence) int {
+	if x.err != nil {
+		return -1
+	}
+	slot, id, exists := x.edgeSlot(key)
+	if exists {
+		k := proof.Key()
+		for _, old := range x.Edges[id].Evidence {
+			if old.Key() == k {
+				return id
+			}
+		}
+	} else if !x.reserve("Relations", len(x.Edges), 1, x.limits.Relations) {
+		return -1
+	}
+	if !x.reserve("Evidence", x.EvidenceCount, 1, x.limits.Evidence) {
+		return -1
+	}
 	if !exists {
-		if !x.reserve("Relations", len(x.Edges), 1, x.limits.Relations) {
-			return false
-		}
-		i = len(x.Edges)
-		c := e
-		c.Evidence = nil
-		x.appendEdge(slot, c)
-	}
-	proofs := e.Evidence
-	if len(proofs) == 0 {
-		proofs = []Evidence{{Basis: e.Basis, Confidence: e.Confidence}}
-	}
-	r := &x.Edges[i]
-	for _, proof := range proofs {
-		key := proof.Key()
-		duplicate := false
-		for _, old := range r.Evidence {
-			if old.Key() == key {
-				duplicate = true
-				break
-			}
-		}
-		if duplicate {
-			continue
-		}
-		if !x.reserve("Evidence", x.EvidenceCount, 1, x.limits.Evidence) {
-			return false
-		}
-		if proof.Location != nil {
-			loc := *proof.Location
-			proof.Location = &loc
-		}
-		r.Evidence = append(r.Evidence, proof)
-		x.EvidenceCount++
-	}
-	r.Basis = "" // Aggregate relations have no single privileged derivation.
-	if len(r.Evidence) > 1 {
-		sort.Slice(r.Evidence, func(i, j int) bool {
-			a, b := r.Evidence[i].Key(), r.Evidence[j].Key()
-			if a.Basis != b.Basis {
-				return a.Basis < b.Basis
-			}
-			if a.Confidence != b.Confidence {
-				return b.Confidence.AtLeast(a.Confidence)
-			}
-			if a.Located != b.Located {
-				return !a.Located
-			}
-			if a.Location.Path != b.Location.Path {
-				return a.Location.Path < b.Location.Path
-			}
-			if a.Location.Start != b.Location.Start {
-				return a.Location.Start < b.Location.Start
-			}
-			return a.Location.End < b.Location.End
+		id = len(x.Edges)
+		x.appendEdge(slot, Edge{
+			Edge: key.Source.To(key.Target), RelationKind: key.Kind,
+			SourceLocation: SourceLocation{Path: key.Path, Span: key.Span},
 		})
 	}
-	r.Confidence = ""
-	for _, proof := range r.Evidence {
-		r.Confidence = r.Confidence.Stronger(proof.Confidence)
+	e := &x.Edges[id]
+	proof.Location = detached(proof.Location)
+	// A fork may share the previous proofs. Sorting must not reorder its source.
+	e.Evidence = append(slices.Clip(e.Evidence), proof)
+	e.Confidence = e.Confidence.Stronger(proof.Confidence)
+	x.EvidenceCount++
+	if exists {
+		sort.Slice(e.Evidence, func(i, j int) bool {
+			a, b := e.Evidence[i].Key(), e.Evidence[j].Key()
+			return a.less(b)
+		})
+		return id
 	}
-	return !exists
+	switch key.Kind {
+	case pkg.Aliases:
+		x.indexTypeAlias(id)
+	case pkg.Contains:
+		x.indexMembership(e)
+	}
+	return id
 }
 
 // Conflicts retain contradictory unique-target claims at their source site.
@@ -182,7 +192,7 @@ func (x *Index) Conflicts() []Finding {
 }
 
 // EdgeID returns the canonical index of a successfully recorded edge.
-func (x *Index) EdgeID(e Edge) (int, bool) {
-	_, id, ok := x.edgeSlot(e.Key())
+func (x *Index) EdgeID(key EdgeKey) (int, bool) {
+	_, id, ok := x.edgeSlot(key)
 	return id, ok
 }

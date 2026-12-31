@@ -70,16 +70,14 @@ type Evidence struct {
 
 func (r Ref) To(target Ref) graph.Edge[Ref] { return graph.Edge[Ref]{Source: r, Target: target} }
 
-// Edge is one occurrence; producers supply a single derivation via Basis/Confidence.
-// Index canonicalizes these contributions into Evidence.
+// Edge contains all independent proofs of a relation at one source site.
+// Confidence is derived from the strongest proof.
 type Edge struct {
-	Evidence []Evidence
 	graph.Edge[Ref]
 	pkg.RelationKind
-	Basis      string
+	SourceLocation
+	Evidence   []Evidence
 	Confidence Confidence
-	Path       string
-	Span       Span
 }
 
 // Finding describes an analysis outcome for diagnostics. A dynamic call

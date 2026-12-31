@@ -69,7 +69,7 @@ func TestAtCoincidentUses(t *testing.T) {
 		if code != "" {
 			g.RecordUseFinding(&u, ir.Finding{Path: path, Span: span, Relation: string(u.Form), Code: code})
 		} else {
-			u.Bindings = []ir.UseBinding{{Target: ir.DocumentRef("data"), Roles: ir.RoleResource, Location: &ir.SourceLocation{Path: path, Span: span}}}
+			u.Bindings = []ir.UseBinding{{Target: ir.DocumentRef("data"), Roles: ir.RoleResource, Evidence: ir.Evidence{Location: &ir.SourceLocation{Path: path, Span: span}}}}
 		}
 		g.Uses[path] = append(g.Uses[path], u)
 	}

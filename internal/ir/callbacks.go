@@ -39,5 +39,5 @@ func (c CallbackCandidate) Binding() UseBinding {
 		confidence = Constrained
 	}
 	at := c.Source
-	return UseBinding{Target: c.Target, Basis: c.Basis, Confidence: confidence, Location: &at}
+	return UseBinding{Target: c.Target, Evidence: Evidence{Basis: c.Basis, Confidence: confidence, Location: &at}}
 }

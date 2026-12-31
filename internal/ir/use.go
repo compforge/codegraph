@@ -8,32 +8,66 @@ import (
 	"github.com/compforge/codegraph/pkg/graph"
 )
 
-// UseSite identifies one source occurrence in its document by the original
-// syntax table and ordinal. Its identity survives refinement. Direct may
-// point at an import item even when the binding points at a declaration.
+// SiteID identifies one syntax row within a source snapshot. A call and
+// its callee reference can share both a span and an ordinal.
+type SiteID struct {
+	Path    string
+	Kind    SiteKind
+	Ordinal int
+}
+
+type SiteKind uint8
+
+const (
+	SiteReference SiteKind = iota
+	SiteCall
+	SiteHeritage
+	SiteResource
+)
+
+// UseSite carries the original form and lexical context before resolution.
 type UseSite struct {
 	Form                      pkg.RelationKind
 	Ordinal, Owner, Decorated int
-	Direct                    *Ref
 }
 
-func (u UseSite) IsHeritage() bool {
-	return u.Form == pkg.Extends || u.Form == pkg.Implements
+// ID borrows the document path from the enclosing table. Form is fixed by
+// the frontend, while a binding's roles can change during analysis.
+// +link=component://docs/ir/README.md#使用位置与候选证据
+func (s UseSite) ID(path string) SiteID {
+	return SiteID{Path: path, Kind: s.siteKind(), Ordinal: s.Ordinal}
 }
 
-func (u UseSite) Syntax(f Facts) (string, string, Span) {
-	switch u.Form {
+func (s UseSite) siteKind() SiteKind {
+	switch s.Form {
 	case pkg.Calls:
-		c := f.Calls[u.Ordinal]
-		return c.Name, c.Receiver, c.Span
+		return SiteCall
 	case pkg.Extends, pkg.Implements:
-		h := f.TypeRelations[u.Ordinal]
-		return h.Name, h.Module, h.Span
+		return SiteHeritage
 	case pkg.UsesResource:
-		r := f.ResourceReferences[u.Ordinal]
+		return SiteResource
+	}
+	return SiteReference
+}
+
+func (s UseSite) IsHeritage() bool {
+	return s.siteKind() == SiteHeritage
+}
+
+func (s UseSite) Syntax(f Facts) (string, string, Span) {
+	id := s.ID(f.Path)
+	switch id.Kind {
+	case SiteCall:
+		c := f.Calls[id.Ordinal]
+		return c.Name, c.Receiver, c.Span
+	case SiteHeritage:
+		h := f.TypeRelations[id.Ordinal]
+		return h.Name, h.Module, h.Span
+	case SiteResource:
+		r := f.ResourceReferences[id.Ordinal]
 		return r.Name, r.Receiver, r.Span
 	default:
-		r := f.References[u.Ordinal]
+		r := f.References[id.Ordinal]
 		return r.Name, r.Receiver, r.Span
 	}
 }
@@ -44,6 +78,7 @@ type Use struct {
 	graph.ElementState
 	pkg.Resolution
 	UseSite
+	Direct        *Ref // Navigation can point to an import even when dispatch reaches its declaration.
 	Bindings      []UseBinding
 	Qualifier     *Ref // A call's namespace import. Only Direct supplies a navigation target.
 	CrossDocument bool // At least one candidate belongs to another document.
@@ -109,11 +144,9 @@ func (g *Result) ResolutionCounts() []pkg.ResolutionCount {
 // UseBinding attaches roles to a particular target proof. Alternative
 // candidates and independent evidence never inherit each other's roles.
 type UseBinding struct {
-	Target     Ref
-	Roles      Role
-	Basis      string
-	Confidence Confidence
-	Location   *SourceLocation
+	Target Ref
+	Roles  Role
+	Evidence
 }
 
 // Role is a set. Zero means only the dependency itself has been proven.
@@ -142,6 +175,7 @@ func (u Use) crossesDocument(path string) bool {
 // the canonical relation index, including the existing heritage clauses.
 type Occurrence struct {
 	UseSite
-	Kind  pkg.RelationKind
-	Edges []int
+	Direct *Ref
+	Kind   pkg.RelationKind
+	Edges  []int
 }

@@ -6,17 +6,18 @@ import (
 	"testing"
 )
 
-func addClause(g *Graph, e Edge) {
-	path := e.Source.Path
+func addClause(g *Graph, p EdgeProof) {
+	key := p.Key
+	path := key.Source.Path
 	f := g.Index.Files[path]
 	ordinal := len(f.TypeRelations)
-	e.Path = path
-	e.Span = Span{Start: ordinal, End: ordinal + 1}
-	f.TypeRelations = append(f.TypeRelations, TypeRelation{Owner: e.Source.Declaration, Kind: string(e.RelationKind), Span: e.Span})
+	key.Path = path
+	key.Span = Span{Start: ordinal, End: ordinal + 1}
+	f.TypeRelations = append(f.TypeRelations, TypeRelation{Owner: key.Source.Declaration, Kind: string(key.Kind), Span: key.Span})
 	g.Index.Files[path] = f
-	g.Index.Add(e)
-	g.Uses[path] = append(g.Uses[path], Use{UseSite: UseSite{Owner: e.Source.Declaration, Ordinal: ordinal, Form: e.RelationKind},
-		Bindings: []UseBinding{{Target: e.Target, Confidence: e.Confidence, Roles: RoleType, Basis: e.Basis}}})
+	g.Index.AddEvidence(key, p.Evidence)
+	g.Uses[path] = append(g.Uses[path], Use{UseSite: UseSite{Owner: key.Source.Declaration, Ordinal: ordinal, Form: key.Kind},
+		Bindings: []UseBinding{{Target: key.Target, Roles: RoleType, Evidence: p.Evidence}}})
 }
 
 // +case=The hierarchy exists before name binding. Later aliases can reveal
@@ -32,8 +33,8 @@ func TestAliasMemberLookup(t *testing.T) {
 	} {
 		g.Index.RegisterNode(node)
 	}
-	g.Index.Add(Edge{Edge: user.To(field), RelationKind: "contains", Confidence: Exact})
-	addClause(g, Edge{Edge: child.To(user), RelationKind: "extends", Confidence: Exact})
+	g.Index.AddEvidence(EdgeKey{Source: user, Target: field, Kind: "contains"}, Evidence{Confidence: Exact})
+	addClause(g, EdgeProof{Key: EdgeKey{Source: child, Target: user, Kind: "extends"}, Evidence: Evidence{Confidence: Exact}})
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -49,18 +50,18 @@ func TestAliasMemberLookup(t *testing.T) {
 		}
 		return got
 	}
-	g.Index.Add(Edge{Edge: owner.To(account), RelationKind: "aliases", Confidence: Exact})
+	g.Index.AddEvidence(EdgeKey{Source: owner, Target: account, Kind: "aliases"}, Evidence{Confidence: Exact})
 	if got := lookup(owner); len(got) != 0 {
 		t.Fatalf("incomplete alias yielded %v", got)
 	}
-	g.Index.Add(Edge{Edge: account.To(user), RelationKind: "aliases", Confidence: Constrained})
+	g.Index.AddEvidence(EdgeKey{Source: account, Target: user, Kind: "aliases"}, Evidence{Confidence: Constrained})
 	if got := lookup(owner); len(got) != 1 || got[0].Ref != field || got[0].Inherited || got[0].Confidence != Constrained {
 		t.Fatalf("direct alias member: %v", got)
 	}
 	if got := lookup(child, owner); len(got) != 1 || got[0].Inherited || got[0].Confidence != Exact {
 		t.Fatalf("stronger inherited route hid direct route: %v", got)
 	}
-	g.Index.Add(Edge{Edge: account.To(child), RelationKind: "aliases", Confidence: Exact})
+	g.Index.AddEvidence(EdgeKey{Source: account, Target: child, Kind: "aliases"}, Evidence{Confidence: Exact})
 	if got := lookup(owner); len(got) != 0 {
 		t.Fatalf("conflicting aliases yielded %v", got)
 	}
@@ -71,17 +72,17 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 	method := DeclarationRef("a", 0)
 	a, b, c, d := DeclarationRef("types", 0), DeclarationRef("types", 1), DeclarationRef("types", 2), DeclarationRef("types", 3)
 	// Two routes converge; the stronger one is deliberately visited second.
-	edges := []Edge{
-		{Edge: a.To(b), RelationKind: "extends", Confidence: Exact},
-		{Edge: b.To(d), RelationKind: "extends", Confidence: Speculative},
-		{Edge: a.To(c), RelationKind: "extends", Confidence: Constrained},
-		{Edge: c.To(d), RelationKind: "extends", Confidence: Exact},
-		{Edge: d.To(a), RelationKind: "extends", Confidence: Exact},
+	edges := []EdgeProof{
+		{Key: EdgeKey{Source: a, Target: b, Kind: "extends"}, Evidence: Evidence{Confidence: Exact}},
+		{Key: EdgeKey{Source: b, Target: d, Kind: "extends"}, Evidence: Evidence{Confidence: Speculative}},
+		{Key: EdgeKey{Source: a, Target: c, Kind: "extends"}, Evidence: Evidence{Confidence: Constrained}},
+		{Key: EdgeKey{Source: c, Target: d, Kind: "extends"}, Evidence: Evidence{Confidence: Exact}},
+		{Key: EdgeKey{Source: d, Target: a, Kind: "extends"}, Evidence: Evidence{Confidence: Exact}},
 	}
 	build := func() *TypeHierarchy {
 		g := NewGraph(NewAnalysisScope(map[string]Facts{"a": f}), Limits{})
 		g.Index.RegisterNode(Node{Node: method.Node(), Name: "run"})
-		g.Index.Add(Edge{Edge: d.To(method), RelationKind: "contains", Confidence: Exact, Basis: "member"})
+		g.Index.AddEvidence(EdgeKey{Source: d, Target: method, Kind: "contains"}, Evidence{Confidence: Exact, Basis: "member"})
 		for _, e := range edges {
 			addClause(g, e)
 		}
@@ -118,12 +119,12 @@ func TestHierarchySeparatesClausesFromMethodContracts(t *testing.T) {
 	g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
 	class, contract, method := DeclarationRef("types", 0), DeclarationRef("types", 1), DeclarationRef("types", 2)
 	g.Index.RegisterNode(Node{Node: method.Node(), Name: "send"})
-	g.Index.Add(Edge{Edge: contract.To(method), RelationKind: "contains", Confidence: Exact})
-	addClause(g, Edge{Edge: class.To(contract), RelationKind: "implements", Confidence: Exact})
+	g.Index.AddEvidence(EdgeKey{Source: contract, Target: method, Kind: "contains"}, Evidence{Confidence: Exact})
+	addClause(g, EdgeProof{Key: EdgeKey{Source: class, Target: contract, Kind: "implements"}, Evidence: Evidence{Confidence: Exact}})
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	g.Index.Add(Edge{Edge: method.To(contract), RelationKind: "implements", Confidence: Constrained})
+	g.Index.AddEvidence(EdgeKey{Source: method, Target: contract, Kind: "implements"}, Evidence{Confidence: Constrained})
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +151,7 @@ func TestHierarchySeparatesClausesFromMethodContracts(t *testing.T) {
 func TestHierarchyClauseOrder(t *testing.T) {
 	g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
 	owner := DeclarationRef("types", 0)
-	clause := Edge{Edge: owner.To(DeclarationRef("types", 1)), RelationKind: "extends", Confidence: Exact}
+	clause := EdgeProof{Key: EdgeKey{Source: owner, Target: DeclarationRef("types", 1), Kind: "extends"}, Evidence: Evidence{Confidence: Exact}}
 	addClause(g, clause)
 	addClause(g, clause)
 	uses := g.Uses["types"]
@@ -175,19 +176,19 @@ func TestGenericBasePath(t *testing.T) {
 	child, left, right, base := DeclarationRef("types", 0), DeclarationRef("types", 1), DeclarationRef("types", 2), DeclarationRef("types", 3)
 	for _, tc := range []struct {
 		name   string
-		extra  []Edge
+		extra  []EdgeProof
 		unique bool
 	}{
-		{"single", []Edge{{Edge: child.To(base), RelationKind: "implements"}}, true},
-		{"parallel", []Edge{{Edge: child.To(left), RelationKind: "extends"}}, false},
-		{"diamond", []Edge{{Edge: child.To(right), RelationKind: "extends"}, {Edge: right.To(base), RelationKind: "extends"}}, false},
-		{"cycle", []Edge{{Edge: left.To(child), RelationKind: "extends"}}, false},
-		{"unrelated base", []Edge{{Edge: child.To(right), RelationKind: "extends"}}, true},
+		{"single", []EdgeProof{{Key: EdgeKey{Source: child, Target: base, Kind: "implements"}}}, true},
+		{"parallel", []EdgeProof{{Key: EdgeKey{Source: child, Target: left, Kind: "extends"}}}, false},
+		{"diamond", []EdgeProof{{Key: EdgeKey{Source: child, Target: right, Kind: "extends"}}, {Key: EdgeKey{Source: right, Target: base, Kind: "extends"}}}, false},
+		{"cycle", []EdgeProof{{Key: EdgeKey{Source: left, Target: child, Kind: "extends"}}}, false},
+		{"unrelated base", []EdgeProof{{Key: EdgeKey{Source: child, Target: right, Kind: "extends"}}}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
-			outer := Edge{Edge: child.To(left), RelationKind: "extends"}
-			inner := Edge{Edge: left.To(base), RelationKind: "extends"}
+			outer := EdgeProof{Key: EdgeKey{Source: child, Target: left, Kind: "extends"}}
+			inner := EdgeProof{Key: EdgeKey{Source: left, Target: base, Kind: "extends"}}
 			addClause(g, outer)
 			addClause(g, inner)
 			for _, edge := range tc.extra {
@@ -220,14 +221,14 @@ func TestDeclarationEnvironmentHierarchy(t *testing.T) {
 	contract, branch := DeclarationRef("a", 3), DeclarationRef("a", 4)
 	cycle := DeclarationRef("a", 5)
 	g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
-	for _, e := range []Edge{
-		{Edge: child.To(mid), RelationKind: "extends"},
-		{Edge: mid.To(base), RelationKind: "extends"},
-		{Edge: mid.To(contract), RelationKind: "implements"},
-		{Edge: contract.To(base), RelationKind: "implements"},
-		{Edge: branch.To(mid), RelationKind: "extends"},
-		{Edge: branch.To(contract), RelationKind: "extends"},
-		{Edge: cycle.To(cycle), RelationKind: "extends"},
+	for _, e := range []EdgeProof{
+		{Key: EdgeKey{Source: child, Target: mid, Kind: "extends"}},
+		{Key: EdgeKey{Source: mid, Target: base, Kind: "extends"}},
+		{Key: EdgeKey{Source: mid, Target: contract, Kind: "implements"}},
+		{Key: EdgeKey{Source: contract, Target: base, Kind: "implements"}},
+		{Key: EdgeKey{Source: branch, Target: mid, Kind: "extends"}},
+		{Key: EdgeKey{Source: branch, Target: contract, Kind: "extends"}},
+		{Key: EdgeKey{Source: cycle, Target: cycle, Kind: "extends"}},
 	} {
 		addClause(g, e)
 	}

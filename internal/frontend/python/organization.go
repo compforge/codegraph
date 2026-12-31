@@ -57,7 +57,7 @@ func Organize(ctx context.Context, x *ir.Index, paths []string) error {
 			confidence = ir.Constrained
 		}
 		for _, parent := range parents {
-			x.Add(ir.Edge{Edge: parent.To(unit.Ref), RelationKind: "contains", Confidence: confidence, Basis: "package_child", Path: p, Span: x.Files[p].Namespace.Span})
+			x.AddEvidence(ir.EdgeKey{Source: parent, Target: unit.Ref, Kind: "contains", Path: p, Span: x.Files[p].Namespace.Span}, ir.Evidence{Confidence: confidence, Basis: "package_child"})
 		}
 		// QualifiedName is display context, not identity. Loading a parent may enrich
 		// it while the module ID and all existing declaration IDs remain stable.

@@ -76,7 +76,7 @@ func TestVerifyRestoredCallInputs(t *testing.T) {
 func TestVerifyCallTarget(t *testing.T) {
 	ctx := t.Context()
 	g := preparedCallGraph(t)
-	g.Calls["a.go"][0].Targets = []ir.UseBinding{{Target: ir.DeclarationRef("absent.go", 0), Roles: ir.RoleCall, Confidence: ir.Exact}}
+	g.Calls["a.go"][0].Targets = []ir.UseBinding{{Target: ir.DeclarationRef("absent.go", 0), Roles: ir.RoleCall, Evidence: ir.Evidence{Confidence: ir.Exact}}}
 	if err := g.VerifyCalls(ctx); err == nil || !strings.Contains(err.Error(), "invalid call target") {
 		t.Fatalf("expected invalid call target, got %v", err)
 	}

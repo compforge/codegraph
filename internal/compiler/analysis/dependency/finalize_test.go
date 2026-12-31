@@ -17,8 +17,8 @@ func TestFinalizeByBindingRole(t *testing.T) {
 	build := func(limit int) (*ir.Index, error) {
 		g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f}), ir.Limits{Relations: limit, Evidence: 3})
 		g.Uses["a"] = []ir.Use{{UseSite: ir.UseSite{Form: ir.NameUse, Owner: -1}, Bindings: []ir.UseBinding{
-			{Target: x, Roles: ir.RoleRead | ir.RoleWrite, Basis: "assignment", Confidence: ir.Constrained},
-			{Target: y, Roles: ir.RoleType, Basis: "annotation", Confidence: ir.Speculative},
+			{Target: x, Roles: ir.RoleRead | ir.RoleWrite, Evidence: ir.Evidence{Basis: "assignment", Confidence: ir.Constrained}},
+			{Target: y, Roles: ir.RoleType, Evidence: ir.Evidence{Basis: "annotation", Confidence: ir.Speculative}},
 		}}}
 		return g.Index, Finalize(t.Context(), g)
 	}
@@ -71,10 +71,13 @@ func TestFinalizeOccurrencesOnce(t *testing.T) {
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	g.Index.Add(ir.Edge{Edge: ir.DeclarationRef(f.Path, 1).To(decorator), Path: f.Path, RelationKind: pkg.Implements, Span: modifier, Basis: "method_contract", Confidence: ir.Constrained})
+	g.Index.AddEvidence(
+		ir.EdgeKey{Source: ir.DeclarationRef(f.Path, 1), Target: decorator, Path: f.Path, Kind: pkg.Implements, Span: modifier},
+		ir.Evidence{Basis: "method_contract", Confidence: ir.Constrained},
+	)
 	g.AddUse(f.Path, ir.Use{UseSite: ir.UseSite{Form: pkg.Decorates, Owner: 0, Decorated: 1}, Bindings: []ir.UseBinding{
-		{Target: decorator, Roles: ir.RoleDecorator, Basis: "binding", Confidence: ir.Exact},
-		{Target: decorator, Roles: ir.RoleDecorator, Basis: "alias", Confidence: ir.Constrained},
+		{Target: decorator, Roles: ir.RoleDecorator, Evidence: ir.Evidence{Basis: "binding", Confidence: ir.Exact}},
+		{Target: decorator, Roles: ir.RoleDecorator, Evidence: ir.Evidence{Basis: "alias", Confidence: ir.Constrained}},
 	}})
 	for range 2 {
 		if err := Finalize(t.Context(), g); err != nil {
@@ -104,7 +107,7 @@ func TestFinalizeFailure(t *testing.T) {
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{Evidence: 1})
 	g.Uses[f.Path] = []ir.Use{
 		{UseSite: ir.UseSite{Form: ir.NameUse, Owner: -1}},
-		{UseSite: ir.UseSite{Form: ir.ReadWriteUse, Owner: -1}, Bindings: []ir.UseBinding{{Target: ir.DocumentRef("b"), Roles: ir.RoleRead | ir.RoleWrite, Confidence: ir.Exact}}},
+		{UseSite: ir.UseSite{Form: ir.ReadWriteUse, Owner: -1}, Bindings: []ir.UseBinding{{Target: ir.DocumentRef("b"), Roles: ir.RoleRead | ir.RoleWrite, Evidence: ir.Evidence{Confidence: ir.Exact}}}},
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -124,8 +127,8 @@ func TestMixedBoundaryUse(t *testing.T) {
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f}), ir.Limits{})
 	g.Plan.DemandDriven = true
 	g.AddUse("a", ir.Use{UseSite: ir.UseSite{Form: ir.NameUse, Owner: -1}, Bindings: []ir.UseBinding{
-		{Target: ir.DeclarationRef("a", 0), Confidence: ir.Constrained},
-		{Target: ir.DeclarationRef("b", 0), Confidence: ir.Constrained},
+		{Target: ir.DeclarationRef("a", 0), Evidence: ir.Evidence{Confidence: ir.Constrained}},
+		{Target: ir.DeclarationRef("b", 0), Evidence: ir.Evidence{Confidence: ir.Constrained}},
 	}})
 	if err := RefineUses(t.Context(), g); err != nil {
 		t.Fatal(err)
@@ -194,7 +197,10 @@ func TestHeritageIdentity(t *testing.T) {
 func TestFinalizeMissingHeritageEdge(t *testing.T) {
 	f := ir.Facts{Path: "file", TypeRelations: []ir.TypeRelation{{Kind: "extends"}}}
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
-	g.Index.Add(ir.Edge{RelationKind: pkg.Declares, Path: f.Path, Confidence: ir.Exact})
+	g.Index.AddEvidence(
+		ir.EdgeKey{Kind: pkg.Declares, Path: f.Path},
+		ir.Evidence{Confidence: ir.Exact},
+	)
 	g.Uses[f.Path] = []ir.Use{{UseSite: ir.UseSite{Form: pkg.Extends}, Bindings: []ir.UseBinding{{Target: ir.DeclarationRef(f.Path, 1)}}}}
 	if err := Finalize(t.Context(), g); err == nil || g.Index.Occurrences != nil {
 		t.Fatal("missing clause linked to unrelated edge zero")
@@ -206,7 +212,7 @@ func TestFinalizeMissingHeritageEdge(t *testing.T) {
 // +link=component://docs/resource.md#关系存储
 func TestFinalizeNavigationCapacity(t *testing.T) {
 	f := ir.Facts{Path: "a", References: []ir.Reference{{Name: "x"}, {Name: "y"}, {Name: "z"}}}
-	b := ir.UseBinding{Target: ir.DeclarationRef("a", 0), Roles: ir.RoleRead | ir.RoleWrite, Basis: "first", Confidence: ir.Exact}
+	b := ir.UseBinding{Target: ir.DeclarationRef("a", 0), Roles: ir.RoleRead | ir.RoleWrite, Evidence: ir.Evidence{Basis: "first", Confidence: ir.Exact}}
 	other := b
 	other.Basis = "second"
 	for _, demand := range []bool{false, true} {

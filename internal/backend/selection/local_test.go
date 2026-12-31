@@ -31,7 +31,7 @@ func TestLocalAdmissionSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := func(i int) ir.Ref { return ir.DeclarationRef(path, i) }
-	x.Add(ir.Edge{Edge: ref(3).To(ref(4)), RelationKind: pkg.Captures})
+	x.AddEvidence(ir.EdgeKey{Source: ref(3), Target: ref(4), Kind: pkg.Captures}, ir.Evidence{})
 	// Both bridge policies scan 16 edges twice (6 declares, 6 encloses, 3 contains, 1 capture).
 	// Folding also follows both structural edges to the captured local and visits it once more.
 	for _, tc := range []struct {

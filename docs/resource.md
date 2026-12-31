@@ -164,7 +164,7 @@ O0、仅含其他语言的分析和调用解析前的检查点恢复都跳过这
 已经可以直接比较的 Key 无需再包装。各层按需要实现这些接口。
 
 - Frontend 的 SDK 节点指针只在对应的分析上下文内有效，写入 IR 时改用文档、声明序号或语言提供的合成键。
-- Compiler 在本轮快照内直接比较 `Ref`、`SymbolID` 和 [`EdgeKey`](../internal/ir/relations.go)。
+- Compiler 在本轮快照内直接比较 `Ref`、`SymbolID`、[`SiteID`](../internal/ir/use.go) 和 [`EdgeKey`](../internal/ir/relations.go)。
   `Edge.Key()` 保留端点、关系种类、路径和源码范围。同一条边上新增证据、调整置信度时仍使用原来的 Key。
 - Backend 根据[节点](../internal/backend/identity/node.go)和[关系](../internal/backend/identity/relation.go)的公开身份字段构造 Key，
   需要 ID 时再编码。构图后即可放开这些 Key。分析级别和准入策略决定发布哪些对象，相同身份的对象沿用相同 ID。
@@ -302,7 +302,8 @@ Go 的包解析、跨文件名称绑定和调用求解仍按原流程执行。
 
 ## 关系存储
 
-Compiler 在追加关系时，需要判断相同的源码位置、端点和关系种类是否已有记录。
+Compiler 通过 [`AddEvidence`](../internal/ir/relations.go) 按源码位置、端点和关系种类查找已有边。
+重复提交同一份证据直接返回原边序号。新增关系在首份证据和边的预算都满足后才登记，已有关系只为新增证据计费。
 完整身份保存在 IR 的边表中。去重索引只保存 64 位槽号和边下标。哈希值选出起始槽，
 命中后仍要回到边表核对完整身份。发生碰撞时顺序探测，直到找到同一条边或空槽。
 这个查找规则依赖边表只追加、槽位不删除。检查点恢复时从边表重建索引，槽号不参与公共 ID 的计算。

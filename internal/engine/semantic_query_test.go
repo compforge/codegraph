@@ -106,8 +106,8 @@ function Outer() {
 					missing.Finding.Reason != "import_target_unknown" || missing.Finding.ImportFailure != "module_not_loaded" {
 					t.Fatalf("named import: %+v, prior finding %+v", call, missing.Finding)
 				}
-				want := ir.UseBinding{Target: ir.DeclarationRef(tc.libPath, 0), Roles: ir.RoleCall, Confidence: pkg.Exact, Basis: basis}
-				if call.Bindings[0] != want || !reflect.DeepEqual(call.UseSite, missing.UseSite) {
+				want := ir.UseBinding{Target: ir.DeclarationRef(tc.libPath, 0), Roles: ir.RoleCall, Evidence: ir.Evidence{Confidence: pkg.Exact, Basis: basis}}
+				if call.Bindings[0] != want || call.ID(path) != missing.ID(path) || call.UseSite != missing.UseSite {
 					t.Fatalf("rebind: old %+v, new %+v, want proof %+v", missing, call, want)
 				}
 
@@ -212,9 +212,9 @@ func TestSemanticQueryHeritage(t *testing.T) {
 				}
 				current := compileQueryIR(t, level, entry, base)
 				got := clause(current)
-				want := ir.UseBinding{Target: ir.DeclarationRef(lib, 0), Roles: ir.RoleType, Basis: tc.basis, Confidence: pkg.Exact}
+				want := ir.UseBinding{Target: ir.DeclarationRef(lib, 0), Roles: ir.RoleType, Evidence: ir.Evidence{Basis: tc.basis, Confidence: pkg.Exact}}
 				if got.Origin != pkg.OriginRepository || got.Status != pkg.StatusResolved || got.Finding != nil ||
-					len(got.Bindings) != 1 || got.Bindings[0] != want || !reflect.DeepEqual(got.UseSite, missing.UseSite) {
+					len(got.Bindings) != 1 || got.Bindings[0] != want || got.UseSite != missing.UseSite {
 					t.Fatalf("resolved base: %+v, want %+v", got, want)
 				}
 				if tc.ext == "go" {

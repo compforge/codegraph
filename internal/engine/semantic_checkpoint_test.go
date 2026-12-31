@@ -196,7 +196,7 @@ func TestCheckpointRefinement(t *testing.T) {
 			t.Helper()
 			seen := map[string]ir.Role{}
 			for u := range v.Uses("a.go") {
-				name, _, _ := v.Syntax("a.go", u.UseSite)
+				name, _, _ := v.Syntax(u.ID("a.go"))
 				if len(u.Bindings) == 1 && (u.Form == ir.NameUse || u.Form == pkg.UsesType) {
 					seen[name] = u.Bindings[0].Roles
 				}

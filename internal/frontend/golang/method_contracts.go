@@ -89,7 +89,7 @@ func (c *checker) contracts(ctx context.Context, g *ir.Graph, paths []string, li
 			}
 		}
 	}
-	var edges []Edge
+	var edges []ir.EdgeProof
 	seen := map[ir.MethodImplementation]bool{}
 	for _, owner := range owners {
 		t := c.declaredType(owner)

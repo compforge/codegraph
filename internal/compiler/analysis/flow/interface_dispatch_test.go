@@ -16,7 +16,7 @@ func TestDispatchInterfaces(t *testing.T) {
 	const path = "consumer"
 	contract := ir.DeclarationRef("api", 0)
 	unrelated := ir.DeclarationRef("api", 1)
-	direct := ir.UseBinding{Target: contract, Confidence: ir.Constrained, Roles: ir.RoleCall}
+	direct := ir.UseBinding{Target: contract, Roles: ir.RoleCall, Evidence: ir.Evidence{Confidence: ir.Constrained}}
 	left := ir.ParameterOrigin{Path: path, Offset: 10}
 	right := ir.ParameterOrigin{Path: path, Offset: 20}
 	for _, tc := range []struct {
@@ -112,7 +112,7 @@ func TestInterfaceDispatchLimits(t *testing.T) {
 	}
 }
 
-var packageCall = ir.UseBinding{Target: ir.DeclarationRef("api", 1), Basis: "package_function", Confidence: ir.Exact}
+var packageCall = ir.UseBinding{Target: ir.DeclarationRef("api", 1), Evidence: ir.Evidence{Basis: "package_function", Confidence: ir.Exact}}
 
 func newDispatchGraph() *ir.Graph {
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{}), ir.Limits{})
@@ -141,7 +141,7 @@ func TestInterfaceSlotAllowance(t *testing.T) {
 	contract := ir.DeclarationRef("api", 0)
 	app := ir.CheckedApplication{Slots: []ir.InterfaceSlot{{ParameterInstance: 1}}}
 	addCheckedCall(g, "setup", app, packageCall, packageCall)
-	addCheckedCall(g, "setup", app, ir.UseBinding{Target: contract, Basis: "receiver_type"})
+	addCheckedCall(g, "setup", app, ir.UseBinding{Target: contract, Evidence: ir.Evidence{Basis: "receiver_type"}})
 	rejected := app
 	rejected.Rejected = true
 	addCheckedCall(g, "setup", rejected, packageCall)

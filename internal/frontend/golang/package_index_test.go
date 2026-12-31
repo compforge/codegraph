@@ -30,7 +30,10 @@ func TestPackageIndex(t *testing.T) {
 	x.RegisterNode(ir.Node{Node: root.Node(), NodeKind: "Package", Name: "lib"})
 	item := ir.ImportItemRef(app, 0, -1)
 	add := func(path string, kind pkg.RelationKind, from, to Ref, at int) {
-		x.Add(Edge{Edge: from.To(to), RelationKind: kind, Path: path, Span: ir.Span{Start: at, End: at + 1}, Confidence: ir.Exact})
+		x.AddEvidence(
+			ir.EdgeKey{Source: from, Target: to, Kind: kind, Path: path, Span: ir.Span{Start: at, End: at + 1}},
+			ir.Evidence{Confidence: ir.Exact},
+		)
 	}
 	add(lib, pkg.Declares, ir.DocumentRef(lib), ir.DeclarationRef(lib, 0), 1)
 	// Admit the test file first. SDK and fallback lookup still use path order.

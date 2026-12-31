@@ -127,7 +127,7 @@ func TestMissingCalleeImports(t *testing.T) {
 	x := moduleIndex(t, map[string]Facts{f.Path: f})
 	caller := DeclarationRef(f.Path, 1)
 	direct := ImportItemRef(f.Path, 0, 0)
-	u := Use{UseSite: UseSite{Form: pkg.Calls, Owner: caller.Declaration, Direct: &direct}}
+	u := Use{UseSite: UseSite{Form: pkg.Calls, Owner: caller.Declaration}, Direct: &direct}
 	u.Status = pkg.StatusUnresolved
 	r := Result{Index: x, Uses: map[string][]Use{}}
 	check := func(use Use, want int) {
@@ -183,10 +183,10 @@ func TestReexportCalleePath(t *testing.T) {
 	start, mid := ImportItemRef(root.Path, 0, 0), ImportItemRef(a.Path, 0, 0)
 	end, other := ImportItemRef(b.Path, 0, 0), ImportItemRef(c.Path, 0, 0)
 	alias := func(from, to Ref) Edge {
-		return Edge{Edge: from.To(to), RelationKind: pkg.Aliases, Confidence: Exact, Basis: "imported_export"}
+		return Edge{Edge: from.To(to), RelationKind: pkg.Aliases, Confidence: Exact, Evidence: []Evidence{{Confidence: Exact, Basis: "imported_export"}}}
 	}
 	caller := DeclarationRef(root.Path, 0)
-	use := Use{UseSite: UseSite{Form: pkg.Calls, Owner: 0, Direct: &start}}
+	use := Use{UseSite: UseSite{Form: pkg.Calls, Owner: 0}, Direct: &start}
 	use.Status = pkg.StatusUnresolved
 	r := Result{Index: x, Uses: map[string][]Use{root.Path: {use}}}
 	check := func(want int, edges ...Edge) {

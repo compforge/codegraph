@@ -100,7 +100,10 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 					t.Fatal("missing language scope or shared organization")
 				}
 				if id == "receivers" && name == "beta" {
-					g.Index.Add(ir.Edge{Edge: owner.To(member), RelationKind: "contains", Path: "b.probe", Confidence: "exact", Basis: "receiver_declaration"})
+					g.Index.AddEvidence(
+						ir.EdgeKey{Source: owner, Target: member, Kind: "contains", Path: "b.probe"},
+						ir.Evidence{Confidence: "exact", Basis: "receiver_declaration"},
+					)
 				}
 				if id == "contracts" {
 					methods := g.Resolution.Hierarchy
@@ -236,7 +239,7 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 	lookup := func(name string) adapters.Adapter {
 		return adapters.Adapter{Organizer: func(ctx context.Context, x *ir.Index, paths []string) error {
 			if name == "alpha" {
-				x.Add(ir.Edge{Edge: root.To(child), RelationKind: pkg.Contains, Path: a.Path})
+				x.AddEvidence(ir.EdgeKey{Source: root, Target: child, Kind: pkg.Contains, Path: a.Path}, ir.Evidence{})
 			}
 			return nil
 		}}
@@ -294,10 +297,13 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 		if limit < 2 {
 			return ir.ErrEvidenceLimit
 		}
-		e := ir.Edge{Edge: ir.DocumentRef("a").To(ir.DocumentRef("b")), RelationKind: "imports", Path: "a", Basis: "first", Confidence: "constrained"}
+		e := ir.EdgeProof{
+			Key:      ir.EdgeKey{Source: ir.DocumentRef("a"), Target: ir.DocumentRef("b"), Kind: "imports", Path: "a"},
+			Evidence: ir.Evidence{Basis: "first", Confidence: "constrained"},
+		}
 		other := e
-		other.Basis = "second"
-		return g.RecordRelations([]ir.Edge{e, other}, nil)
+		other.Evidence.Basis = "second"
+		return g.RecordRelations([]ir.EdgeProof{e, other}, nil)
 	}
 	checks := 0
 	check := func(_ context.Context, _ *ir.Graph, _ []string, limit int) error {
@@ -337,7 +343,10 @@ func TestCallPreparationOnlyAdapter(t *testing.T) {
 	lookup := func(lang string) adapters.Adapter {
 		if lang == "producer" {
 			return adapters.Adapter{Pipeline: fixedPipeline(extension.Pipeline{Link: []extension.Pass{{Name: "imports", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
-				g.Index.Add(ir.Edge{Edge: source.To(target), RelationKind: "imports", Path: "b", Basis: "fixture", Confidence: ir.Exact})
+				g.Index.AddEvidence(
+					ir.EdgeKey{Source: source, Target: target, Kind: "imports", Path: "b"},
+					ir.Evidence{Basis: "fixture", Confidence: ir.Exact},
+				)
 				return nil
 			}}}})}
 		}

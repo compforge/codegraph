@@ -257,12 +257,12 @@ func (g *Graph) RecordFindings(findings ...Finding) {
 }
 
 // RecordRelations installs a language pass's structural facts in the shared index.
-func (g *Graph) RecordRelations(edges []Edge, err error) error {
+func (g *Graph) RecordRelations(edges []EdgeProof, err error) error {
 	if err != nil {
 		return err
 	}
 	for _, edge := range edges {
-		g.Index.Add(edge)
+		g.Index.AddEvidence(edge.Key, edge.Evidence)
 		if err := g.Index.Err(); err != nil {
 			return err
 		}

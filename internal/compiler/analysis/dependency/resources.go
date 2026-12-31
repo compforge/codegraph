@@ -25,7 +25,7 @@ func BindResources(ctx context.Context, g *ir.Graph) error {
 				}
 				g.RecordUseFinding(&u, ir.Finding{Code: code, Reference: detail, Relation: "uses_resource", Path: f.Path, Span: ref.Span})
 			} else {
-				u.Bindings = []ir.UseBinding{{Target: target, Roles: ir.RoleResource, Confidence: ir.Exact, Basis: ref.Basis}}
+				u.Bindings = []ir.UseBinding{{Target: target, Roles: ir.RoleResource, Evidence: ir.Evidence{Confidence: ir.Exact, Basis: ref.Basis}}}
 			}
 			u.Resolve(g.Index, pkg.OriginUnknown, pkg.StatusUnresolved)
 			g.AddUse(name, u)

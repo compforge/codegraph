@@ -35,7 +35,7 @@ func TestDirectAliasEvidence(t *testing.T) {
 		t.Fatalf("alias resolved to %v, %v", got, ok)
 	}
 	g = newGraph(Limits{Relations: 1})
-	g.Index.Add(Edge{Edge: DocumentRef(f.Path).To(a), RelationKind: pkg.Declares, Confidence: Exact})
+	g.Index.AddEvidence(EdgeKey{Source: DocumentRef(f.Path), Target: a, Kind: pkg.Declares}, Evidence{Confidence: Exact})
 	if err := g.Bind(f, 0, bound, 1); !errors.Is(err, ErrEdgeLimit) || len(g.Bindings) != 0 {
 		t.Fatalf("exhausted budget: bindings=%v err=%v", g.Bindings, err)
 	}

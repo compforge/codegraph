@@ -149,12 +149,18 @@ func (x *Index) declareModuleItems(ctx context.Context, f Facts) error {
 		}
 		x.RegisterNode(e)
 		owner := SourceRef(f.Path, item.Owner)
-		x.Add(Edge{Edge: item.Ref.To(owner), RelationKind: pkg.OccursIn, Confidence: Exact, Basis: "source_module_item", Path: f.Path, Span: item.Span})
+		x.AddEvidence(
+			EdgeKey{Source: item.Ref, Target: owner, Kind: pkg.OccursIn, Path: f.Path, Span: item.Span},
+			Evidence{Confidence: Exact, Basis: "source_module_item"},
+		)
 		if item.Kind == pkg.Export {
 			if root, ok := x.Roots[f.Path]; ok && item.Owner < 0 {
 				owner = root
 			}
-			x.Add(Edge{Edge: owner.To(item.Ref), RelationKind: pkg.Exports, Confidence: Exact, Basis: "source_export", Path: f.Path, Span: item.Span})
+			x.AddEvidence(
+				EdgeKey{Source: owner, Target: item.Ref, Kind: pkg.Exports, Path: f.Path, Span: item.Span},
+				Evidence{Confidence: Exact, Basis: "source_export"},
+			)
 		}
 		if err := x.Err(); err != nil {
 			return err

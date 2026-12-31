@@ -128,7 +128,7 @@ export function run() {
 				continue
 			}
 			calls++
-			name, _, _ := s.view.Syntax("main.ts", u.UseSite)
+			name, _, _ := s.view.Syntax(u.ID("main.ts"))
 			if name != "save" {
 				if u.Qualifier != nil {
 					t.Fatalf("%s qualified by %+v", name, *u.Qualifier)

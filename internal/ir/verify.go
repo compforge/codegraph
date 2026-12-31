@@ -113,12 +113,12 @@ func (s UseSite) validSyntax(f *Facts) bool {
 	if i < 0 {
 		return false
 	}
-	switch s.Form {
-	case pkg.Calls:
+	switch s.siteKind() {
+	case SiteCall:
 		return i < len(f.Calls)
-	case pkg.Extends, pkg.Implements:
+	case SiteHeritage:
 		return i < len(f.TypeRelations) && f.TypeRelations[i].Kind == string(s.Form)
-	case pkg.UsesResource:
+	case SiteResource:
 		return i < len(f.ResourceReferences)
 	default:
 		return i < len(f.References) && f.References[i].UseKind() == s.Form

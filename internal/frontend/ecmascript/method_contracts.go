@@ -10,7 +10,7 @@ import (
 
 type methodCandidate struct {
 	site pkg.MemberSite
-	edge ir.Edge
+	edge ir.EdgeProof
 }
 
 // Start at each bound parent, not at the declaring class, where the new method
@@ -83,7 +83,7 @@ func methodCandidates(ctx context.Context, g *ir.Graph, paths []string, limit in
 // +spec=The provider must confirm the same unique declaration as hierarchy lookup.
 // +link=component://docs/frontend/typescript.md#方法契约
 func recordMethods(ctx context.Context, g *ir.Graph, candidates []methodCandidate, results map[pkg.MemberSite]pkg.ReceiverType) error {
-	var edges []ir.Edge
+	var edges []ir.EdgeProof
 	for _, m := range candidates {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -92,7 +92,7 @@ func recordMethods(ctx context.Context, g *ir.Graph, candidates []methodCandidat
 		if !proof.Method || proof.MemberOrigin != "" || proof.Builtin != "" || proof.Class.Path != "" || proof.Function.Path != "" || proof.CalleeEndByte != 0 {
 			continue
 		}
-		target := m.edge.Target
+		target := m.edge.Key.Target
 		if proof.Member.Path == target.Path && sourceLocation(proof.Member).Span == g.Index.Files[target.Path].Declarations[target.Declaration].NameSpan {
 			edges = append(edges, m.edge)
 		}

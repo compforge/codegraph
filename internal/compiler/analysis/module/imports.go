@@ -6,9 +6,9 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, error) {
-	var edges []Edge
-	add := func(e Edge) error {
+func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, namespaces *NamespaceIndex, limit int) ([]ir.EdgeProof, error) {
+	var edges []ir.EdgeProof
+	add := func(e ir.EdgeProof) error {
 		if len(edges) >= limit {
 			return ErrEdgeLimit
 		}
@@ -26,7 +26,10 @@ func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, nam
 		match := row.Match()
 		confidence := namespaces.ImportConfidence(f, imp, len(match.Documents)+len(match.Gitlinks))
 		for _, target := range match.Gitlinks {
-			if err := add(Edge{Edge: ir.DocumentRef(f.Path).To(ir.DocumentRef(target)), RelationKind: "imports", Confidence: confidence, Basis: "gitlink_boundary", Path: f.Path, Span: imp.Span}); err != nil {
+			if err := add(ir.EdgeProof{
+				Key:      ir.EdgeKey{Source: ir.DocumentRef(f.Path), Target: ir.DocumentRef(target), Kind: "imports", Path: f.Path, Span: imp.Span},
+				Evidence: ir.Evidence{Confidence: confidence, Basis: "gitlink_boundary"},
+			}); err != nil {
 				return nil, err
 			}
 		}
@@ -37,8 +40,10 @@ func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, nam
 				Basis: namespaces.ImportBasis(f, imp), Confidence: confidence,
 				Location: namespaces.Nodes[ir.DocumentRef(target)].Location,
 			}
-			if err := add(Edge{Edge: ir.DocumentRef(f.Path).To(namespaces.Roots[target]), RelationKind: "imports",
-				Path: f.Path, Span: imp.Span, Evidence: []ir.Evidence{proof}}); err != nil {
+			if err := add(ir.EdgeProof{
+				Key:      ir.EdgeKey{Source: ir.DocumentRef(f.Path), Target: namespaces.Roots[target], Kind: "imports", Path: f.Path, Span: imp.Span},
+				Evidence: proof,
+			}); err != nil {
 				return nil, err
 			}
 		}

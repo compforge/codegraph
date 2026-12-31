@@ -246,6 +246,16 @@ func TestCallAndReferenceIdentity(t *testing.T) {
 		findings[0].Reason != "callee_missing" || findings[1].Reason != "type_missing" {
 		t.Fatalf("unexpected diagnostic ownership: uses=%+v findings=%+v", uses, findings)
 	}
+	want := []ir.SiteID{
+		{Path: f.Path, Kind: ir.SiteCall, Ordinal: 0},
+		{Path: f.Path, Kind: ir.SiteReference, Ordinal: 0},
+		{Path: f.Path, Kind: ir.SiteReference, Ordinal: 1},
+	}
+	for i, u := range uses {
+		if got := u.ID(f.Path); got != want[i] {
+			t.Fatalf("site %d: got %+v, want %+v", i, got, want[i])
+		}
+	}
 }
 
 // +case=Two call targets can share both span and kind. Only the linked

@@ -62,7 +62,10 @@ func (x *Index) bindTypeAlias(source Ref, span Span, targets []BindingTarget) {
 	}
 	target := targets[0]
 	if target.IsDeclaration() && x.Nodes[target.Ref].IsType() {
-		x.Add(Edge{Edge: source.To(target.Ref), RelationKind: pkg.Aliases, Path: source.Path, Span: span, Basis: "type_alias", Confidence: target.Confidence})
+		x.AddEvidence(
+			EdgeKey{Source: source, Target: target.Ref, Kind: pkg.Aliases, Path: source.Path, Span: span},
+			Evidence{Basis: "type_alias", Confidence: target.Confidence},
+		)
 	}
 }
 

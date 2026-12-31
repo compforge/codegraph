@@ -138,5 +138,5 @@ func methodProof(target ir.MethodTarget, basis string, ceiling ir.Confidence) ir
 	if target.Inherited && basis != "callable_binding" {
 		basis = "inherited_method"
 	}
-	return ir.UseBinding{Target: target.Ref, Confidence: ceiling.Weaker(target.Confidence), Basis: basis}
+	return ir.UseBinding{Target: target.Ref, Evidence: ir.Evidence{Confidence: ceiling.Weaker(target.Confidence), Basis: basis}}
 }

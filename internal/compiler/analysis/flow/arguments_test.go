@@ -26,7 +26,7 @@ func TestDirectArgumentSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := ir.DeclarationRef("api", 0)
-	direct := ir.UseBinding{Target: target, Confidence: ir.Exact, Roles: ir.RoleCall}
+	direct := ir.UseBinding{Target: target, Roles: ir.RoleCall, Evidence: ir.Evidence{Confidence: ir.Exact}}
 	indirect := direct
 	indirect.Confidence = ir.Speculative
 	g.Calls["app"] = []ir.CallSite{

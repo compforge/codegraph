@@ -422,7 +422,7 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	if len(x.Nodes) != 6 || len(x.Edges) != 8 || x.EvidenceCount != 8 || x.Nodes[root].NodeKind != pkg.Module || !slices.Equal(x.Namespace(root).Members("main"), []ir.Ref{symbol}) {
 		t.Fatalf("unexpected source graph after solving: nodes=%d edges=%v", len(x.Nodes), x.Edges)
 	}
-	id, ok := x.EdgeID(ir.Edge{Edge: ref.To(root), RelationKind: pkg.InNamespace, Path: ref.Path, Span: doc.Location.Span})
+	id, ok := x.EdgeID(ir.EdgeKey{Source: ref, Target: root, Kind: pkg.InNamespace, Path: ref.Path, Span: doc.Location.Span})
 	if !ok {
 		t.Fatal("missing document namespace")
 	}
