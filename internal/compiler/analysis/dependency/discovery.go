@@ -49,11 +49,6 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 		}
 		// The durable uses now own the targets and any invocation diagnostic.
 		delete(g.Calls, path)
-		bound := make([]*ir.ReferenceBinding, len(inputs.References))
-		for _, index := range inputs.BindingIndices {
-			b := &g.Bindings[index]
-			bound[b.Reference] = b
-		}
 		for i, site := range inputs.References {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -63,7 +58,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				if id, ok := calls[f.References[i].Span]; ok {
 					call = &g.Uses[path][id]
 				}
-				reference(g, f, i, inputs, bound[i], call)
+				reference(g, f, i, site, inputs.Rules, call)
 			}
 		}
 		delete(g.Discovery, path)
@@ -74,9 +69,9 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 
 // +spec=Only a matching invoked declaration can subsume a callee read.
 // +why=Reading a function variable and calling the function it holds are distinct facts.
-func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir.ReferenceBinding, call *ir.Use) {
+func reference(g *ir.Graph, f ir.Facts, i int, site ir.ReferenceInput, rules ir.DiscoveryRules, call *ir.Use) {
 	r := f.References[i]
-	site := inputs.References[i]
+	b := site.Binding
 	u := ir.Use{UseSite: ir.UseSite{
 		Form: r.UseKind(), Ordinal: i, Owner: r.Owner, Decorated: r.Decorated,
 		Direct: site.Direct,
@@ -108,7 +103,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir
 		})
 	}
 	use := g.AddUse(f.Path, u)
-	if inputs.Rules.TypeOnlyDeclarations && (use.Form == ir.NameUse || use.Form == ir.CompositeKeyUse) && g.Plan.NeedsRole(use) {
+	if rules.TypeOnlyDeclarations && (use.Form == ir.NameUse || use.Form == ir.CompositeKeyUse) && g.Plan.NeedsRole(use) {
 		for i := range use.Bindings {
 			b := &use.Bindings[i]
 			if b.Roles == 0 && g.Index.Nodes[b.Target].IsType() {

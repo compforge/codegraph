@@ -17,7 +17,7 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		g.IndexReferenceBinding(i)
+		g.LinkReferenceBinding(i)
 	}
 	for _, path := range g.Scope.Names {
 		if err := ctx.Err(); err != nil {
@@ -65,7 +65,7 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 					origin = external.ReferenceOrigin(r, local != ir.NotApplicable)
 				}
 				selected := g.Selections[ir.SourceLocation{Path: path, Span: r.Span}]
-				site.SetOrigin(memberOrigin(selected, r.Name, r.UseKind(), origin))
+				site.SetFallback(memberOrigin(selected, r.Name, r.UseKind(), origin))
 			}
 			if r.AliasTarget && r.Owner >= 0 && r.UseKind() == pkg.UsesType {
 				g.CompleteTypeAlias(ir.DeclarationRef(path, r.Owner), site.Origin())
