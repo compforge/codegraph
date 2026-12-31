@@ -153,8 +153,8 @@ func queryError(err error) error {
 	return err
 }
 
-func entity(props expr.MapValue, relation bool) (Entity, error) {
-	id, ok := props["id"].(expr.StringValue)
+func entity(value expr.Value, relation bool) (Entity, error) {
+	id, ok := value.(expr.StringValue)
 	if !ok {
 		return Entity{}, errors.New("query entity has no source identity")
 	}
@@ -180,17 +180,17 @@ func (s *Store) detach(v any) (any, error) {
 	case nil:
 		return nil, nil
 	case expr.NodeValue:
-		return entity(v.Properties, false)
+		return entity(v.Properties["id"], false)
 	case expr.RelationshipValue:
 		return s.relationship(v.StartID, v.EndID, v.ID)
 	case *expr.LazyNodeValue:
-		return entity(expr.MapValue{"id": v.Property("id")}, false)
+		return entity(v.Property("id"), false)
 	case *expr.LazyRelationshipValue:
-		return s.relationship(v.StartID(), v.EndID(), v.ID())
+		return entity(v.Property("id"), true)
 	case expr.PathValue:
 		p := Path{}
 		for _, n := range v.Nodes {
-			e, err := entity(n.Properties, false)
+			e, err := entity(n.Properties["id"], false)
 			if err != nil {
 				return nil, err
 			}

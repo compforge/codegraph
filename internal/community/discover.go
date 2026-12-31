@@ -26,14 +26,6 @@ func Discover(ctx context.Context, ids []string, links []pkg.CommunityLink, opts
 	if err != nil {
 		return pkg.CommunityResult{}, err
 	}
-	// Rescale only arithmetic. AssignedLinks retains the caller's units.
-	if g.largest > 1 {
-		for _, w := range g.weights {
-			if w/g.largest == 0 {
-				return pkg.CommunityResult{}, fmt.Errorf("community weight %g underflows relative to %g", w, g.largest)
-			}
-		}
-	}
 	result, err := g.partition(ctx, nodes, opts)
 	if err != nil {
 		return pkg.CommunityResult{}, err
@@ -121,6 +113,18 @@ func linkAt(i, j int) linkPair {
 
 func (g projection) weight(i, j int) float64 {
 	return g.weights[linkAt(i, j)]
+}
+
+// Only link similarity and net refinement compare normalized weights.
+func (g projection) validateRelativeWeights() error {
+	if g.largest > 1 {
+		for _, w := range g.weights {
+			if w/g.largest == 0 {
+				return fmt.Errorf("community weight %g underflows relative to %g", w, g.largest)
+			}
+		}
+	}
+	return nil
 }
 
 func (g projection) relativeWeight(i, j int) float64 {

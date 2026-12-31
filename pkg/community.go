@@ -36,9 +36,8 @@ type CommunityAlgorithm interface {
 	communityAlgorithm()
 }
 
-// Leiden finds disjoint vertex communities on the weighted projection.
-// Effective weights are normalized for partitioning only. Reported weights
-// stay in the units supplied by the caller.
+// Leiden finds disjoint vertex communities using unweighted adjacency.
+// Effective weights guide optional refinement, representatives and summaries.
 type Leiden struct{}
 
 // LinkCommunities partitions links by single linkage. The endpoints of

@@ -9,8 +9,6 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/ir"
-	"gonum.org/v1/gonum/graph/simple"
-	"gonum.org/v1/gonum/graph/topo"
 )
 
 func exportGraph(t *testing.T, rules []ir.ExportRule, prior *ir.ExportSolution) *ir.Graph {
@@ -115,12 +113,11 @@ func TestIncrementalExports(t *testing.T) {
 // +link=component://docs/resource.md#跨批次复用导出绑定
 func TestExportPlanReachability(t *testing.T) {
 	names := []string{"a", "b", "c"}
-	arcs := [][2]int64{{0, 1}, {0, 2}, {1, 0}, {1, 2}, {2, 0}, {2, 1}}
+	arcs := [][2]int{{0, 1}, {0, 2}, {1, 0}, {1, 2}, {2, 0}, {2, 1}}
 	for mask := range 1 << len(arcs) {
-		graph := simple.NewDirectedGraph()
+		var direct [3][3]bool
 		var rules []ir.ExportRule
 		for i, name := range names {
-			graph.AddNode(simple.Node(i))
 			rules = append(rules, ir.ExportRule{Key: ir.ExportKey{Path: "model", Name: name}, Declaration: ir.DeclarationRef("model", i), Space: ir.ValueSpace})
 		}
 		for i, arc := range arcs {
@@ -128,10 +125,21 @@ func TestExportPlanReachability(t *testing.T) {
 				continue
 			}
 			from, to := arc[0], arc[1]
-			graph.SetEdge(graph.NewEdge(graph.Node(from), graph.Node(to)))
+			direct[from][to] = true
 			rules = append(rules, ir.ExportRule{Key: rules[to].Key, From: rules[from].Key, Confidence: ir.Exact})
 		}
-		reaches := func(i, j int) bool { return topo.PathExistsIn(graph, graph.Node(int64(i)), graph.Node(int64(j))) }
+		// A simple path on three names has at most two hops.
+		reaches := func(i, j int) bool {
+			if i == j || direct[i][j] {
+				return true
+			}
+			for k := range names {
+				if direct[i][k] && direct[k][j] {
+					return true
+				}
+			}
+			return false
+		}
 		for seed := range names {
 			next := slices.Clone(rules)
 			next[seed].TypeOnly = true

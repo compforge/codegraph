@@ -25,6 +25,9 @@ func linkCommunities(ctx context.Context, nodes []string, g projection, algorith
 		return pkg.CommunityResult{}, fmt.Errorf("invalid link similarity threshold %g", threshold)
 	}
 
+	if err := g.validateRelativeWeights(); err != nil {
+		return pkg.CommunityResult{}, err
+	}
 	sets := make(linkSets)
 	rows := closedNeighborhoods(g)
 	for i, row := range g.adj {

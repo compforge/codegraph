@@ -24,7 +24,7 @@ func (c *cancelAfterReads) Err() error {
 	return c.Context.Err()
 }
 
-// +case=Cancellation during projection or a local-moving shuffle must
+// +case=Cancellation during CSR construction or a Leiden pass must
 // unwind the synchronous solve without publishing partial labels.
 func TestLeidenCancellation(t *testing.T) {
 	g := unitProjection([][]int{{1, 2}, {0, 2}, {0, 1}})
@@ -39,35 +39,26 @@ func TestLeidenCancellation(t *testing.T) {
 	}
 }
 
-// Keep topology fixed while varying only the ratio of strong to weak links.
-func BenchmarkLeidenWeights(b *testing.B) {
+func BenchmarkLeiden(b *testing.B) {
 	const n = 2000
 	ids := make([]string, n)
 	for i := range ids {
 		ids[i] = fmt.Sprintf("id%05d", i)
 	}
-	for _, ratio := range []int{4, 256} {
-		b.Run(fmt.Sprintf("ratio%d", ratio), func(b *testing.B) {
-			var links []pkg.CommunityLink
-			for i := range ids {
-				for _, jump := range []int{1, 2, 13} {
-					w := 1
-					if jump == 1 {
-						w = ratio
-					}
-					links = append(links, pkg.CommunityLink{Source: ids[i], Target: ids[(i+jump)%n], Weight: float64(w)})
-				}
-			}
-			g, err := project(b.Context(), ids, links)
-			if err != nil {
-				b.Fatal(err)
-			}
-			b.ReportAllocs()
-			for b.Loop() {
-				if _, err := leidenLabels(b.Context(), g); err != nil {
-					b.Fatal(err)
-				}
-			}
-		})
+	var links []pkg.CommunityLink
+	for i := range ids {
+		for _, jump := range []int{1, 2, 13} {
+			links = append(links, pkg.CommunityLink{Source: ids[i], Target: ids[(i+jump)%n]})
+		}
+	}
+	g, err := project(b.Context(), ids, links)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := leidenLabels(b.Context(), g); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
