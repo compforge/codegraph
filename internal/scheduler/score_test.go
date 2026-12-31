@@ -6,7 +6,7 @@ import (
 )
 
 // +case=Revisiting an import cannot inflate its score. Compiler feedback
-// applies only to the matching site and expires on the next publication.
+// applies only to the matching site and expires on the next solve.
 // +link=component://docs/scheduler.md#根据导入事实调度
 func TestRankByCurrentEvidence(t *testing.T) {
 	q := newQueue([]string{"entry", "other"}, func(string) bool { return true })
@@ -16,16 +16,18 @@ func TestRankByCurrentEvidence(t *testing.T) {
 	q.Propose(a)
 	q.Propose(Proposal{Path: "b", Import: Site{Path: "entry", Start: 2}, Local: true})
 	q.Propose(Proposal{Path: "z", Import: Site{Path: "entry", Start: 3}})
-	q.commit(Feedback{MissingModules: func(yield func(string, int) bool) {
+	q.scoreImports(ImportGaps{Modules: func(yield func(string, int) bool) {
 		if yield("entry", 3) {
 			yield("other", 1)
 		}
 	}})
+	q.commit()
 	if got := q.Pending(); !slices.Equal(got, []string{"other", "z", "b", "a"}) {
 		t.Fatalf("with compiler gaps = %v", got)
 	}
 	q.reserve(1)
-	q.commit(Feedback{})
+	q.scoreImports(ImportGaps{})
+	q.commit()
 	if got := q.Pending(); !slices.Equal(got, []string{"b", "a", "z"}) {
 		t.Fatalf("after gaps cleared = %v", got)
 	}
@@ -41,13 +43,14 @@ func TestMissingModuleFanout(t *testing.T) {
 	}
 	q.Propose(Proposal{Path: "b", Import: Site{Path: "main", Start: 2}, Local: true})
 	q.Propose(Proposal{Path: "a", Import: Site{Path: "other", Start: 1}})
-	q.commit(Feedback{MissingModules: func(yield func(string, int) bool) {
+	q.scoreImports(ImportGaps{Modules: func(yield func(string, int) bool) {
 		for _, offset := range []int{1, 1, 2, 3} {
 			if !yield("main", offset) {
 				return
 			}
 		}
 	}})
+	q.commit()
 	if got := q.Pending(); !slices.Equal(got, []string{"b", "x", "y", "a"}) {
 		t.Fatalf("rank after fan-out = %v", got)
 	}
@@ -79,17 +82,18 @@ func TestCalleeImportPriority(t *testing.T) {
 	q.Propose(Proposal{Path: "config", Manifest: true})
 	q.Propose(Proposal{Path: "z.ts", Import: site})
 	q.Propose(Proposal{Path: "z.js", Import: site})
-	feedback := Feedback{
-		MissingModules: func(yield func(string, int) bool) {
+	gaps := ImportGaps{
+		Modules: func(yield func(string, int) bool) {
 			for _, start := range []int{10, 10, 5} {
 				if !yield("root", start) {
 					return
 				}
 			}
 		},
-		CalleeImports: map[Site]bool{site: true},
+		Callees: func(yield func(string, int) bool) { yield(site.Path, site.Start) },
 	}
-	q.commit(feedback)
+	q.scoreImports(gaps)
+	q.commit()
 	if got := q.Pending(); !slices.Equal(got, []string{"extra", "config", "z.js", "z.ts", "local"}) {
 		t.Fatal(got)
 	}
@@ -97,8 +101,9 @@ func TestCalleeImportPriority(t *testing.T) {
 		t.Fatalf("repeated import score = %d, want 6", got)
 	}
 	q.reserve(1)
-	feedback.CalleeImports = nil
-	q.commit(feedback)
+	gaps.Callees = nil
+	q.scoreImports(gaps)
+	q.commit()
 	if got := q.Pending(); !slices.Equal(got, []string{"config", "local", "z.js", "z.ts"}) {
 		t.Fatal(got)
 	}
@@ -112,7 +117,8 @@ func TestCalleeAfterManifest(t *testing.T) {
 	q.reserve(1)
 	q.Propose(Proposal{Path: "go.mod", Manifest: true})
 	site := Site{Path: "main.go", Start: 10}
-	q.commit(Feedback{CalleeImports: map[Site]bool{site: true}})
+	q.scoreImports(ImportGaps{Callees: func(yield func(string, int) bool) { yield(site.Path, site.Start) }})
+	q.commit()
 	q.reserve(2)
 	q.Propose(Proposal{Path: "init.go", Import: Site{Path: "main.go", Start: 5}})
 	q.Propose(Proposal{Path: "store.go", Import: site})

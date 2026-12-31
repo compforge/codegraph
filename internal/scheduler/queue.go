@@ -129,12 +129,11 @@ func (q *queue) Propose(p Proposal) {
 
 // commit advances coverage after a successful publication and returns
 // the number of newly published paths.
-func (q *queue) commit(feedback Feedback) int {
+func (q *queue) commit() int {
 	n := q.staged
 	q.pending = q.pending[n:]
 	q.roots = max(0, q.roots-n)
 	q.staged = 0
-	q.scoreImports(feedback)
 	q.rank()
 	return n
 }

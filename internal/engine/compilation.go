@@ -16,7 +16,6 @@ import (
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/graphstore"
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/scheduler"
 	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
@@ -258,42 +257,18 @@ func (b *Batch) newCompilation(files map[string]ir.Facts, failures map[string]pk
 	return &e
 }
 
-// A scheduled batch can borrow earlier solutions and collect fresh
-// feedback. Explicit batches need neither.
-type scheduledBatch struct {
-	incremental     ir.IncrementalState
-	discoverImports bool
-	calleeRoot      ir.Ref
-	feedback        scheduler.Feedback
+// A solution exposes the current semantic graph before projection.
+// +spec=Only publication consumes the emit index and builds a public graph.
+// +link=component://docs/engine.md#按批次执行分析
+type solution struct {
+	result  ir.Result
+	input   publicationInput
+	options emission.Options
 }
 
-// Keep only import positions for the selected calls across publication.
-// Holding the callee iterator until Commit would retain the entire IR.
-// +link=component://docs/scheduler.md#按声明查找直接调用
-func (batch *scheduledBatch) collectFeedback(result *ir.Result) {
-	batch.feedback.MissingModules = result.MissingModules()
-	if !batch.calleeRoot.IsDeclaration() {
-		return
-	}
-	for path, start := range result.MissingCalleeImports(batch.calleeRoot) {
-		if batch.feedback.CalleeImports == nil {
-			batch.feedback.CalleeImports = make(map[scheduler.Site]bool)
-		}
-		batch.feedback.CalleeImports[scheduler.Site{Path: path, Start: start}] = true
-	}
-}
-
-// evaluate builds one candidate publication from the current workset. Only
-// the caller may commit it, along with its material or scheduler progress.
-// +spec=Explicit batches and scheduled waves use the same compilation and publication boundary.
-// +link=component://docs/engine.md
-func (b *Batch) evaluate(ctx context.Context, files map[string]ir.Facts, failures map[string]pkg.Diagnostic, batch *scheduledBatch) (*graph.Graph, error) {
+func (e *compilation) solve(ctx context.Context) (*solution, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
-	}
-	e := b.newCompilation(files, failures)
-	if batch != nil {
-		e.incremental = batch.incremental
 	}
 	pending, err := e.begin(ctx)
 	if err != nil {
@@ -303,16 +278,27 @@ func (b *Batch) evaluate(ctx context.Context, files map[string]ir.Facts, failure
 	if err != nil {
 		return nil, err
 	}
-	if batch != nil && batch.discoverImports {
-		batch.collectFeedback(&result)
-	}
 	opts := e.opts.emissionOptions(e.tags, pending.input.DocumentTags)
 	opts.NodeCapacity, opts.RelationCapacity = e.nodeCapacity, e.relationCapacity
-	index, err := result.EmitIndex(ctx)
+	return &solution{result: result, input: pending.input, options: opts}, nil
+}
+
+// Explicit batches publish each solution immediately.
+func (b *Batch) evaluate(ctx context.Context, files map[string]ir.Facts, failures map[string]pkg.Diagnostic) (*graph.Graph, error) {
+	solved, err := b.newCompilation(files, failures).solve(ctx)
 	if err != nil {
 		return nil, err
 	}
-	g, err := pending.input.publish(ctx, index, pending.input.Policy, opts)
+	return solved.publish(ctx)
+}
+
+func (s *solution) publish(ctx context.Context) (*graph.Graph, error) {
+	index, err := s.result.EmitIndex(ctx)
+	s.result = ir.Result{} // Release solver tables before Backend selection.
+	if err != nil {
+		return nil, err
+	}
+	g, err := s.input.publish(ctx, index, s.input.Policy, s.options)
 	if err != nil {
 		return nil, err
 	}

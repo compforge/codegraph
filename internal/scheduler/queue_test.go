@@ -17,7 +17,7 @@ func TestQueuePublication(t *testing.T) {
 	q.Propose(Proposal{Path: "entry"})
 	q.Propose(Proposal{Path: "source"})
 	q.Propose(Proposal{Path: "config", Manifest: true})
-	if n := q.commit(Feedback{}); n != 1 {
+	if n := q.commit(); n != 1 {
 		t.Fatalf("committed %d", n)
 	}
 	snapshot := q.Pending()
@@ -38,7 +38,7 @@ func TestQueuePublication(t *testing.T) {
 	if got := q.Pending(); !slices.Equal(got, []string{"other", "config", "source", "first", "later"}) {
 		t.Fatalf("before commit = %v", got)
 	}
-	if n := q.commit(Feedback{}); n != 4 || !slices.Equal(q.Pending(), []string{"later"}) {
+	if n := q.commit(); n != 4 || !slices.Equal(q.Pending(), []string{"later"}) {
 		t.Fatalf("committed %d, pending %v", n, q.Pending())
 	}
 }
@@ -49,7 +49,7 @@ func TestExhaustiveQueue(t *testing.T) {
 	if got := q.reserve(2); !slices.Equal(got, []string{"a", "b"}) {
 		t.Fatalf("first wave = %v", got)
 	}
-	q.commit(Feedback{})
+	q.commit()
 	if got := q.Pending(); !slices.Equal(got, []string{"z"}) {
 		t.Fatalf("remaining paths = %v", got)
 	}

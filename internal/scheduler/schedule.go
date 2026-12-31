@@ -3,7 +3,7 @@ package scheduler
 import "github.com/compforge/codegraph/pkg/analysis"
 
 // Schedule selects documents for one goal. Selected paths stay pending
-// until the engine confirms them together with the latest feedback.
+// until the engine confirms publication.
 type Schedule struct {
 	*queue
 	goal analysis.Goal
@@ -46,9 +46,12 @@ func (s *Schedule) Next(limit int) []string {
 	return s.reserve(s.staged + min(limit, s.Len()-s.staged))
 }
 
-// Commit applies fresh feedback to unselected candidates and returns
-// the number of paths confirmed since the previous commit.
-func (s *Schedule) Commit(feedback Feedback) int { return s.commit(feedback) }
+// Observe borrows graph queries only for the duration of this call.
+// A later selection can use their evidence before the batch is published.
+func (s *Schedule) Observe(gaps ImportGaps) { s.scoreImports(gaps) }
+
+// Commit confirms the reserved paths after publication.
+func (s *Schedule) Commit() int { return s.commit() }
 
 // Scanned ranks reverse search proposals using the last committed feedback.
 func (s *Schedule) Scanned() { s.rank() }
@@ -57,4 +60,36 @@ func (s *Schedule) Scanned() { s.rank() }
 func (s *Schedule) Selected(path string) bool {
 	_, ok := s.candidates[path]
 	return ok
+}
+
+// CompetingImports reports whether different import sites compete for
+// the available slots. One package may propose many files for a single
+// site. Manifests and known callees need no further evidence.
+// +link=component://docs/scheduler.md#按声明查找直接调用
+func (s *Schedule) CompetingImports(slots int) bool {
+	if slots <= 0 || s.Len()-s.staged <= slots {
+		return false
+	}
+	slots -= max(0, s.roots-s.staged)
+	var first Site
+	distinct := false
+	for _, path := range s.pending[max(s.roots, s.staged):] {
+		c := s.candidates[path]
+		known := c.manifest
+		for site := range c.imports {
+			known = known || s.calleeImports[site]
+			if first.Path == "" {
+				first = site
+			} else if first != site {
+				distinct = true
+			}
+		}
+		if known {
+			slots--
+		}
+		if slots <= 0 {
+			return false
+		}
+	}
+	return distinct
 }

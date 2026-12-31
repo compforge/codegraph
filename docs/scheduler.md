@@ -54,12 +54,12 @@ Compiler 更新导入项共享的[模块解析状态](ir/README.md#导入完整�
 - [Backend](../internal/backend/emission/diagnostics.go) 将模块缺口、名称绑定失败和动态边界转换成诊断和分析备注。
 - [Scheduler](../internal/scheduler/score.go) 通过 [`Result.MissingModules()`](../internal/ir/resolution.go) 读取缺少静态模块目标的文档路径和字节偏移。一次导入可以对应多个候选文档，每个候选从该位置获得一票模块缺口权重。对 `Callees` 请求，若该位置也对应目标声明的[直接调用缺口](#按声明查找直接调用)，再加一票。
 
-发布成功且起点校验通过后，[Evaluator](../internal/engine/evaluator.go) 才把本批的编译反馈交给 `Schedule.Commit`。
-Scheduler 在提交时按导入位置索引待选文档，记录普通模块缺口的加票数。
+[Evaluator](../internal/engine/evaluator.go) 在求解后通过 `Schedule.Observe` 提供 Semantic Graph 上的两项只读查询。
+Scheduler 当场按导入位置索引尚未选中的候选，记录普通模块缺口的加票数。
 `Callees` 还保留本轮关联目标缺口的导入位置，供同一批后续发现的候选计票。
 例如[这个 Go 包](../tests/cases/testdata/go/calls/package-callees/)要读完 `go.mod` 才能列出 `store` 下的文档。
 此时可以直接用上一轮的导入位置为候选加票，无需保留编译图或额外编译。
-下一次成功提交时重新计票，已解决的缺口不再加票。编译、发布或起点校验失败时，上一批的调度进度保持不变。
+下次观察时重新计票，已解决的缺口不再加票。观察只更新排序依据，`Schedule.Commit` 在发布和起点校验成功后才确认覆盖范围。
 
 | 阶段 | 依据与动作 |
 |---|---|
@@ -67,7 +67,7 @@ Scheduler 在提交时按导入位置索引待选文档，记录普通模块缺�
 | Filter | 路径必须在快照和请求范围内，已选路径不再入队。同一路径的新证据可以改变它的优先级 |
 | 等待清单 | 解析依赖尚未读取的清单时，先排入清单并登记等待它的导入方。清单处理完毕后重新检查，即使清单被拒绝也能结束等待。项目级映射变化还会触发对应语言的导入方重新查找 |
 | Score | 优先处理清单。对源码候选按不同导入位置计分，本轮编译仍未绑定的位置额外加分。同分时优先同一组件，最后按路径排序 |
-| 选择 | 在批次剩余额度内取出下一组路径。批次内新一轮读取使用刚提取的事实，发布后再结合最新的 Compiler 反馈重排未选路径 |
+| 选择 | 在批次剩余额度内取出下一组路径。每轮选择结合刚提取的事实和最近一次求解的缺口，只重排尚未选中的路径 |
 
 导入位置由导入方路径和源码起始偏移标识。重复检查同一位置不会累加分数。
 Go 同一包的源码按目录一次展开，避免每个导入方都重新枚举整个包。
@@ -93,7 +93,7 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
 4. 依赖文件仍沿全部静态导入展开。若导入链回到入口，另一个导出也可能被使用，Engine 复用入口事实再检查一次全部导入。
    同一 Session 的不同目标各自计算需求，缓存只保存完整的单文件事实。
 
-每批编译后，[MissingCalleeImports](../internal/ir/callee_imports.go) 检查目标声明自身的 `calls` 使用位置。
+每次求解后，[MissingCalleeImports](../internal/ir/callee_imports.go) 检查目标声明自身的 `calls` 使用位置。
 当调用存在 `missing_target`，且关联的导入仍有 `missing_module` 时，Engine 将导入语句的位置交给 Scheduler。
 `save()` 可以通过 `Use.Direct` 找到直接导入项。`store.save()` 可以通过 [`Use.Qualifier`](ir/README.md#共享分析进展) 找到限定符绑定的包或命名空间。
 局部同名变量、普通导入对象的方法和计算得到的接收者都不能提供这份限定符证据。
@@ -106,7 +106,11 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
 - 具名调用 `save()` 从导入项沿 `aliases` 到达 `api.ts` 的导出项 `save`。
 - 命名空间调用 `api.save()` 先沿 `aliases` 找到模块，再按公开名 `save` 选择唯一的 `exports` 目标。
 - 两条路径都把 `api.ts` 中转导出 `save` 的语句位置交给 Scheduler。若它还经由其他别名转发，查询沿已证明的关系继续查找，
-  直到第一处 `missing_module`。如果选择下一份文档时已取得这轮反馈，`store.ts` 就能排在 `audit.ts` 前面。
+  直到第一处 `missing_module`。据此，`store.ts` 就能排在 `audit.ts` 前面。
+
+当剩余文档预算不足以覆盖候选时，`CompetingImports` 判断不同导入位置是否在竞争名额。
+同一个包展开出多个文件，或显式根、清单和已知调用目标已占满名额时，无需更多证据。
+[Engine 决定是否在批内求解](engine.md#按批次执行分析)，Scheduler 只负责根据已有证据选择文档。
 
 局部转导出可以继续指向本文件的导入项。遇到环、多个不同目标、仅类型导出或仅有推测的关系时停止追踪。
 无法证明成员名的通配导出沿用普通评分。加票只影响候选顺序，`calls` 边仍由 Compiler 解析目标后生成。
