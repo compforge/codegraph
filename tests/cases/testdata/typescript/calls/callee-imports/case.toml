@@ -1,4 +1,4 @@
-description = "Read the directly called module before the side-effect import, including calls through an import alias"
+description = "Two calls through one import, including an alias, select the same module before a side-effect import"
 diagnostics = []
 
 [[relations]]
@@ -6,6 +6,12 @@ source = "main.ts#create"
 kind = "calls"
 expression = "store()"
 targets = ["storage.ts#save"]
+
+[[relations]]
+source = "main.ts#create"
+kind = "calls"
+expression = "update()"
+targets = ["storage.ts#update"]
 
 [[relations]]
 source = "main.ts#notify"

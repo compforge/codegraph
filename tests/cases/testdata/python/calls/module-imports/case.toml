@@ -1,0 +1,12 @@
+description = "Prioritize the called module when two imports share a statement"
+diagnostics = []
+
+[[relations]]
+source = "main.py#create"
+kind = "calls"
+expression = "storage.save()"
+targets = ["storage.py#save"]
+
+[[callees]]
+source = "main.py#create"
+reads = ["main.py", "storage.py", "audit.py"]

@@ -9,11 +9,11 @@ import (
 
 // MissingCalleeImports follows the selected declaration's unresolved calls
 // to the first missing static module on each proven import path.
-// +spec=Only a unique route to an import statement can guide discovery.
+// +spec=Only a unique route to a module import can guide discovery.
 // A missing export name alone cannot select a document.
 // +link=component://docs/scheduler.md#按声明查找直接调用
-func (r *Result) MissingCalleeImports(caller Ref) iter.Seq2[string, int] {
-	return func(yield func(string, int) bool) {
+func (r *Result) MissingCalleeImports(caller Ref) iter.Seq[ImportID] {
+	return func(yield func(ImportID) bool) {
 		trace := calleeTrace{index: r.Index}
 		uses := r.Uses[caller.Path]
 		for i := range uses {
@@ -25,7 +25,7 @@ func (r *Result) MissingCalleeImports(caller Ref) iter.Seq2[string, int] {
 			if u.gap(graph.GapContext{Through: graph.O1}).Kind != MissingTarget {
 				continue
 			}
-			var site SourceLocation
+			var site ImportID
 			var ok bool
 			switch {
 			case u.Direct != nil:
@@ -34,7 +34,7 @@ func (r *Result) MissingCalleeImports(caller Ref) iter.Seq2[string, int] {
 				name := r.Index.Files[caller.Path].Calls[u.Ordinal].Name
 				site, ok = trace.missingModule(*u.Qualifier, name)
 			}
-			if ok && !yield(site.Path, site.Start) {
+			if ok && !yield(site) {
 				return
 			}
 		}
@@ -99,7 +99,7 @@ func (t *calleeTrace) target(source Ref, member string) Ref {
 	return e.Target
 }
 
-func (t *calleeTrace) missingModule(item Ref, member string) (SourceLocation, bool) {
+func (t *calleeTrace) missingModule(item Ref, member string) (ImportID, bool) {
 	seen := make(map[Ref]bool)
 	for item != (Ref{}) && !seen[item] {
 		n := t.index.Nodes[item]
@@ -110,7 +110,7 @@ func (t *calleeTrace) missingModule(item Ref, member string) (SourceLocation, bo
 		// A local export can alias an import without a module of its own.
 		if b.Site.Import >= 0 && b.ModuleStatus() != ModuleResolved {
 			if b.module.gap() == MissingModule {
-				return SourceLocation{Path: n.Location.Path, Span: b.module.Span}, true
+				return ImportID{Path: n.Location.Path, Ordinal: b.Site.Import}, true
 			}
 			break
 		}
@@ -124,5 +124,5 @@ func (t *calleeTrace) missingModule(item Ref, member string) (SourceLocation, bo
 			member = ""
 		}
 	}
-	return SourceLocation{}, false
+	return ImportID{}, false
 }

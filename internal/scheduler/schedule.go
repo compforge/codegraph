@@ -1,6 +1,9 @@
 package scheduler
 
-import "github.com/compforge/codegraph/pkg/analysis"
+import (
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/analysis"
+)
 
 // Schedule selects documents for one goal. Selected paths stay pending
 // until the engine confirms publication.
@@ -71,7 +74,7 @@ func (s *Schedule) CompetingImports(slots int) bool {
 		return false
 	}
 	slots -= max(0, s.roots-s.staged)
-	var first Site
+	var first ir.ImportID
 	distinct := false
 	for _, path := range s.pending[max(s.roots, s.staged):] {
 		c := s.candidates[path]

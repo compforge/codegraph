@@ -61,17 +61,14 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 		}
 		if err := e.dependencies.Visit(ctx, f, demand, func(dep frontend.Dependency) {
 			p := scheduler.Proposal{
-				Path: dep.Path, Manifest: frontend.IsManifest(dep.Path),
+				Path: dep.Path, Import: dep.Import, Manifest: frontend.IsManifest(dep.Path),
 				Local: owner != "" && owner == e.batch.resolution.Owner(dep.Path).Root,
 			}
-			if dep.Import != nil {
-				p.Import = scheduler.Site{Path: name, Start: dep.Import.Start}
-				// A back edge can consume a different export of the root.
-				// Revisit its facts once with all imports enabled.
-				if e.demand != nil && dep.Path == e.subject.Path() {
-					e.demand = nil
-					paths = append(paths, dep.Path)
-				}
+			// A back edge can consume a different export of the root.
+			// Revisit its facts once with all imports enabled.
+			if dep.Import.Path != "" && e.demand != nil && dep.Path == e.subject.Path() {
+				e.demand = nil
+				paths = append(paths, dep.Path)
 			}
 			e.schedule.Propose(p)
 		}); err != nil {

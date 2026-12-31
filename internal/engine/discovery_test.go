@@ -10,7 +10,6 @@ import (
 
 	"github.com/compforge/codegraph/internal/backend/graph"
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/scheduler"
 	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
@@ -342,10 +341,11 @@ func TestMissingImportFeedback(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var missing []scheduler.Site
-			for path, start := range solved.result.MissingModules() {
-				missing = append(missing, scheduler.Site{Path: path, Start: start})
+			missing := slices.Collect(solved.result.MissingModules())
+			if !slices.Equal(missing, []ir.ImportID{{Path: tc.path, Ordinal: 0}}) {
+				t.Fatalf("unexpected missing imports: %v", missing)
 			}
+			span := solved.result.Index.ModuleResolution(missing[0].Path, missing[0].Ordinal).Span
 			g, err := solved.publish(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -358,8 +358,7 @@ func TestMissingImportFeedback(t *testing.T) {
 						dynamic = true
 						continue
 					}
-					site := scheduler.Site{Path: d.Location.Path, Start: d.Location.StartByte}
-					if !slices.Contains(missing, site) || d.Message != tc.missing {
+					if d.Location.Path != tc.path || d.Location.StartByte != span.Start || d.Message != tc.missing {
 						t.Fatalf("diagnostic=%+v missing=%v", d, missing)
 					}
 					static = true
@@ -367,7 +366,7 @@ func TestMissingImportFeedback(t *testing.T) {
 					binding = true
 				}
 			}
-			if !static || len(missing) != 1 || tc.path == "app.ts" && (!dynamic || !binding) {
+			if !static || tc.path == "app.ts" && (!dynamic || !binding) {
 				t.Fatalf("missing=%v diagnostics=%+v", missing, g.Report().Gaps())
 			}
 		})

@@ -1,4 +1,4 @@
-description = "A package-qualified call prioritizes its package ahead of a blank import"
+description = "A package-qualified call promotes its package until the call resolves, then the missing blank import takes priority"
 diagnostics = []
 
 [[relations]]
@@ -9,4 +9,4 @@ targets = ["store/save.go#Save"]
 
 [[callees]]
 source = "main.go#Run"
-reads = ["main.go", "go.mod", "store/save.go", "init/init.go"]
+reads = ["main.go", "go.mod", "store/save.go", "init/init.go", "store/types.go"]

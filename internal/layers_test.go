@@ -11,7 +11,7 @@ import (
 )
 
 // +case=The root package delegates analysis to the engine, which selects adapters through the frontend.
-// Scheduling consumes path evidence and public diagnostics independently of the frontend and compiler.
+// Scheduling consumes paths and IR import identities independently of the frontend and compiler.
 // IR can be consumed without the compiler or an adapter. Shared
 // analyses can be run directly on IR, independently of pipeline order.
 // Graph generation consumes recorded facts without consulting adapters.
@@ -87,9 +87,6 @@ func permittedImport(from, dep string) bool {
 	}
 	if from == "graph/gonum" {
 		return false
-	}
-	if from == "scheduler" {
-		return dep == from
 	}
 	if dep == "ir" || from == dep {
 		return true

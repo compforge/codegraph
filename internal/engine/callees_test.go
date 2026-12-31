@@ -150,6 +150,7 @@ func TestSessionCalleesPriority(t *testing.T) {
 		name, entry, source string
 		shadowed            bool
 	}{
+		{"same statement", "main.py", "import init, store\ndef run(): store.save()", false},
 		{"named alias", "main.ts", "import './init'; import {save as write} from './store'; export function run(){write()}", false},
 		{"namespace", "main.ts", namespace + "export function run(){store.save()}", false},
 		{"package", "main.go", pkgImport + "func Run(){store.Save()}", false},
@@ -159,10 +160,14 @@ func TestSessionCalleesPriority(t *testing.T) {
 	} {
 		root, init, store, module := "run(", "init.ts", "store.ts", ""
 		files := map[string]string{tc.entry: tc.source}
-		if tc.entry == "main.go" {
+		switch tc.entry {
+		case "main.py":
+			init, store = "init.py", "store.py"
+			files[init], files[store] = "def other(): pass", "def save(): pass"
+		case "main.go":
 			root, init, store, module = "Run(", "init/x.go", "store/x.go", "example.org/demo"
 			files[init], files[store] = "package initpkg", "package store\nfunc Save(){}"
-		} else {
+		default:
 			files[init], files[store] = "export {}", "export function save(){}"
 		}
 		req := analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot(tc.entry, strings.Index(tc.source, root))}}

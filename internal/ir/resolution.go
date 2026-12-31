@@ -38,19 +38,19 @@ func (r ResolutionContext) ModuleStatus(f Facts, ordinal, targets int) ModuleSta
 
 // MissingModules borrows the import attributes until the batch is committed.
 // +spec=Only confirmed static misses can promote a candidate. Unchecked
-// statements at O0 and missing names in resolved modules do not vote.
+// imports at O0 and missing names in resolved modules do not vote.
 // +link=component://docs/scheduler.md#根据导入事实调度
-func (r *Result) MissingModules() iter.Seq2[string, int] {
+func (r *Result) MissingModules() iter.Seq[ImportID] {
 	return missingModules(r.Index.imports)
 }
 
-func (v View) MissingModules() iter.Seq2[string, int] { return missingModules(v.imports) }
+func (v View) MissingModules() iter.Seq[ImportID] { return missingModules(v.imports) }
 
-func missingModules(imports map[string][]ModuleResolution) iter.Seq2[string, int] {
-	return func(yield func(string, int) bool) {
+func missingModules(imports map[string][]ModuleResolution) iter.Seq[ImportID] {
+	return func(yield func(ImportID) bool) {
 		for path, rows := range imports {
 			for i := range rows {
-				if rows[i].gap() == MissingModule && !yield(path, rows[i].Span.Start) {
+				if rows[i].gap() == MissingModule && !yield(ImportID{Path: path, Ordinal: i}) {
 					return
 				}
 			}
@@ -59,7 +59,7 @@ func missingModules(imports map[string][]ModuleResolution) iter.Seq2[string, int
 }
 
 // Findings preserves recorded Use.GapID positions. Module findings are
-// projected once per statement, even when several names share the module.
+// projected once per import, even when several names share the module.
 func (r *Result) Findings() iter.Seq[Gap] { return findings(r.Gaps, r.Index.imports) }
 
 func findings(recorded []Gap, imports map[string][]ModuleResolution) iter.Seq[Gap] {

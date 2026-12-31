@@ -104,7 +104,7 @@ Scheduler 可以在候选清单里看到同目录的 `other.go`，Frontend 只�
 也不会触发补料。是否继续读取取决于分析目标和当前的语义缺口。
 
 例如，`app.ts` 从 `./lib` 导入 `run` 并调用它。只读到 `app.ts` 时，调用位置已知，目标仍待确定。
-Scheduler 从本轮 Semantic Graph 查询缺少目标的导入位置，提高 `lib.ts` 的优先级。补入 `lib.ts` 后，Compiler 可以沿导出和导入绑定确定调用目标。
+Scheduler 从本轮 Semantic Graph 查询缺少目标的 `ImportID`，提高 `lib.ts` 的优先级。补入 `lib.ts` 后，Compiler 可以沿导出和导入绑定确定调用目标。
 Backend 读取本轮结果，发布有证据的调用边。Scheduler 保留候选队列，Compiler 保留求解工作表，
 Frontend 可以临时建立[包索引](frontend/go.md#声明与组织)。这些私有结构随任务结束释放。恢复检查点时，Compiler 直接从已有的 `contains` 边重建构造器索引。
 
@@ -141,7 +141,7 @@ Engine 保留声明位置，校验起点并把路径交给 [Scheduler](scheduler
 查询 `run()` 的直接调用时，Engine 可以在读完 `api.ts` 后先求解当前工作集。
 Scheduler 从 Semantic Graph 读到调用目标经由 `api.ts` 指向 `store.ts` 的[导入缺口](scheduler.md#按声明查找直接调用)，
 下一次 `Next(1)` 就能优先选中 `store.ts`。这次求解跳过 Backend，调用方仍只看到覆盖一份和三份文档的两次发布。
-只有 `Callees` 请求在批内还有读取名额、不同导入位置的候选争用剩余文档预算时，Engine 才考虑这次额外求解。
+只有 `Callees` 请求在批内还有读取名额、不同导入的候选争用剩余文档预算时，Engine 才考虑这次额外求解。
 
 每批的[编译过程](../internal/engine/compilation.go)由共享 [Pipeline](compiler/pipeline.md) 编排各个 Pass。
 在当前工作集内，Compiler 仍可[调用 Frontend 的语言能力](#为什么-frontend-在编译期间仍要参与分析)。

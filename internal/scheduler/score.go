@@ -4,23 +4,19 @@ import (
 	"cmp"
 	"iter"
 	"slices"
-)
 
-// Site identifies one import occurrence across discovery and compilation.
-type Site struct {
-	Path  string
-	Start int
-}
+	"github.com/compforge/codegraph/internal/ir"
+)
 
 // ImportGaps is the scheduler's read-only view of the semantic graph.
 // Callees selects the missing module sites on the root's direct call paths.
 type ImportGaps struct {
-	Modules iter.Seq2[string, int]
-	Callees iter.Seq2[string, int]
+	Modules iter.Seq[ir.ImportID]
+	Callees iter.Seq[ir.ImportID]
 }
 
 type candidate struct {
-	imports                    map[Site]struct{}
+	imports                    map[ir.ImportID]struct{}
 	missingVotes               int // Extra votes from the latest solve.
 	manifest, local, dependent bool
 	score                      int
@@ -32,14 +28,14 @@ type candidate struct {
 func (q *queue) scoreImports(gaps ImportGaps) {
 	clear(q.calleeImports)
 	if gaps.Callees != nil {
-		for path, start := range gaps.Callees {
+		for site := range gaps.Callees {
 			if q.calleeImports == nil {
-				q.calleeImports = make(map[Site]bool)
+				q.calleeImports = make(map[ir.ImportID]bool)
 			}
-			q.calleeImports[Site{Path: path, Start: start}] = true
+			q.calleeImports[site] = true
 		}
 	}
-	bySite := make(map[Site][]*candidate)
+	bySite := make(map[ir.ImportID][]*candidate)
 	for _, name := range q.pending[max(q.roots, q.staged):] {
 		c := q.candidates[name]
 		c.missingVotes = 0
@@ -56,8 +52,7 @@ func (q *queue) scoreImports(gaps ImportGaps) {
 	if len(bySite) == 0 {
 		return
 	}
-	for path, start := range gaps.Modules {
-		site := Site{Path: path, Start: start}
+	for site := range gaps.Modules {
 		for _, c := range bySite[site] {
 			c.missingVotes++
 		}
@@ -93,7 +88,7 @@ func (q *queue) rank() {
 	})
 }
 
-func (c *candidate) priority(callees map[Site]bool) int {
+func (c *candidate) priority(callees map[ir.ImportID]bool) int {
 	// Each distinct site contributes once, with an extra vote for a
 	// missing module and one more for a missing direct callee.
 	votes := len(c.imports) + c.missingVotes
