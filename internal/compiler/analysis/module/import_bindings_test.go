@@ -71,7 +71,7 @@ func TestIncrementalImportTargets(t *testing.T) {
 	if v := bind(next, ir.Exact); v.Targets != exact.Targets || v.Targets.Values[0].Confidence != ir.Exact {
 		t.Fatal(v)
 	}
-	item.Binding.TypeOnly = true
+	item.TypeOnly = true
 	typed := bind(next, ir.Constrained)
 	next.namespaces.BoundImports = map[ir.Ref]ir.BoundImport{item.Ref: typed}
 	if values, _, err := next.itemTargets(item.Ref, "", false, valueDeclarations); err != nil || len(values) != 0 {
@@ -80,7 +80,7 @@ func TestIncrementalImportTargets(t *testing.T) {
 	if types, _, err := next.itemTargets(item.Ref, "", false, typeDeclarations); err != nil || len(types) != 1 {
 		t.Fatal(types, err)
 	}
-	item.Binding.TypeOnly = false
+	item.TypeOnly = false
 	next.limit = 0
 	if _, err := next.bindImport(f, item); !errors.Is(err, ir.ErrEdgeLimit) {
 		t.Fatal("cached targets bypassed lookup limit", err)

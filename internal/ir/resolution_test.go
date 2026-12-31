@@ -62,13 +62,24 @@ func TestMissingModules(t *testing.T) {
 	t.Fatal("missing module was not reported")
 }
 
+func moduleIndex(t *testing.T, files map[string]Facts) *Index {
+	t.Helper()
+	x := NewSources(NewAnalysisScope(files)).Index
+	if err := x.DeclareSources(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.PrepareImports(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return x
+}
+
 // +case=A statement is scored once. Its missing names remain separate
 // findings, and resolving the module clears the previous score.
 // +link=component://docs/scheduler.md#根据导入事实调度
 func TestModuleProgress(t *testing.T) {
 	f := Facts{Path: "app.ts", Imports: []Import{{Path: "./lib", Bindings: []ImportBinding{{Name: "foo"}, {Name: "bar"}}}}}
-	x := NewIndex(map[string]Facts{f.Path: f})
-	x.addModuleItems(f)
+	x := moduleIndex(t, map[string]Facts{f.Path: f})
 	r := Result{Index: x}
 	x.ResolveModule(f, 0, 0)
 	for _, item := range x.ModuleItems[f.Path] {
@@ -108,8 +119,7 @@ func TestMissingCalleeImports(t *testing.T) {
 		Path: "./store", Span: Span{Start: 10, End: 42},
 		Bindings: []ImportBinding{{Name: "save", ItemSpan: Span{Start: 18, End: 22}}},
 	}}}
-	x := NewIndex(map[string]Facts{f.Path: f})
-	x.addModuleItems(f)
+	x := moduleIndex(t, map[string]Facts{f.Path: f})
 	caller := DeclarationRef(f.Path, 1)
 	direct := ImportItemRef(f.Path, 0, 0)
 	u := Use{UseSite: UseSite{Form: pkg.Calls, Owner: caller.Declaration, Direct: &direct}}
@@ -159,9 +169,8 @@ func TestReexportCalleePath(t *testing.T) {
 		return Facts{Path: path, Imports: []Import{{Span: Span{Start: offset}, Bindings: []ImportBinding{{Name: "persist", Local: "save", ReExport: true, Form: FormNamed}}}}}
 	}
 	a, b, c := forward("api.ts", 10), forward("service.ts", 20), forward("other.ts", 30)
-	x := NewIndex(map[string]Facts{root.Path: root, a.Path: a, b.Path: b, c.Path: c})
+	x := moduleIndex(t, map[string]Facts{root.Path: root, a.Path: a, b.Path: b, c.Path: c})
 	for _, f := range x.Files {
-		x.addModuleItems(f)
 		x.ResolveModule(f, 0, 0)
 	}
 	x.ResolveModule(root, 0, 1)

@@ -151,7 +151,7 @@ def poll(c):
 
 | Phase | 执行顺序 | 交付的语义事实 |
 |---|---|---|
-| Declaration Analysis | declarations → module items → organization | 声明身份、组织根、名称空间和成员索引 |
+| Declaration Analysis | declarations → prepare imports → organization | 声明身份、组织根、名称空间和成员索引 |
 | Module Preparation | `Prepare` → link exports | 各单元的局部事实、模块目标和共享导出表 |
 | Type Hierarchy | `Link` → hierarchy | 导入绑定、接收者归属和类型层次索引 |
 | Binding and Inference | `Bind` → classify applications | 名称、成员选择、引用目标和调用分类 |
@@ -249,8 +249,8 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 
 | Pass | 读取 | 产生 |
 |---|---|---|
-| declarations | 新接纳文档的声明、声明组和组织根 | 跨批复用的声明及组织节点、`declares`、`encloses`、`in_namespace` 和单文档确定的 `contains` |
-| module items | 当前所有文档的导入导出语法 | 本轮独立的导入导出项、导出归属和绑定位置 |
+| declarations | 新接纳文档的声明、声明组、组织根和导入导出语法 | 跨批复用的声明、组织节点和导入导出项，以及单文档确定的 `declares`、`encloses`、`in_namespace`、`contains`、`occurs_in` 和 `exports` |
+| prepare imports | 已登记的导入项、转导出项及对应的导入语句 | 每条语句在本轮独享的模块解析记录，供该语句下的各个名称共用 |
 | organization | 已登记的文档根、语言和模块上下文 | 本轮的跨文档组织关系和限定名 |
 | reaching definitions | [StructuredFlow](analysis.md#结构化控制流) 中的执行体、读写、分支、异常处理和跳转 | 读取位置和模块出口的定义集合（含[稳定闭包捕获](analysis.md#闭包捕获)）、可能未赋值的路径、函数摘要和路径条件所需的 CFG |
 | module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |

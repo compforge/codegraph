@@ -15,10 +15,6 @@ func (c *compilation) linkExports(ctx context.Context) error {
 	return nil
 }
 
-func (c *compilation) moduleItems(ctx context.Context) error {
-	return c.Index.DeclareModuleItems(ctx, c.Scope.Names)
-}
-
 func (c *compilation) organize(ctx context.Context) error {
 	for _, u := range c.units {
 		if u.Organizer != nil {

@@ -83,6 +83,9 @@ func TestModuleResolutionAcrossBatches(t *testing.T) {
 		paths   []string
 		sources []string
 	}{
+		{"go-import-name", []string{"main.go", "go.mod", "extra.go", "oddpath/lib.go"}, []string{
+			"package main\nimport \"example.org/demo/oddpath\"\nfunc main(){actual.Run()}", "module example.org/demo\n", "package main", "package actual\nfunc Run(){}",
+		}},
 		{"go-package", []string{"lib/z.go", "lib/a.go", "other.go", "go.mod"}, []string{
 			"package lib\nfunc Run() {}", "package lib\nfunc Other() { Run() }", "package main", "module example.org/demo\n",
 		}},

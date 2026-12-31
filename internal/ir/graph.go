@@ -127,6 +127,7 @@ func (g *Graph) cloneSources() *Graph {
 	x := NewIndex(scope.Files)
 	x.Nodes = maps.Clone(g.Index.Nodes)
 	x.Roots = maps.Clone(g.Index.Roots)
+	x.ModuleItems = maps.Clone(g.Index.ModuleItems)
 	x.Gitlinks = maps.Clone(g.Index.Gitlinks)
 	x.groups = maps.Clone(g.Index.groups)
 	for owner, members := range g.Index.members {
@@ -196,6 +197,7 @@ func (g *Graph) BeginAnalysis(limits Limits) {
 // +link=component://docs/ir/README.md#事实的生命周期
 func (g *Graph) FinishPreparation() {
 	g.refreshBindings()
+	g.Index.ModuleItems = nil
 	for _, reads := range g.Preparation.OmittedMemberReads {
 		g.OmittedReadCount += len(reads)
 	}

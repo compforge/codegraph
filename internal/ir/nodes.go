@@ -151,7 +151,7 @@ func (x *Index) Constructors(class Ref) []Ref { return x.constructors[class] }
 func (g *Graph) registerDocument(p string, f Facts) {
 	x := g.Index
 	ref := DocumentRef(p)
-	if f.Namespace != nil || len(f.Declarations) != 0 || len(f.DeclarationGroups) != 0 {
+	if f.Namespace != nil || len(f.Declarations) != 0 || len(f.DeclarationGroups) != 0 || len(f.Imports) != 0 || len(f.ExportItems) != 0 {
 		x.pendingDeclarations = append(x.pendingDeclarations, p)
 	}
 	g.Scope.Resolution.Providers.register(ref, f.ImportConfig)
@@ -197,6 +197,11 @@ func (source *Index) retainDeclarations(work *Index, start int) {
 	if source.groups == nil && work.groups != nil {
 		source.groups = make(map[Ref]*Symbol)
 	}
+	for _, path := range work.pendingDeclarations {
+		if items := work.ModuleItems[path]; len(items) > 0 {
+			source.ModuleItems[path] = items
+		}
+	}
 	for _, e := range work.Edges[start:] {
 		switch e.RelationKind {
 		case pkg.Declares:
@@ -205,6 +210,8 @@ func (source *Index) retainDeclarations(work *Index, start int) {
 			if group := work.groups[ref]; group != nil {
 				source.groups[ref] = group
 			}
+		case pkg.OccursIn:
+			source.Nodes[e.Source] = work.Nodes[e.Source]
 		case pkg.InNamespace:
 			source.Roots[e.Path] = e.Target
 		case pkg.Contains:
@@ -254,6 +261,9 @@ func (x *Index) declareDocuments(ctx context.Context) error {
 			if err := x.declareStructure(ref, f.Declarations); err != nil {
 				return err
 			}
+		}
+		if err := x.declareModuleItems(ctx, f); err != nil {
+			return err
 		}
 	}
 	return x.Err()
