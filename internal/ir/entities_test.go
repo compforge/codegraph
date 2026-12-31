@@ -37,7 +37,7 @@ func TestDeclarationLocality(t *testing.T) {
 		{"direct", "variable", 0, unbound, false, true, 0},
 	}
 	for i, tc := range cases {
-		f.Declarations = append(f.Declarations, Declaration{Name: tc.name, Kind: tc.kind, Parent: tc.parent, Callable: tc.callable})
+		f.Declarations = append(f.Declarations, Declaration{Name: tc.name, Kind: tc.kind, Parent: tc.parent, Span: Span{Start: i, End: 100 - i}, Callable: tc.callable})
 		if tc.scope >= 0 {
 			f.Lexical.Add(Binding{Name: tc.name, Scope: tc.scope, Target: i})
 		}

@@ -64,7 +64,7 @@ func TestPhysicalParents(t *testing.T) {
 			t.Fatalf("expected one incoming physical edge from %v, got %d", ref, count)
 		}
 	}
-	if v.EdgeCount() != 1 || v.Edge(0).Kind != pkg.Declares {
+	if v.EdgeCount() != 2 || v.Edge(0).Kind != pkg.Declares || v.Edge(1).Kind != pkg.Encloses {
 		t.Fatal("physical structure changed source edge ordinals")
 	}
 }

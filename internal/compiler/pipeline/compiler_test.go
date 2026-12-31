@@ -236,7 +236,7 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 				}}, nil
 			}
 			return ir.Organization{Nodes: []ir.Node{{Node: child.Node(), NodeKind: "Module", Name: "B", Language: name}}, Roots: map[string]ir.Ref{"b.probe": child}, Edges: []ir.Edge{
-				{Edge: ir.DocumentRef("b.probe").To(child), RelationKind: "declares", Path: "b.probe"},
+				{Edge: ir.DocumentRef("b.probe").To(child), RelationKind: "declares", Path: "b.probe", Span: ir.Span{Start: 2, End: 4}},
 			}}, nil
 		})}
 	}
@@ -274,6 +274,9 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 	for _, e := range index.Edges {
 		if e.RelationKind == "in_namespace" {
 			roots[e.Source] = e.Target
+			if e.Target == root && e.Span != (ir.Span{End: 30}) || e.Target == child && e.Span != (ir.Span{Start: 2, End: 4}) {
+				t.Fatal("lost namespace declaration span", e)
+			}
 		}
 		if e.RelationKind == "contains" && e.Source.IsDocument() {
 			t.Fatal("source material became a member owner")

@@ -255,7 +255,7 @@ Document、Directory 和物理归属没有独立的 Gap 规则。例如 `run.go`
   Frontend 再从该文档的 Facts 读取入口声明和路径匹配规则。
 - `AnalysisScope.DocumentTags` 按文档路径保存当前标签策略的分类结果。后续求解沿用这些标签，同一份 Facts 在另一个 Batch 中可以有不同标签。
 - [声明 Pass](../../internal/ir/nodes.go) 按文档处理待登记的声明。路径和内容在一次请求内固定，
-  已完成的声明节点、单文件声明组和 `declares` 边可以随图保留。新文档的加入顺序与 Frontend 的路径排序互相独立。
+  声明节点、单文件声明组和[仅由该文档决定的结构边](#声明与符号身份)随图保留。新文档的加入顺序与 Frontend 的路径排序互相独立。
 
 例如先读 `app.ts`，再读它导入的 `lib.ts`。第二次求解沿用 `app.ts` 的声明和源码证据，只登记 `lib.ts` 的声明。
 两次求解各自持有导入项的绑定、签名推导和命名空间关系。补入 `lib.ts` 后，先前发布的导入缺口仍属于第一份结果。
@@ -415,6 +415,11 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 | [Declaration](../../internal/ir/facts.go) | `DeclarationRef(文件路径, 声明序号)` | 一个源码声明及其名称、范围与词法归属，作为导航和证据端点 |
 | [Symbol](../../internal/ir/symbols.go) | `SymbolID.Anchor` 取声明组的首个 Ref，独立声明以自身为锚点 | 一个逻辑目标和它的全部声明，供绑定判等、具名类型和成员查找使用 |
 | [Use](../../internal/ir/use.go) | 文件路径、语法表与原始序号 | 一次使用及其所属声明、直接导入项、解析状态和逐条绑定证据 |
+
+判断一条关系能否跨批复用，先看它依赖哪些输入，再看补入新文档能否改变结论。
+每个声明从所属文档获得一条 `declares` 边，从直接词法父声明或文档获得一条 `encloses` 边。
+有父声明时，父声明到成员的 `contains` 也由同一份源码确定。这些边随声明一起登记，校验或预算检查失败时整批增量都留待重试。
+顶层声明的命名空间和接收者方法的归属依赖组织与绑定结果，每轮求解分别确定。
 
 [TypeScript 前端](../../internal/frontend/ecmascript/syntax.go)把 SDK Binder 确认属于同一符号的接口声明序号写入
 `Facts.DeclarationGroups`。[Index](../../internal/ir/nodes.go) 登记声明时建立反向索引。

@@ -83,6 +83,10 @@ func TestModuleResolutionAcrossBatches(t *testing.T) {
 		paths   []string
 		sources []string
 	}{
+		{"nested-members", []string{"z.ts", "a.ts", "client.ts", "more.ts"}, []string{
+			"export class Work { constructor() {} run() {} }", "export {Work} from './z'",
+			"import {Work} from './a'; export function start(){const w = new Work(); w.run()}", "export const extra = 1",
+		}},
 		{"reexport-cycle", []string{"app.ts", "api.ts", "mid.ts", "impl.ts"}, []string{
 			"import {run} from './api'; export function start(){run()}",
 			"export * from './mid'", "export * from './api'; export * from './impl'", "export function run() {}",
