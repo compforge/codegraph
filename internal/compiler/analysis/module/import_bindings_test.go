@@ -47,9 +47,9 @@ func TestIncrementalImportTargets(t *testing.T) {
 	state := new(ir.ExportSolution)
 	f := namedImport("app.ts")
 	item := ir.ModuleItems(f)[0]
-	link := func(rules ...ir.ExportRule) moduleBinder {
+	link := func(source ir.Facts, rules ...ir.ExportRule) moduleBinder {
 		t.Helper()
-		g := importGraph(t, f)
+		g := importGraph(t, source)
 		g.Preparation.Incremental.Exports = state
 		for _, r := range rules {
 			if err := g.AddExport(r, 20); err != nil {
@@ -59,25 +59,30 @@ func TestIncrementalImportTargets(t *testing.T) {
 		if err := binding.LinkExports(t.Context(), g, 20); err != nil {
 			t.Fatal(err)
 		}
-		g.Index.ResolveModule(f, 0, ir.ModuleMatch{Documents: []string{key.Path}})
+		g.Index.ResolveModule(source, 0, ir.ModuleMatch{Documents: []string{key.Path}})
 		return moduleBinder{ctx: t.Context(), namespaces: &NamespaceIndex{Index: g.Index, policy: importPolicy{confidence: ir.Exact}}, limit: 1}
 	}
 	bind := func(b moduleBinder, confidence ir.Confidence) ir.BoundImport {
 		t.Helper()
 		b.namespaces.policy = importPolicy{confidence: confidence}
-		v, err := b.bindImport(f, item)
+		source := b.namespaces.Files[f.Path]
+		item := b.namespaces.ModuleItems[f.Path][0]
+		v, failure, err := b.bindImport(source, item)
 		if err != nil {
 			t.Fatal(err)
 		}
+		b.namespaces.RecordImportBinding(item.Ref, v, failure)
 		return v
 	}
-	if v := bind(link(spare), ir.Constrained); v.Failure != "export_not_bound" {
-		t.Fatal(v)
+	missing := link(f, spare)
+	bind(missing, ir.Constrained)
+	if got := missing.namespaces.Nodes[item.Ref].ImportFailure(); got != "export_not_bound" {
+		t.Fatal(got)
 	}
-	first := link(api)
+	first := link(f, api)
 	exact := bind(first, ir.Exact)
 	weak := bind(first, ir.Constrained)
-	next := link(api, spare)
+	next := link(f, api, spare)
 	if v := bind(next, ir.Constrained); v.Targets != weak.Targets || v.Targets.Values[0].Confidence != ir.Constrained {
 		t.Fatal(v)
 	}
@@ -87,22 +92,22 @@ func TestIncrementalImportTargets(t *testing.T) {
 	if v := bind(next, ir.Exact); v.Targets != exact.Targets || v.Targets.Values[0].Confidence != ir.Exact {
 		t.Fatal(v)
 	}
-	item.TypeOnly = true
-	typed := bind(next, ir.Constrained)
-	next.namespaces.BoundImports = map[ir.Ref]ir.BoundImport{item.Ref: typed}
-	if values, _, err := next.itemTargets(item.Ref, "", false, valueDeclarations); err != nil || len(values) != 0 {
+	typeOnly := namedImport(f.Path)
+	typeOnly.Imports[0].Bindings[0].TypeOnly = true
+	typed := link(typeOnly, api, spare)
+	bind(typed, ir.Constrained)
+	if values, _, err := typed.itemTargets(item.Ref, "", false, valueDeclarations); err != nil || len(values) != 0 {
 		t.Fatal(values, err)
 	}
-	if types, _, err := next.itemTargets(item.Ref, "", false, typeDeclarations); err != nil || len(types) != 1 {
+	if types, _, err := typed.itemTargets(item.Ref, "", false, typeDeclarations); err != nil || len(types) != 1 {
 		t.Fatal(types, err)
 	}
-	item.TypeOnly = false
 	next.limit = 0
-	if _, err := next.bindImport(f, item); !errors.Is(err, ir.ErrEdgeLimit) {
+	if _, _, err := next.bindImport(f, item); !errors.Is(err, ir.ErrEdgeLimit) {
 		t.Fatal("cached targets bypassed lookup limit", err)
 	}
 	api.Declaration = ir.DeclarationRef(key.Path, 1)
-	replaced := bind(link(api, spare), ir.Constrained)
+	replaced := bind(link(f, api, spare), ir.Constrained)
 	if replaced.Targets.Values[0].Declaration != 1 || weak.Targets.Values[0].Declaration != 0 {
 		t.Fatal("stale or mutated import targets")
 	}
@@ -124,7 +129,7 @@ func TestImportRouteChanges(t *testing.T) {
 	bind := func(paths ...string) *ir.BindingTargets {
 		t.Helper()
 		x.ResolveModule(f, 0, ir.ModuleMatch{Documents: paths})
-		got, err := b.bindImport(f, item)
+		got, _, err := b.bindImport(f, item)
 		if err != nil || got.Targets == nil || len(got.Targets.Declarations) != len(paths) {
 			t.Fatalf("paths=%v targets=%v err=%v", paths, got.Targets, err)
 		}
@@ -152,16 +157,18 @@ func TestForwardedImportEnvironment(t *testing.T) {
 			e.environment.Modules = map[string]map[string]pkg.DeclarationBinding{"sdk": {"run": {Value: "fn"}}}
 		}
 		x.Resolution.External = map[string]ir.ExternalUses{f.Path: e}
-		got, err := b.bindImport(f, item)
+		got, failure, err := b.bindImport(f, item)
 		if err != nil {
 			t.Fatal(err)
 		}
+		x.RecordImportBinding(item.Ref, got, failure)
+		reason := x.Nodes[item.Ref].ImportFailure()
 		if visible {
-			if got.Failure != "" || e.forwarded[item.Site] != origin {
-				t.Fatal("lost external contract", got)
+			if reason != "" || e.forwarded[item.Site] != origin {
+				t.Fatal("lost external contract", reason)
 			}
-		} else if got.Failure != "external_reexport" {
-			t.Fatal(got)
+		} else if reason != "external_reexport" {
+			t.Fatal("missing external boundary", reason)
 		}
 	}
 }
@@ -197,13 +204,12 @@ func BenchmarkImportBindings(b *testing.B) {
 					*existing = ir.ExportBinding{BindingTargets: existing.BindingTargets}
 				}
 				for i := 1; i <= waves; i++ {
-					ns.BoundImports = make(map[ir.Ref]ir.BoundImport)
 					for n, f := range files[:i*batchSize] {
-						bound, err := binder.bindImport(f, items[n])
+						bound, failure, err := binder.bindImport(f, items[n])
 						if err != nil {
 							b.Fatal(err)
 						}
-						ns.BoundImports[items[n].Ref] = bound
+						ns.RecordImportBinding(items[n].Ref, bound, failure)
 					}
 				}
 			}

@@ -17,7 +17,7 @@ type DiscoveryInputs struct {
 	References []ReferenceInput
 
 	// Only unique visible imports are recorded, keyed by the original ordinal.
-	CallImports, ReferenceImports map[int]DirectImport
+	CallImports, ReferenceImports map[int]*Ref
 
 	// Derived from Graph.Bindings in binding order, rebuilt on resume.
 	BindingIndices []int
@@ -49,12 +49,6 @@ func (g *Graph) IndexReferenceBinding(i int) {
 		origin = pkg.OriginRepository
 	}
 	inputs.References[b.Reference].SetOrigin(origin)
-}
-
-// DirectImport preserves the visible source item even when its target is missing.
-type DirectImport struct {
-	Item    *Ref
-	Failure string
 }
 
 // Keep this table pointer-free. Even omitted references retain an ordinal.

@@ -108,9 +108,10 @@ func TestDeferredReceiverLookupLimit(t *testing.T) {
 	hint := ir.CallTarget{Kind: "method", Name: "run", ReceiverType: "Box", Module: "lib"}
 	f := ir.Facts{Path: "use.ts", Lexical: ir.NewScopeFacts(30).BeginAnalysis(), Calls: []ir.Call{{Name: "run", NameSpan: name, Receiver: "box", Targets: []ir.CallTarget{hint}}}}
 	f.Lexical.Add(ir.Binding{Name: "lib", Kind: "import", Target: -1, Span: ir.Span{Start: 1, End: 4}})
-	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
+	f.Imports = []ir.Import{{Path: "lib", Bindings: []ir.ImportBinding{{Form: ir.FormNamespace, Local: "lib"}}}}
+	g := importGraph(t, f)
 	g.Calls[f.Path] = []ir.CallSite{{Owner: -1}}
-	g.Index.BoundImports = map[ir.Ref]ir.BoundImport{ir.ImportItemRef(f.Path, 0, 0): {Namespace: &ir.NamespaceImport{Modules: []string{"a.ts", "b.ts"}, Confidence: ir.Exact}}}
+	g.Index.RecordImportBinding(ir.ImportItemRef(f.Path, 0, 0), ir.BoundImport{Namespace: &ir.NamespaceImport{Modules: []string{"a.ts", "b.ts"}, Confidence: ir.Exact}}, "")
 	g.Index.Exports = ir.ExportTable{}
 	for _, path := range []string{"a.ts", "b.ts"} {
 		g.Index.Exports[ir.ExportKey{Path: path, Name: "Box"}] = &ir.ExportBinding{BindingTargets: ir.BindingTargets{Values: []ir.BindingTarget{{Ref: ir.DeclarationRef("model.ts", 0), Confidence: ir.Exact}}}}

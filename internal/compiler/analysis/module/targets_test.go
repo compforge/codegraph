@@ -64,7 +64,7 @@ func TestStatementResolutionLifetime(t *testing.T) {
 		if len(row.Failures) != 0 {
 			t.Fatal("name failure leaked from the previous batch")
 		}
-		x.RecordImportFailure(f.Path, items[1], ir.Span{}, "export_not_bound")
+		x.RecordImportBinding(items[1].Ref, ir.BoundImport{}, "export_not_bound")
 		g.FinishPreparation()
 		if len(row.Match().Documents) != 0 || row.Failures[1].Name != "bar" || row.Status != ir.ModuleResolved {
 			t.Fatalf("unexpected retained resolution: %+v", row)

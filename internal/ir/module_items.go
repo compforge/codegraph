@@ -26,12 +26,14 @@ type ImportDemand []bool
 
 func (d ImportDemand) Includes(ordinal int) bool { return d == nil || d[ordinal] }
 
-// ModuleBinding records the source spelling. A solve can attach a statement
-// decision to a private copy. Local exports have no import site, and an import
-// without a named binding has a negative binding ordinal.
+// ModuleBinding records the source spelling. Each solve attaches the shared
+// statement decision and per-name targets to a private copy of the binding.
+// Local exports have no import site. Imports without a named binding
+// have a negative binding ordinal.
 type ModuleBinding struct {
 	Site                                                   ImportSite
 	module                                                 *ModuleResolution
+	bound                                                  *BoundImport
 	Specifier, ImportedName, LocalName, ExportedName, Form string
 	TypeOnly                                               bool
 }
@@ -232,9 +234,35 @@ func (x *Index) namespaceImport(path string, ref Ref) bool {
 // +link=component://docs/compiler/README.md
 type BoundImport struct {
 	Targets   *BindingTargets
-	Failure   string // Failure of this named import, before looking up uses.
 	Namespace *NamespaceImport
-	TypeOnly  bool
+}
+
+// BoundImport borrows this item's lookup targets until FinishPreparation.
+// A local export or a binding that has not been analyzed has no such result.
+func (n Node) BoundImport() *BoundImport {
+	if n.Binding == nil {
+		return nil
+	}
+	return n.Binding.bound
+}
+
+// +spec=Only the solve-local copy of the source item may hold targets.
+// The statement retains the name failure after preparation and across checkpoints.
+// +link=component://docs/ir/README.md#导入完整性
+func (x *Index) RecordImportBinding(ref Ref, bound BoundImport, failure string) {
+	n := x.Nodes[ref]
+	b := n.Binding
+	b.bound = &bound
+	row := b.module
+	if failure == "" {
+		delete(row.Failures, b.Site.Binding)
+		return
+	}
+	if row.Failures == nil {
+		row.Failures = make(map[int]importFailure)
+	}
+	span := x.Files[n.Location.Path].Imports[b.Site.Import].Bindings[b.Site.Binding].Span
+	row.Failures[b.Site.Binding] = importFailure{Name: b.ImportedName, Span: span, Reason: failure}
 }
 
 // NamespaceImport defers member lookup until a use supplies the name.

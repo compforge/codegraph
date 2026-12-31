@@ -40,7 +40,8 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 					}
 
 					c.Scope.Resolution.External, c.Index.Resolution.External = nil, nil
-					c.Index.DirectImports, c.Index.BoundImports = nil, nil
+					c.Index.DirectImports = nil
+					c.FinishPreparation()
 				}
 			}
 			if !prepared {

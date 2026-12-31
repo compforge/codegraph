@@ -270,11 +270,11 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 			if len(b.Items) != 1 || b.Items[0].Ref != ir.ImportItemRef("bridge.ts", 0, 0) || len(b.Values) != 1 || b.Values[0].Path != "impl.tsx" || !slices.Equal(b.Declarations, b.Values) {
 				t.Fatalf("navigation and terminal: %+v", b)
 			}
-			if len(c.Index.BoundImports) != 0 || len(importTargets(c.Index, ir.DocumentRef("app.js"))) != 0 {
+			if c.Index.Nodes[ir.ImportItemRef("app.js", 0, 0)].BoundImport() != nil || len(importTargets(c.Index, ir.DocumentRef("app.js"))) != 0 {
 				t.Fatal("linking already published an import")
 			}
 		case "imports":
-			b := c.Index.BoundImports[ir.ImportItemRef("app.js", 0, 0)].Targets
+			b := c.Index.Nodes[ir.ImportItemRef("app.js", 0, 0)].BoundImport().Targets
 			if b == nil || b != &c.Index.Exports[ir.ExportKey{Path: "bridge.ts", Name: "run"}].BindingTargets {
 				t.Fatal("exact import did not borrow export targets")
 			}
@@ -286,6 +286,33 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 	sites := callUses(c.Graph, "app.js")
 	if len(sites) != 1 || len(sites[0].Bindings) != 1 || sites[0].Bindings[0].Target.Path != "impl.tsx" {
 		t.Fatalf("call did not follow re-export: %+v", sites)
+	}
+}
+
+// +case=The two names share a module, but only the missing name owns a
+// failure. Discovery can read it after the target sets have been released.
+// +link=component://docs/ir/README.md#导入完整性
+func TestImportBindingLifetime(t *testing.T) {
+	c := startProgram(t, map[string]string{
+		"api.ts": "export function run() {}",
+		"app.ts": "import {run, missing} from './api'; run(); missing()",
+	})
+	if err := c.run(t.Context(), c.preparationPhases()); err != nil {
+		t.Fatal(err)
+	}
+	run, missing := ir.ImportItemRef("app.ts", 0, 0), ir.ImportItemRef("app.ts", 0, 1)
+	targets := c.Index.Nodes[run].BoundImport()
+	if targets == nil || targets.Targets != &c.Index.Exports[ir.ExportKey{Path: "api.ts", Name: "run"}].BindingTargets {
+		t.Fatal("import lost its export targets")
+	}
+	c.FinishPreparation()
+	for _, ref := range []ir.Ref{run, missing} {
+		if c.Index.Nodes[ref].BoundImport() != nil {
+			t.Fatal("retained temporary binding", ref)
+		}
+	}
+	if c.Index.Nodes[run].ImportFailure() != "" || c.Index.Nodes[missing].ImportFailure() != "export_not_bound" {
+		t.Fatal("lost or shared a name failure")
 	}
 }
 

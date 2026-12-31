@@ -41,7 +41,7 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			site := &g.Calls[path][i]
 			c := f.Calls[site.Ordinal]
 			direct := directImport(g.Index, f, c.Name, c.Receiver, c.NameSpan, ir.ValueSpace, c.Imported)
-			recordImport(g.Index, &inputs.CallImports, site.Ordinal, direct)
+			recordImport(&inputs.CallImports, site.Ordinal, direct)
 			site.Qualifier = g.Index.CallQualifier(f, c)
 			selected := g.Selections[ir.SourceLocation{Path: path, Span: c.CalleeSpan()}]
 			site.Origin = memberOrigin(selected, c.Name, pkg.Calls, site.Origin)
@@ -60,7 +60,7 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			site := &inputs.References[i]
 			site.Included = true
 			direct := directImport(g.Index, f, r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver), local == ir.NotApplicable)
-			recordImport(g.Index, &inputs.ReferenceImports, i, direct)
+			recordImport(&inputs.ReferenceImports, i, direct)
 			if site.Origin() == pkg.OriginUnknown {
 				origin := pkg.OriginUnknown
 				if external != nil {
@@ -86,14 +86,14 @@ func directImport(index *ir.Index, f ir.Facts, name, receiver string, span ir.Sp
 	return nil
 }
 
-func recordImport(index *ir.Index, items *map[int]ir.DirectImport, ordinal int, direct *ir.Ref) {
+func recordImport(items *map[int]*ir.Ref, ordinal int, direct *ir.Ref) {
 	if direct == nil {
 		return
 	}
 	if *items == nil {
-		*items = make(map[int]ir.DirectImport)
+		*items = make(map[int]*ir.Ref)
 	}
-	(*items)[ordinal] = ir.DirectImport{Item: direct, Failure: index.BoundImports[*direct].Failure}
+	(*items)[ordinal] = direct
 }
 
 // +spec=Only a unanimous union can classify a member without a repository

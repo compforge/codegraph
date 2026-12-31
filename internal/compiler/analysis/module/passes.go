@@ -15,9 +15,6 @@ type Rules struct {
 
 func (r Rules) Imports(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	ns := &NamespaceIndex{g.Index, r.Policy}
-	if ns.BoundImports == nil {
-		ns.BoundImports = make(map[Ref]ir.BoundImport)
-	}
 	files := g.Scope.Files
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {

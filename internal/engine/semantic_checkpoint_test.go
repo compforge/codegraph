@@ -251,8 +251,13 @@ export function run(s:string) {
 		if len(g.Calls[main]) != 3 || g.Calls[main][0].Callee == nil || g.Calls[main][0].Callee.Reason != "import_target_unknown" {
 			t.Fatalf("%s: missing callee binding: %+v", level, g.Calls[main])
 		}
-		if g.Scope.Resolution.External != nil || f.Lexical != nil || f.Values == nil || f.Values.Syntax != nil || g.Index.BoundImports != nil || !g.Resolution.Arguments.Empty() {
+		if g.Scope.Resolution.External != nil || f.Lexical != nil || f.Values == nil || f.Values.Syntax != nil || !g.Resolution.Arguments.Empty() {
 			t.Fatal("invalid call resolution inputs")
+		}
+		missing := ir.ImportItemRef(main, 0, 1)
+		node := g.Index.Nodes[missing]
+		if node.BoundImport() != nil || node.ImportFailure() != "export_not_bound" {
+			t.Fatal("checkpoint must retain the failure without temporary import targets")
 		}
 		for _, site := range g.Calls[main] {
 			if site.Unbound != ir.UncheckedCallee || len(site.Targets) != 0 {
@@ -283,7 +288,7 @@ export function run(s:string) {
 				continue
 			}
 			gap := g.Gaps[u.GapID-1]
-			if name == "missing" && (u.Direct == nil || gap.Reason != "import_target_unknown" || gap.ImportFailure != "export_not_bound") {
+			if name == "missing" && (u.Direct == nil || *u.Direct != missing || gap.Reason != "import_target_unknown" || gap.ImportFailure != "export_not_bound") {
 				t.Fatal(u, gap)
 			}
 			if name == "missing" || u.Form == pkg.UsesResource {

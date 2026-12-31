@@ -72,7 +72,6 @@ type Index struct {
 	ModuleItems   map[string][]ModuleItem
 	DirectImports map[SourceLocation]Ref // compiler-resolved import uses, including implicit namespace names
 	Exports       ExportTable
-	BoundImports  map[Ref]BoundImport
 	Nodes         map[Ref]Node
 	Roots         map[string]Ref
 	Gitlinks      map[string]Ref

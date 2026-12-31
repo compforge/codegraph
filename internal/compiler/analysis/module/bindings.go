@@ -134,8 +134,9 @@ func (b moduleBinder) importTargets(f ir.Facts, bs []ir.Binding, name string, qu
 }
 
 func (b moduleBinder) itemTargets(ref Ref, name string, qualified bool, space lookupSpace) ([]bindingTarget, ir.MatchState, error) {
-	bound, ok := b.namespaces.BoundImports[ref]
-	if !ok || space == valueDeclarations && bound.TypeOnly {
+	n := b.namespaces.Nodes[ref]
+	bound := n.BoundImport()
+	if bound == nil || space == valueDeclarations && n.Binding.TypeOnly {
 		return nil, ir.Unresolved, nil
 	}
 	targets := space.selectTargets(bound.Targets)
@@ -152,22 +153,22 @@ func (b moduleBinder) itemTargets(ref Ref, name string, qualified bool, space lo
 	return targets, b.namespaces.TargetState(targets), nil
 }
 
-func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport, error) {
+func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport, string, error) {
 	imp := f.Imports[item.Site.Import]
 	row := b.namespaces.ModuleResolution(f.Path, item.Site.Import)
 	paths := row.Match().Documents
 	confidence := b.namespaces.ImportConfidence(f, imp, len(paths))
-	bound := ir.BoundImport{TypeOnly: item.TypeOnly}
+	var bound ir.BoundImport
 	if item.Form == ir.FormNamespace {
 		bound.Namespace = &ir.NamespaceImport{Confidence: confidence}
 		// Python import a.b loads a.b but binds a. The loaded module
 		// proves neither the identity of a nor the members of a.
 		if b.namespaces.policy.NestedImport(imp) {
-			return bound, nil
+			return bound, "", nil
 		}
 		bound.Namespace.Modules = paths
 		if len(paths) > b.limit {
-			return bound, ErrEdgeLimit
+			return bound, "", ErrEdgeLimit
 		}
 		if len(paths) > 0 {
 			roots := make([]bindingTarget, len(paths))
@@ -175,11 +176,11 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 				roots[i] = bindingTarget{Ref: b.namespaces.Roots[p], Confidence: confidence}
 			}
 			bound.Targets = &ir.BindingTargets{Declarations: roots, Types: roots, QueriedValues: roots}
-			if !bound.TypeOnly {
+			if !item.TypeOnly {
 				bound.Targets.Values = roots
 			}
 		}
-		return bound, nil
+		return bound, "", nil
 	}
 	var binding *ir.ExportBinding
 	if len(paths) == 1 {
@@ -187,11 +188,11 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 		if binding != nil {
 			// Enforce the original lookup width even on a reused projection.
 			width := max(len(binding.Declarations), len(binding.Items), len(binding.Types), len(binding.QueriedValues))
-			if !bound.TypeOnly {
+			if !item.TypeOnly {
 				width = max(width, len(binding.Values))
 			}
 			if !b.fits(width) {
-				return bound, ErrEdgeLimit
+				return bound, "", ErrEdgeLimit
 			}
 			bound.Targets = b.namespaces.ImportTargets(binding, confidence)
 		}
@@ -199,27 +200,27 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 		var err error
 		bound.Targets, err = b.mergeImports(paths, confidence, item.ModuleBinding)
 		if err != nil {
-			return bound, err
+			return bound, "", err
 		}
 	}
 	if bound.Targets == nil || len(bound.Targets.Declarations) == 0 {
 		switch {
 		case row.Status == ir.ModuleDynamic:
-			bound.Failure = "dynamic_specifier"
+			return bound, "dynamic_specifier", nil
 		case len(paths) == 0:
-			bound.Failure = "module_not_loaded"
+			return bound, "module_not_loaded", nil
 		case len(paths) > 1:
-			bound.Failure = "ambiguous_module"
+			return bound, "ambiguous_module", nil
 		default:
 			if binding == nil {
 				binding = &ir.ExportBinding{}
 			}
 			if e, ok := b.namespaces.Resolution.External[f.Path].(*externalUses); !ok || !e.bindForwarded(item, binding) {
-				bound.Failure = b.exportFailure(paths[0], binding)
+				return bound, b.exportFailure(paths[0], binding), nil
 			}
 		}
 	}
-	return bound, nil
+	return bound, "", nil
 }
 
 // Multiple source modules require fresh deduplication across the full set.
@@ -270,18 +271,15 @@ func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, error) {
 		if item.Site.Binding < 0 || item.Form == ir.FormWildcard || b.namespaces.ModuleResolution(f.Path, item.Site.Import).Status == ir.ModuleExternal {
 			continue
 		}
-		bound, err := b.bindImport(f, item)
+		bound, failure, err := b.bindImport(f, item)
 		if err != nil {
 			return nil, err
 		}
-		b.namespaces.BoundImports[item.Ref] = bound
+		b.namespaces.RecordImportBinding(item.Ref, bound, failure)
 		if bound.Namespace != nil {
 			continue
 		}
 		span := f.Imports[item.Site.Import].Bindings[item.Site.Binding].Span
-		if bound.Failure != "" {
-			b.namespaces.RecordImportFailure(f.Path, item, span, bound.Failure)
-		}
 		basis := "named_import"
 		if item.Kind == "Export" {
 			basis = "re_export"

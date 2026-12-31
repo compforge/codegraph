@@ -33,9 +33,9 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 		"member document": func(_ *graphRecord, d *fileInputRecord) {
 			d.Selections = map[Span]selectionRecord{{}: {Kind: Union, Parts: []selectionRecord{{Kind: Union, Members: []MethodTarget{{BindingTarget: BindingTarget{Ref: DocumentRef(path), Confidence: Exact}}}}}}}
 		},
-		"call import": func(_ *graphRecord, d *fileInputRecord) { d.CallImports = map[int]DirectImport{0: {Item: &target}} },
+		"call import": func(_ *graphRecord, d *fileInputRecord) { d.CallImports = map[int]*Ref{0: &target} },
 		"reference import": func(_ *graphRecord, d *fileInputRecord) {
-			d.ReferenceImports = map[int]DirectImport{1: {Item: &target}}
+			d.ReferenceImports = map[int]*Ref{1: &target}
 		},
 		"missing reference": func(_ *graphRecord, d *fileInputRecord) { d.References = nil },
 		"reference owner":   func(_ *graphRecord, d *fileInputRecord) { d.References[0].Owner = 3 },

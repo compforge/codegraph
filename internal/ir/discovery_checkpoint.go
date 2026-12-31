@@ -15,7 +15,7 @@ import (
 type fileInputRecord struct {
 	Path                          string
 	Rules                         DiscoveryRules
-	CallImports, ReferenceImports map[int]DirectImport
+	CallImports, ReferenceImports map[int]*Ref
 	ConversionCount               int
 	Calls                         []callRecord
 	References                    []referenceRecord
@@ -290,7 +290,7 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 		inputs.References[i] = ReferenceInput{Included: ref.Included, origin: ref.Origin}
 	}
 	for i, direct := range d.ReferenceImports {
-		if i < 0 || i >= len(d.References) || !d.References[i].Included || !validImport(direct.Item) {
+		if i < 0 || i >= len(d.References) || !d.References[i].Included || !validImport(direct) {
 			return fmt.Errorf("invalid direct import for reference %d", i)
 		}
 	}
@@ -313,7 +313,7 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 			return fmt.Errorf("invalid namespace qualifier for call %d", c.Ordinal)
 		}
 		if direct, ok := d.CallImports[c.Ordinal]; ok {
-			if c.Qualifier != nil || !validImport(direct.Item) {
+			if c.Qualifier != nil || !validImport(direct) {
 				return fmt.Errorf("invalid direct import for call %d", c.Ordinal)
 			}
 			imports++
