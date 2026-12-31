@@ -11,6 +11,27 @@ Frontend 在 `ir.Facts` 中记录源码事实，Compiler 在同一套表示中�
 [NodeKind 与 RelationKind](../backend/kinds.md#nodekind-与-relationkind) 体现了共享 IR 能够区分并交给消费者的语义。
 判断一项中间事实需要保留多久，要看后续 Pass、Scheduler 和 Backend 还会用它回答什么问题。
 
+## 共享分析进展
+
+Semantic IR 最初用统一的模型描述各语言的声明、导入和调用。随着分析按批次推进，
+Frontend、Compiler 和 Scheduler 还需要知道哪些关系已经得到证明，哪些证据仍然缺失。
+**Semantic Graph 用节点、边及其属性共享已知事实，用各 Kind 的完整性规则表达分析进展。**
+同一事实可以先作为属性存在，等到目标确定后再形成有端点的边。
+
+以 [TypeScript 的 `store.save()`](../../tests/cases/testdata/typescript/calls/namespace-callees/) 为例。
+Frontend 记录 `store` 的位置和命名空间导入，Compiler 检查可见性后，把导入项记为调用的 `Use.Qualifier`。
+这份证据能回答“从哪里找”，调用目标还要由成员解析证明。
+
+| 本轮已知事实 | 完整性检查 | 下一步 |
+|---|---|---|
+| `store` 指向导入项，模块尚未加入 | 调用缺 `missing_target`，导入缺 `missing_module` | Scheduler 优先读取该导入的候选文档 |
+| 模块已加入，找不到 `save` | 调用仍有目标缺口，模块缺口已消失 | 撤销该导入的调度加票 |
+| 已绑定到导出的 `save` | 调用目标缺口消失 | Backend 可发布指向 `save` 的 `calls` 边 |
+
+各组件按职责贡献和检查事实。Compiler 依据当前分析级别计算元素的 [Gaps 和 Level](#语义完整性)，
+Engine 将成功发布的结果按查询目标交给 Scheduler。Scheduler 只需要导入位置就能调整顺序。
+局部变量、SDK 对象和 Pass 的工作表可以留在产生它们的组件内。
+
 ## 语言特有语义何时进入共享 IR
 
 每当共享分析需要一项事实时，Frontend 就将已有的语言证据转换成该阶段能直接使用的表示（lowering）。
@@ -126,7 +147,8 @@ O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复
 
 [调度查询](../../internal/ir/resolution.go)按语句查询 `missing_module`。例如上面的 `lib.ts` 未加入时，
 两个名字对应一次模块缺口。补齐模块后，即使 `bar` 仍然无法绑定，Scheduler 也会撤销这次加票。
-[直接调用查询](../engine.md#按声明查找直接调用)还通过 `Use.Direct` 找到导入项，从共享的模块记录取得整条导入语句的位置。
+[直接调用查询](../engine.md#按声明查找直接调用)从 `Use.Direct` 或 `Use.Qualifier` 找到导入项，再从共享的模块记录取得语句位置。
+`Direct` 表示使用位置直接绑定到的源码项，能产生 `binds_to`。`Qualifier` 只说明成员调用的限定符来自哪个命名空间。
 [验证示例](../../tests/cases/testdata/typescript/imports/partial-binding/)保留了这种部分绑定下的调用关系。
 `Result.Findings()` 在读取时生成导入诊断，并保留其他语义使用位置已有的 `GapID`。
 

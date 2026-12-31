@@ -54,6 +54,7 @@ func (v View) Gaps() iter.Seq[Gap] { return findings(v.gaps, v.imports) }
 
 func (u Use) detached() Use {
 	u.Direct = detached(u.Direct)
+	u.Qualifier = detached(u.Qualifier)
 	u.Bindings = slices.Clone(u.Bindings)
 	for i, b := range u.Bindings {
 		u.Bindings[i].Location = detached(b.Location)

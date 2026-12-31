@@ -166,6 +166,32 @@ func (x *Index) LocalImport(f Facts, name string, span Span, space BindingSpace)
 	return Ref{}, false
 }
 
+// CallQualifier identifies the import at the receiver token of a module
+// selector. A local object with the same name supplies no module evidence.
+// +spec=Only a visible namespace binding qualifies a call. Do not promote
+// methods of imported values or infer package ownership from spelling.
+// +link=component://docs/ir/README.md#共享分析进展
+func (x *Index) CallQualifier(f Facts, call Call) *Ref {
+	if call.Receiver == "" || call.ComputedReceiver {
+		return nil
+	}
+	receiver, ok := f.MemberReceivers[call.NameSpan]
+	if !ok {
+		return nil
+	}
+	ref, ok := x.LocalImport(f, call.Receiver, receiver, ValueSpace)
+	if !ok || !x.namespaceImport(f.Path, ref) {
+		return nil
+	}
+	return &ref
+}
+
+func (x *Index) namespaceImport(path string, ref Ref) bool {
+	n := x.Nodes[ref]
+	return n.NodeKind == pkg.Import && n.Location != nil && n.Location.Path == path &&
+		n.Binding != nil && n.Binding.Form == FormNamespace && !n.Binding.TypeOnly
+}
+
 // BoundImport keeps the immediate navigation targets and the declarations
 // reachable through one source item. Namespace members are queried on demand.
 // +spec=Compilation never writes resolved endpoints back into cached file facts.

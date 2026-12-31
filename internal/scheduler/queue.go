@@ -15,6 +15,8 @@ type queue struct {
 	allowed       func(string) bool
 	// A nil entry reserves a root or a path already selected for reading.
 	candidates map[string]*candidate
+	// A manifest may reveal candidates in a later wave of the same batch.
+	calleeImports map[Site]bool
 }
 
 // OrderDocuments puts preferred documents first, in first occurrence order.

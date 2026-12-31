@@ -1,0 +1,12 @@
+description = "A package-qualified call prioritizes its package ahead of a blank import"
+diagnostics = []
+
+[[relations]]
+source = "main.go#Run"
+kind = "calls"
+expression = "store.Save()"
+targets = ["store/save.go#Save"]
+
+[[callees]]
+source = "main.go#Run"
+reads = ["main.go", "go.mod", "store/save.go", "init/init.go"]

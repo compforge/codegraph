@@ -32,6 +32,7 @@ type declarationInput struct {
 }
 
 type callRecord struct {
+	Qualifier                                    *Ref
 	Ordinal, Owner                               int
 	NameSpan, CalleeExpression                   Span
 	TypeArguments                                []Span
@@ -103,7 +104,7 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 				return fmt.Errorf("%s: call %d already resolved", path, site.Ordinal)
 			}
 			c := f.Calls[site.Ordinal]
-			d.Calls[i] = callRecord{Ordinal: site.Ordinal, Owner: site.Owner, Origin: site.Origin, Excluded: site.Excluded,
+			d.Calls[i] = callRecord{Ordinal: site.Ordinal, Qualifier: site.Qualifier, Owner: site.Owner, Origin: site.Origin, Excluded: site.Excluded,
 				NameSpan: c.NameSpan, CalleeExpression: c.CalleeExpression, TypeArguments: c.TypeArguments, Hints: c.Targets,
 				Imported: c.Imported, Blocked: c.Blocked, Builtin: c.Builtin, ComputedReceiver: c.ComputedReceiver}
 		}
@@ -308,8 +309,11 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 			return fmt.Errorf("callee outside call %d", c.Ordinal)
 		}
 		last = c.Ordinal
+		if c.Qualifier != nil && (syntax.Receiver == "" || c.ComputedReceiver || !g.Index.namespaceImport(f.Path, *c.Qualifier)) {
+			return fmt.Errorf("invalid namespace qualifier for call %d", c.Ordinal)
+		}
 		if direct, ok := d.CallImports[c.Ordinal]; ok {
-			if !validImport(direct.Item) {
+			if c.Qualifier != nil || !validImport(direct.Item) {
 				return fmt.Errorf("invalid direct import for call %d", c.Ordinal)
 			}
 			imports++
@@ -317,7 +321,7 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 		if c.Origin != "" && c.Origin != pkg.OriginUnknown && !c.Origin.OutsideRepository() || c.Excluded && !c.Origin.OutsideRepository() {
 			return fmt.Errorf("invalid call origin %d", c.Ordinal)
 		}
-		calls[i] = CallSite{Ordinal: c.Ordinal, Owner: c.Owner, Origin: c.Origin, Excluded: c.Excluded, Callee: g.CalleeAt(f.Path, callee)}
+		calls[i] = CallSite{Ordinal: c.Ordinal, Qualifier: c.Qualifier, Owner: c.Owner, Origin: c.Origin, Excluded: c.Excluded, Callee: g.CalleeAt(f.Path, callee)}
 		g.EvaluateCall(&calls[i])
 	}
 	if imports != len(d.CallImports) {

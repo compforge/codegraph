@@ -42,6 +42,7 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			c := f.Calls[site.Ordinal]
 			direct := directImport(g.Index, f, c.Name, c.Receiver, c.NameSpan, ir.ValueSpace, c.Imported)
 			recordImport(g.Index, &inputs.CallImports, site.Ordinal, direct)
+			site.Qualifier = g.Index.CallQualifier(f, c)
 			selected := g.Selections[ir.SourceLocation{Path: path, Span: c.CalleeSpan()}]
 			site.Origin = memberOrigin(selected, c.Name, pkg.Calls, site.Origin)
 		}

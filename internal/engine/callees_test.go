@@ -140,26 +140,53 @@ export function notify() { send() }`
 // side-effect import. Full coverage must still include that import.
 // +link=component://docs/engine.md#按声明查找直接调用
 func TestSessionCalleesPriority(t *testing.T) {
-	const main = "import './init'; import {save as write} from './store'; export function run(){write()}"
-	files := map[string]string{"main.ts": main, "init.ts": "export {}", "store.ts": "export function save(){}"}
-	req := analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "run()"))}}
-	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
-		t.Run(string(level), func(t *testing.T) {
-			s, src := dependencySession(t, files, nil, Options{Level: level, MaxDocuments: 2})
-			g, r, err := s.Analyze(t.Context(), req)
-			if !errors.Is(err, ErrBuildBudget) || r.Status != analysis.Partial || !slices.Equal(src.reads, []string{"main.ts", "store.ts"}) || !slices.Equal(r.Pending, []string{"init.ts"}) {
-				t.Fatalf("reads=%v pending=%v status=%s err=%v", src.reads, r.Pending, r.Status, err)
-			}
-			calls := g.RelationsFrom(r.SubjectID, pkg.Calls)
-			if len(calls) != 1 {
-				t.Fatalf("missing call: %v", calls)
-			}
-			all, _ := dependencySession(t, files, nil, Options{Level: level})
-			full, report, err := all.Analyze(t.Context(), req)
-			if err != nil || report.Status != analysis.Complete || len(report.Documents) != 3 || !reflect.DeepEqual(calls, full.RelationsFrom(report.SubjectID, pkg.Calls)) {
-				t.Fatalf("complete request: documents=%v status=%s err=%v", report.Documents, report.Status, err)
-			}
-		})
+	const namespace = "import './init'; import * as store from './store'; "
+	const header = "package app\nimport _ \"example.org/demo/init\"\n"
+	const pkgImport = header + "import \"example.org/demo/store\"\n"
+	for _, tc := range []struct {
+		name, entry, source string
+		shadowed            bool
+	}{
+		{"named alias", "main.ts", "import './init'; import {save as write} from './store'; export function run(){write()}", false},
+		{"namespace", "main.ts", namespace + "export function run(){store.save()}", false},
+		{"package", "main.go", pkgImport + "func Run(){store.Save()}", false},
+		{"package alias", "main.go", header + "import db \"example.org/demo/store\"\nfunc Run(){db.Save()}", false},
+		{"shadowed namespace", "main.ts", namespace + "export function run(store: {save: () => void}){store.save()}", true},
+		{"shadowed package", "main.go", pkgImport + "func Run(store struct{Save func()}){store.Save()}", true},
+	} {
+		root, init, store, module := "run(", "init.ts", "store.ts", ""
+		files := map[string]string{tc.entry: tc.source}
+		if tc.entry == "main.go" {
+			root, init, store, module = "Run(", "init/x.go", "store/x.go", "example.org/demo"
+			files[init], files[store] = "package initpkg", "package store\nfunc Save(){}"
+		} else {
+			files[init], files[store] = "export {}", "export function save(){}"
+		}
+		req := analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot(tc.entry, strings.Index(tc.source, root))}}
+		next, pending, want := store, init, 1
+		if tc.shadowed {
+			next, pending, want = init, store, 0
+		}
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
+			t.Run(tc.name+"/"+string(level), func(t *testing.T) {
+				opts := Options{Level: level, ModulePath: module, MaxDocuments: 2}
+				s, src := dependencySession(t, files, nil, opts)
+				g, r, err := s.Analyze(t.Context(), req)
+				if !errors.Is(err, ErrBuildBudget) || r.Status != analysis.Partial || !slices.Equal(src.reads, []string{tc.entry, next}) || !slices.Equal(r.Pending, []string{pending}) {
+					t.Fatalf("reads=%v pending=%v status=%s err=%v", src.reads, r.Pending, r.Status, err)
+				}
+				calls := g.RelationsFrom(r.SubjectID, pkg.Calls)
+				if len(calls) != want {
+					t.Fatalf("got %v, want %d calls", calls, want)
+				}
+				opts.MaxDocuments = 3
+				all, _ := dependencySession(t, files, nil, opts)
+				full, report, err := all.Analyze(t.Context(), req)
+				if err != nil || report.Status != analysis.Complete || len(report.Documents) != 3 || !reflect.DeepEqual(calls, full.RelationsFrom(report.SubjectID, pkg.Calls)) {
+					t.Fatalf("complete request: documents=%v status=%s err=%v", report.Documents, report.Status, err)
+				}
+			})
+		}
 	}
 }
 

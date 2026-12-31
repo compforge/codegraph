@@ -104,3 +104,71 @@ func TestImportLevels(t *testing.T) {
 		})
 	}
 }
+
+// +case=The import qualifies the member lookup across both restore boundaries.
+// Only the qualifier token itself can navigate to the namespace import.
+// +link=component://docs/ir/README.md#共享分析进展
+func TestCallQualifierEvidence(t *testing.T) {
+	ctx := t.Context()
+	docs := []Document{{Path: "main.ts", Content: []byte(`
+import * as store from "./store"
+import {client} from "./client"
+export function run() {
+    store.save()
+    client.send()
+    store["read"]()
+}`)}}
+	opts := Options{Level: analysis.O2}
+	check := func(t *testing.T, s *SemanticIR) {
+		t.Helper()
+		want := ir.ImportItemRef("main.ts", 0, 0)
+		var calls int
+		for u := range s.view.Uses("main.ts") {
+			if u.Form != pkg.Calls {
+				continue
+			}
+			calls++
+			name, _, _ := s.view.Syntax("main.ts", u.UseSite)
+			if name != "save" {
+				if u.Qualifier != nil {
+					t.Fatalf("%s qualified by %+v", name, *u.Qualifier)
+				}
+				continue
+			}
+			if u.Qualifier == nil || *u.Qualifier != want || u.Direct != nil || len(u.Bindings) != 0 {
+				t.Fatalf("unexpected call evidence %+v", u)
+			}
+			*u.Qualifier = ir.Ref{} // A borrowed view must not expose mutable evidence.
+		}
+		if calls != 3 {
+			t.Fatalf("got %d calls", calls)
+		}
+		g, err := s.Publish(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs := sourceReferences(g, pkg.Calls, "save")
+		if len(refs) != 1 || len(g.RelationsFrom(refs[0].ID, pkg.BindsTo)) != 0 {
+			t.Fatalf("unexpected member navigation %+v", refs)
+		}
+	}
+	s, err := Compile(ctx, "calls", docs, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, s)
+	var buf bytes.Buffer
+	if err := s.Encode(ctx, &buf); err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeSemanticIR(ctx, &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, decoded)
+	resumed, err := ResumeSemanticIR(ctx, bytes.NewReader(writeCheckpoint(t, "calls", docs, opts)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, resumed)
+}

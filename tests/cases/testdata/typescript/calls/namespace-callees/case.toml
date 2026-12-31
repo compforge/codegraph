@@ -1,0 +1,12 @@
+description = "A namespace call prioritizes its module ahead of a side-effect import"
+diagnostics = []
+
+[[relations]]
+source = "main.ts#run"
+kind = "calls"
+expression = "store.save()"
+targets = ["store.ts#save"]
+
+[[callees]]
+source = "main.ts#run"
+reads = ["main.ts", "store.ts", "init.ts"]
