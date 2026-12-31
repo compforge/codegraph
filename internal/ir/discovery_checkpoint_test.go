@@ -119,7 +119,7 @@ func TestCheckpointCallPlan(t *testing.T) {
 			r.Plans = []CallPlan{{Operations: []CallOperation{ResolveChecked, DispatchInterfaces}, Paths: g.Scope.Names}}
 		},
 		"wrong operands": func(r *resolutionRecord) {
-			r.Plans = []CallPlan{{Operations: []CallOperation{ResolveModule, BindInterfaceArguments}, Paths: g.Scope.Names}}
+			r.Plans = []CallPlan{{Operations: []CallOperation{ResolveModule, BindArguments, DispatchInterfaces}, Paths: g.Scope.Names}}
 		},
 		"flow":   func(r *resolutionRecord) { r.FlowSteps = 11 },
 		"types":  func(r *resolutionRecord) { r.TypeSteps = -1 },

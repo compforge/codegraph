@@ -218,7 +218,7 @@ JavaScript、TypeScript 和 TSX 共用一个编译单元，在同一轮查询中
 
 适配器用 `extension.Pipeline.Calls` 声明一组有序的 [CallOperation](../../internal/ir/call_plan.go)。
 例如 Python 只需要 `ResolveModule`。ECMAScript 在 `ResolveMutableMembers` 后依次运行 `BindArguments` 和 `DispatchValues`。
-Go 从 `ResolveChecked` 开始，`BindInterfaceArguments` 同时绑定普通实参和接口槽位，随后执行接口与回调分派。
+Go 在 `ResolveChecked` 后复用 `BindArguments`，随后执行 `DispatchInterfaces` 和 `DispatchCallbacks`。
 直接编译与检查点恢复都会校验操作的顺序和前置条件。已有操作可以[重新组合](../../internal/compiler/pipeline/compiler_test.go)，无需在 Pipeline 添加语言分支。
 
 语言可以只参与 calls。供其他阶段消费的语义事实写回图。语言级 Pipeline 中的 Pass 可以持有本轮私有的 SDK 对象。
@@ -276,8 +276,8 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 | [receiver operands](../../internal/compiler/analysis/modulecall/calls.go) | 名称查找、遮蔽和注解 | 接收者线索及查找宽度 |
 | [prepare discovery](../../internal/compiler/analysis/dependency/prepare.go) | 语言规则、绑定、词法遮蔽、分析计划、外部环境、成员选择及可见导入 | 按文档登记的规则、调用与引用来源、引用参与标记、直接导入项和导入失败原因 |
 | [calls](../../internal/compiler/analysis/binding/calls.go) | 已分类的调用、Go 函数候选或模块语言的名称与[局部值流](analysis.md#局部值流)、成员选择和[初始化证据](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
-| arguments | 直接目标、槽位和实参 | 各形参共享被调声明的[反向调用索引](../ir/README.md#反向调用索引)。Go 另按直接目标筛选接口实参并建立候选索引 |
-| [interface dispatch](../../internal/compiler/analysis/flow/interface_dispatch.go) | 契约调用、接口实参和接收者 | 保留契约目标，为兼容的接收者补充[可能的实现](analysis.md#接口实参分派) |
+| arguments | 直接目标、槽位和实参 | 各形参共享被调声明的[反向调用索引](../ir/README.md#反向调用索引)。同时检查有效接口槽位是否超过绑定前的证据额度 |
+| [interface dispatch](../../internal/compiler/analysis/flow/interface_dispatch.go) | 契约调用、接口实参和接收者 | 按契约方法临时索引候选，保留契约目标，为兼容的接收者补充[可能的实现](analysis.md#接口实参分派) |
 | [callback dispatch](../../internal/compiler/analysis/checkedcall/fields.go) | Go 的未解析调用、实参和直接字段初始化值 | 按稳定值来源[追踪回调](analysis.md#跨函数值流) |
 | [dispatch](../../internal/compiler/analysis/modulecall/dispatch.go) | JS / TS / TSX 的实参、写入、回调与[返回值来源](analysis.md#返回值来源) | 按调用上下文确定可能的函数目标 |
 | [discover uses](../../internal/compiler/analysis/dependency/discovery.go) | 原始语法项、调用与引用来源、候选、文档级规则和已确定的导入项 | Use、各候选的证据和已知角色、局部诊断 |
@@ -289,8 +289,8 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 `TypeConversion`，只有 `Input()` 进入调用解析。最终外层生成 `uses_type` 和 `TypeUse`，内层生成
 `calls` 和 `CallSite`。补料改变绑定时重建本轮语义图，先前发布的 Graph 保持不变。
 
-对于 `Run(Client{})`，若 `Run` 的参数是接口 `Sink`，实参 Pass 记录 `Client → Sink` 的实参证据。
-分派 Pass 根据这条证据给 `s.Send()` 补充 `Client.Send`，同时保留 `Sink.Send`。
+对于 `Run(Client{})`，若 `Run` 的参数是接口 `Sink`，Go Frontend 在图上记录 `Client → Sink` 的槽位和方法集证据。
+分派 Pass 确认直接调用的目标是唯一的包函数后，根据这条证据给 `s.Send()` 补充 `Client.Send`，同时保留 `Sink.Send`。
 这种对应无法证明具体实例流到特定调用，新增实现候选的置信度为 `speculative`。
 [阶段测试](../../internal/compiler/pipeline/passes_test.go) 在依赖关系生成前分别检查这些中间事实。
 

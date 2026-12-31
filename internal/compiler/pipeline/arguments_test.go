@@ -500,6 +500,17 @@ export function run(rows: Record<string, Row>) { const item = rows[key]; item?.s
 	}
 }
 
+func checkedApplication(t *testing.T, c *compilation, path string, index int) (ir.SourceLocation, ir.CheckedApplication) {
+	t.Helper()
+	site := c.Calls[path][index]
+	at := ir.SourceLocation{Path: path, Span: c.Scope.Files[path].Calls[site.Ordinal].Span}
+	app, ok := c.Resolution.Inputs.Checked.Applications[at]
+	if !ok {
+		t.Fatalf("missing application at %v", at)
+	}
+	return at, app
+}
+
 // +case=The SDK selects the contract before dispatch. A literal injection
 // specializes only its own parameter, and callbacks need a checked call.
 // +link=component://docs/frontend/go.md#语言能力与限制
@@ -523,20 +534,22 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 		}
 		switch step.name {
 		case "arguments":
-			args := c.Resolution.InterfaceDispatch.Arguments
-			if len(args) != 2 || args[0].Slot != 0 || args[1].Slot != 1 || c.Index.Nodes[args[1].Callee].Name != "Pair" {
-				t.Fatal(args)
+			at, app := checkedApplication(t, c, "use.go", 0)
+			injection = at
+			args := app.Slots
+			targets := c.Calls["use.go"][0].Targets
+			if len(args) != 2 || args[0].Slot != 0 || args[1].Slot != 1 || len(targets) != 1 || c.Index.Nodes[targets[0].Target].Name != "Pair" {
+				t.Fatal(args, targets)
 			}
-			injection = args[1].Site
-			receivers := c.Resolution.InterfaceDispatch.Calls["api.go"]
-			if len(receivers) != 1 || len(receivers[0].Receivers) != 1 ||
+			_, call := checkedApplication(t, c, "api.go", 0)
+			if len(call.Receivers) != 1 ||
 				args[0].ParameterInstance == 0 || args[0].ParameterInstance != args[1].ParameterInstance ||
 				args[0].OpenParameterType == 0 || args[0].OpenParameterType != args[1].OpenParameterType ||
 				args[0].ParameterOrigin == args[1].ParameterOrigin {
-				t.Fatal(args, receivers)
+				t.Fatal(args, call.Receivers)
 			}
-			recv := receivers[0].Receivers[0]
-			if recv.Instance != args[1].OpenParameterType || recv.ParameterOrigin != args[1].ParameterOrigin || len(args[1].Methods) != 1 {
+			recv := call.Receivers[0]
+			if recv.Instance != args[1].OpenParameterType || recv.ParameterOrigin != args[1].ParameterOrigin || len(c.Resolution.Inputs.Checked.MethodSets[args[1].MethodSet]) != 1 {
 				t.Fatal(args, recv)
 			}
 			calls := c.Calls["api.go"]
@@ -545,7 +558,7 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 			}
 		case "interface dispatch":
 			calls := c.Calls["api.go"]
-			if len(calls[0].Targets) != 2 || len(calls[1].Targets) != 0 || c.Resolution.InterfaceDispatch.Arguments != nil || c.Resolution.InterfaceDispatch.Calls != nil {
+			if len(calls[0].Targets) != 2 || len(calls[1].Targets) != 0 {
 				t.Fatal(calls)
 			}
 		case "callback dispatch":
@@ -597,20 +610,25 @@ func Setup(){ Accept[int](&Client[int]{}); Accept[Alias](&Client[Alias]{}); Acce
 		}
 		switch step.name {
 		case "arguments":
-			args := c.Resolution.InterfaceDispatch.Arguments
-			if len(args) != 3 || len(args[0].Methods) != 1 || len(args[1].Methods) != 1 || len(args[2].Methods) != 1 {
+			var args []ir.InterfaceSlot
+			for i := range 3 {
+				at, app := checkedApplication(t, c, "impl.go", i)
+				if i == 0 {
+					injection = at
+				}
+				if len(app.Slots) != 1 || len(c.Resolution.Inputs.Checked.MethodSets[app.Slots[0].MethodSet]) != 1 {
+					t.Fatal(app)
+				}
+				args = append(args, app.Slots[0])
+			}
+			if args[0].ParameterInstance != args[1].ParameterInstance || args[0].ParameterInstance == args[2].ParameterInstance || args[0].MethodSet != args[1].MethodSet {
 				t.Fatal(args)
 			}
-			if args[0].ParameterInstance != args[1].ParameterInstance || args[0].ParameterInstance == args[2].ParameterInstance || &args[0].Methods[0] != &args[1].Methods[0] {
-				t.Fatal(args)
+			_, call := checkedApplication(t, c, "api.go", 0)
+			if len(c.Calls["api.go"]) != 1 || c.Calls["api.go"][0].Ordinal != 1 || len(call.Receivers) != 1 || call.Receivers[0].Instance != args[0].ParameterInstance {
+				t.Fatal(call, c.Calls["api.go"])
 			}
-			injection = args[0].Site
-			calls := c.Resolution.InterfaceDispatch.Calls["api.go"]
-			if len(calls) != 1 || calls[0].CallIndex != 0 || c.Calls["api.go"][0].Ordinal != 1 || len(calls[0].Receivers) != 1 || calls[0].Receivers[0].Instance != args[0].ParameterInstance {
-				t.Fatal(calls, c.Calls["api.go"])
-			}
-			// The shared step only needs direct targets and the projected facts.
-			c.Scope.Files = nil
+			// Only the classified site's syntax ordinal and checked operands are needed.
 			c.Selections = nil
 			c.Bindings = nil
 		case "interface dispatch":
@@ -641,6 +659,13 @@ func Run() {}
 func Boot(){ Accept[int](Worker{}, Run); Accept[string](Worker{}, Run); Accept[bool](Worker{}, Run) }`,
 	})
 	for _, step := range c.passes() {
+		if step.name == "interface dispatch" {
+			var limit *ir.LimitError
+			if err := step.run(t.Context()); !errors.As(err, &limit) || limit.Resource != "Evidence" {
+				t.Fatalf("expected evidence limit during interface dispatch, got %v", err)
+			}
+			return
+		}
 		if step.name != "arguments" {
 			if err := step.run(t.Context()); err != nil {
 				t.Fatal(step.name, err)
@@ -651,17 +676,12 @@ func Boot(){ Accept[int](Worker{}, Run); Accept[string](Worker{}, Run); Accept[b
 		// The second specialization would need a fourth.
 		remaining := c.Remaining(c.limits.Evidence - c.Index.EvidenceCount)
 		c.limits.Evidence -= remaining - 6
-		var limit *ir.LimitError
-		if err := step.run(t.Context()); !errors.As(err, &limit) || limit.Resource != "Evidence" {
-			t.Fatalf("expected evidence limit during arguments, got %v", err)
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
 		}
 		if left := c.Remaining(c.limits.Evidence - c.Index.EvidenceCount); left != 3 {
 			t.Fatalf("remaining evidence = %d, want 3", left)
 		}
-		if len(c.Resolution.InterfaceDispatch.Arguments) != 0 {
-			t.Fatal("published a partial interface projection")
-		}
-		return
 	}
-	t.Fatal("missing arguments pass")
+	t.Fatal("missing interface dispatch")
 }

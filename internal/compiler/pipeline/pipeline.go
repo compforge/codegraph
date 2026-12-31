@@ -94,14 +94,13 @@ func (c *compilation) shared(name string, run func(context.Context, *ir.Graph) e
 
 // Resuming only needs the operations declared in the checkpoint.
 var callOperations = [...]extension.Pass{
-	ir.ResolveChecked:         {Name: "calls", Run: checkedcall.Resolve},
-	ir.ResolveModule:          {Name: "calls", Run: modulecall.Resolve},
-	ir.ResolveMutableMembers:  {Name: "calls", Run: modulecall.ResolveMutableMembers},
-	ir.BindArguments:          {Name: "arguments", Run: flow.BindArguments},
-	ir.BindInterfaceArguments: {Name: "arguments", Run: checkedcall.Arguments},
-	ir.DispatchInterfaces:     {Name: "interface dispatch", Run: flow.DispatchInterfaces},
-	ir.DispatchCallbacks:      {Name: "callback dispatch", Run: checkedcall.DispatchCallbacks},
-	ir.DispatchValues:         {Name: "dispatch", Run: modulecall.Dispatch},
+	ir.ResolveChecked:        {Name: "calls", Run: checkedcall.Resolve},
+	ir.ResolveModule:         {Name: "calls", Run: modulecall.Resolve},
+	ir.ResolveMutableMembers: {Name: "calls", Run: modulecall.ResolveMutableMembers},
+	ir.BindArguments:         {Name: "arguments", Run: flow.BindArguments},
+	ir.DispatchInterfaces:    {Name: "interface dispatch", Run: flow.DispatchInterfaces},
+	ir.DispatchCallbacks:     {Name: "callback dispatch", Run: checkedcall.DispatchCallbacks},
+	ir.DispatchValues:        {Name: "dispatch", Run: modulecall.Dispatch},
 }
 
 func callPasses(ops []ir.CallOperation) []extension.Pass {

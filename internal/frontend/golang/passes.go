@@ -31,6 +31,6 @@ func Pipeline() extension.Pipeline {
 			{Name: "references", Run: c.references},
 		},
 		PrepareCalls: []extension.Pass{{Name: "prepare Go calls", Run: c.prepareCalls}},
-		Calls:        []ir.CallOperation{ir.ResolveChecked, ir.BindInterfaceArguments, ir.DispatchInterfaces, ir.DispatchCallbacks},
+		Calls:        []ir.CallOperation{ir.ResolveChecked, ir.BindArguments, ir.DispatchInterfaces, ir.DispatchCallbacks},
 	}
 }

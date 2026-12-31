@@ -12,20 +12,30 @@ import (
 // Dropping an unknown slot would make the remaining callers look complete.
 // +link=component://docs/compiler/analysis.md#跨函数值流
 func BindArguments(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	// Interface slots are bounded by the allowance before callback evidence.
+	// The dispatch pass bounds distinct method candidates by what remains.
+	slots := g.Remaining(limit)
+	checked := &g.Resolution.Inputs.Checked
 	for _, path := range paths {
 		f := g.Scope.Files[path]
-		if f.Values == nil {
+		if f.Values == nil && len(checked.MethodSets) == 0 {
 			continue
 		}
 		for site, call := range g.CandidateCalls(f) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			at := ir.SourceLocation{Path: path, Span: call.Span}
+			if len(checked.MethodSets) > 0 {
+				slots -= len(interfaceInjection(checked, site, at).Slots)
+				if slots < 0 {
+					return ir.ErrEdgeLimit
+				}
+			}
 			target, ok := ir.SingleCallee(site.Targets)
-			if !ok {
+			if !ok || f.Values == nil {
 				continue
 			}
-			at := ir.SourceLocation{Path: path, Span: call.Span}
 			params, err := CallParameters(g, at, target)
 			if err != nil {
 				return err
