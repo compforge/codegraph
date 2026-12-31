@@ -16,7 +16,7 @@ func TestScheduleCoverage(t *testing.T) {
 	if all.Next() != Compile || len(all.Wave()) != 0 {
 		t.Fatal("missing empty publication")
 	}
-	all.Commit(nil)
+	all.Commit(Feedback{})
 	if all.Next() != Complete {
 		t.Fatal("empty scope did not finish")
 	}
@@ -25,7 +25,7 @@ func TestScheduleCoverage(t *testing.T) {
 	if s.Next() != Compile || !slices.Equal(s.Wave(), []string{"api.ts"}) {
 		t.Fatal("missing declaration")
 	}
-	s.Commit(nil)
+	s.Commit(Feedback{})
 	if s.Next() != Scan || len(s.Pending()) != 0 {
 		t.Fatal("empty queue lost reverse search")
 	}
@@ -34,7 +34,7 @@ func TestScheduleCoverage(t *testing.T) {
 	if s.Next() != Compile || !slices.Equal(s.Wave(), []string{"run.ts"}) {
 		t.Fatal("missing caller")
 	}
-	s.Commit(nil)
+	s.Commit(Feedback{})
 	if s.Next() != Complete {
 		t.Fatal("exact budget was not sufficient")
 	}
@@ -50,7 +50,7 @@ func TestScheduleBudget(t *testing.T) {
 		if s.Next() != Compile || !slices.Equal(s.Wave(), want) || len(s.Wave()) != 0 {
 			t.Fatalf("want %v pending %v", want, s.Pending())
 		}
-		s.Commit(nil)
+		s.Commit(Feedback{})
 	}
 	if s.Next() != Exhausted || !slices.Equal(s.Pending(), paths[4:]) {
 		t.Fatalf("lost pending %v", s.Pending())
@@ -63,7 +63,7 @@ func TestScheduleBudget(t *testing.T) {
 func TestScheduleIncrementalSearch(t *testing.T) {
 	s := New(Input{Goal: analysis.Callers, Roots: []string{"lib"}, Allowed: func(string) bool { return true }, MaxDocuments: 20})
 	s.Wave()
-	s.Commit(nil)
+	s.Commit(Feedback{})
 	batches := [][]string{{"a"}, {"b", "c"}, {"d", "e", "f", "g"}, {"h"}}
 	for i, batch := range batches {
 		for _, name := range batch {
@@ -79,7 +79,7 @@ func TestScheduleIncrementalSearch(t *testing.T) {
 		if s.FinalBatch() != (i == len(batches)-1) {
 			t.Fatalf("batch %v final=%t while scanning=%t", batch, s.FinalBatch(), s.NeedsIndex())
 		}
-		s.Commit(nil)
+		s.Commit(Feedback{})
 	}
 	if s.Next() != Complete {
 		t.Fatal("search did not finish")
@@ -131,7 +131,7 @@ func TestScheduleFinalBatch(t *testing.T) {
 				t.Fatalf("%+v: batch %d final=%t", tc, i, s.FinalBatch())
 			}
 			offset += n
-			s.Commit(nil)
+			s.Commit(Feedback{})
 		}
 		if s.Next() != tc.end || !slices.Equal(s.Pending(), paths[tc.limit:tc.count]) {
 			t.Fatalf("%+v: end=%v pending=%v", tc, s.Next(), s.Pending())
@@ -147,9 +147,9 @@ func TestScanUsesCommittedImportSites(t *testing.T) {
 	s.Wave()
 	z := Proposal{Path: "z", Import: Site{Path: "entry", Start: 7}}
 	s.Propose(z)
-	s.Commit(func(yield func(string, int) bool) {
+	s.Commit(Feedback{MissingModules: func(yield func(string, int) bool) {
 		yield(z.Import.Path, z.Import.Start)
-	})
+	}})
 	s.Propose(z)
 	s.Propose(Proposal{Path: "a", Dependent: true, Local: true})
 	s.Scanned(false)

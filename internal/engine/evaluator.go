@@ -23,6 +23,7 @@ type evaluator struct {
 	scanned      map[string]bool
 	scanBytes    int64
 	demand       ir.ImportDemand
+	calleeRoot   ir.Ref
 	subject      analysis.Root
 	subjectID    string
 	dependencies *frontend.Dependencies
@@ -68,7 +69,7 @@ func (e *evaluator) run(ctx context.Context, publish func(*graph.Graph, analysis
 				return e.published, e.report(), fmt.Errorf("analyze batch (%d pending): %w", e.schedule.Len(), err)
 			}
 			e.published = next
-			e.schedule.Commit(batch.missing)
+			e.schedule.Commit(batch.feedback)
 			if e.callers != nil && e.callers.cached {
 				if err := e.indexCallers(ctx); err != nil {
 					return next, e.report(), err
@@ -109,6 +110,7 @@ func (e *evaluator) advance(ctx context.Context, batch *scheduledBatch) (*graph.
 		e.dependencies = nil
 		e.incremental = ir.IncrementalState{}
 	}
+	batch.calleeRoot = e.calleeRoot
 	g, err := b.evaluate(ctx, files, b.failures, batch)
 	if err != nil {
 		return nil, err
@@ -151,11 +153,11 @@ func (e *evaluator) stage(ctx context.Context, names []string) error {
 				return err
 			}
 		} else {
-			demand, err := pipeline.CalleeImports(ctx, f, root.Offset())
+			caller, demand, err := pipeline.CalleeImports(ctx, f, root.Offset())
 			if err != nil {
 				return err
 			}
-			e.demand = demand
+			e.calleeRoot, e.demand = caller, demand
 		}
 	}
 	b.sourceBytes = total

@@ -135,3 +135,56 @@ export function notify() { send() }`
 		t.Fatalf("shadowed name caused a spurious dependency: reads=%v err=%v", src.reads, err)
 	}
 }
+
+// +case=With one slot after the root, resolve its direct call before a
+// side-effect import. Full coverage must still include that import.
+// +link=component://docs/engine.md#按声明查找直接调用
+func TestSessionCalleesPriority(t *testing.T) {
+	const main = "import './init'; import {save as write} from './store'; export function run(){write()}"
+	files := map[string]string{"main.ts": main, "init.ts": "export {}", "store.ts": "export function save(){}"}
+	req := analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "run()"))}}
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
+		t.Run(string(level), func(t *testing.T) {
+			s, src := dependencySession(t, files, nil, Options{Level: level, MaxDocuments: 2})
+			g, r, err := s.Analyze(t.Context(), req)
+			if !errors.Is(err, ErrBuildBudget) || r.Status != analysis.Partial || !slices.Equal(src.reads, []string{"main.ts", "store.ts"}) || !slices.Equal(r.Pending, []string{"init.ts"}) {
+				t.Fatalf("reads=%v pending=%v status=%s err=%v", src.reads, r.Pending, r.Status, err)
+			}
+			calls := g.RelationsFrom(r.SubjectID, pkg.Calls)
+			if len(calls) != 1 {
+				t.Fatalf("missing call: %v", calls)
+			}
+			all, _ := dependencySession(t, files, nil, Options{Level: level})
+			full, report, err := all.Analyze(t.Context(), req)
+			if err != nil || report.Status != analysis.Complete || len(report.Documents) != 3 || !reflect.DeepEqual(calls, full.RelationsFrom(report.SubjectID, pkg.Calls)) {
+				t.Fatalf("complete request: documents=%v status=%s err=%v", report.Documents, report.Status, err)
+			}
+		})
+	}
+}
+
+// +case=Both functions share one discovery group. Only the selected
+// declaration's own missing calls can boost an import.
+// +link=component://docs/engine.md#按声明查找直接调用
+func TestCalleePriorityFollowsSubject(t *testing.T) {
+	const main = "import {load} from './a'; import {save} from './z'; export function helper(){load()} export function run(){helper(); save()}"
+	files := map[string]string{"main.ts": main, "a.ts": "export function load(){}", "z.ts": "export function save(){}"}
+	for _, tc := range []struct {
+		name string
+		root analysis.Root
+		goal analysis.Goal
+		want string
+	}{
+		{"root", analysis.SymbolRoot("main.ts", strings.Index(main, "run()")), analysis.Callees, "z.ts"},
+		{"helper", analysis.SymbolRoot("main.ts", strings.Index(main, "helper()")), analysis.Callees, "a.ts"},
+		{"all dependencies", analysis.DocumentRoot("main.ts"), analysis.Dependencies, "a.ts"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, src := dependencySession(t, files, nil, Options{MaxDocuments: 2})
+			_, report, err := s.Analyze(t.Context(), analysis.Request{Goal: tc.goal, Roots: []analysis.Root{tc.root}})
+			if !errors.Is(err, ErrBuildBudget) || report.Status != analysis.Partial || len(report.Pending) != 1 || !slices.Equal(src.reads, []string{"main.ts", tc.want}) {
+				t.Fatalf("reads=%v status=%v pending=%v err=%v", src.reads, report.Status, report.Pending, err)
+			}
+		})
+	}
+}

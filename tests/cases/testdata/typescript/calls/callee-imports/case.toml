@@ -1,4 +1,4 @@
-description = "Only follow the import used by the selected function, including a local alias"
+description = "Read the directly called module before the side-effect import, including calls through an import alias"
 diagnostics = []
 
 [[relations]]
@@ -15,8 +15,8 @@ targets = ["network.ts#send"]
 
 [[callees]]
 source = "main.ts#create"
-reads = ["main.ts", "storage.ts"]
+reads = ["main.ts", "storage.ts", "init.ts"]
 
 [[callees]]
 source = "main.ts#notify"
-reads = ["main.ts", "network.ts"]
+reads = ["main.ts", "network.ts", "init.ts"]

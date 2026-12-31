@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/graph"
 )
 
 // ModuleStatus describes resolution of a module specifier, independently of
@@ -53,6 +54,31 @@ func missingModules(imports map[string][]moduleResolution) iter.Seq2[string, int
 				if rows[i].gap() == MissingModule && !yield(path, rows[i].Span.Start) {
 					return
 				}
+			}
+		}
+	}
+}
+
+// MissingCalleeImports traces missing direct calls to import statements.
+// Several calls may use the same statement. Consume before releasing the IR.
+// +spec=Only the selected declaration's own calls with a missing static
+// module can guide discovery. A missing export alone cannot select a file.
+// +link=component://docs/engine.md#按声明查找直接调用
+func (r *Result) MissingCalleeImports(caller Ref) iter.Seq2[string, int] {
+	return func(yield func(string, int) bool) {
+		uses := r.Uses[caller.Path]
+		for i := range uses {
+			u := &uses[i]
+			if u.Owner != caller.Declaration || u.Form != pkg.Calls || u.Direct == nil {
+				continue
+			}
+			// A call target is required at O1 for both supported call query levels.
+			if u.gap(graph.GapContext{Through: graph.O1}).Kind != MissingTarget {
+				continue
+			}
+			b := r.Index.Nodes[*u.Direct].Binding
+			if b != nil && b.ModuleStatus() == ModuleMissing && !yield(caller.Path, b.module.Span.Start) {
+				return
 			}
 		}
 	}
