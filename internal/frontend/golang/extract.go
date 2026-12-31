@@ -73,6 +73,7 @@ func extractGo(f *Facts, file *ast.File, fset *token.FileSet) {
 	callbacks := enrichGoCallTargets(f, calls, b, describe)
 	b.applySignatures(f, functions, describe, callbacks)
 	extractGoTypeRelations(f, file, fset)
+	syntax.LinkCallees(f)
 }
 
 func (b goBindings) call(n *ast.CallExpr) Call {

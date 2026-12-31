@@ -90,6 +90,9 @@ type CallTarget struct {
 }
 
 type Call struct {
+	// CalleeReference is the one-based position in Facts.References.
+	// Zero means the frontend could not identify a single callee token.
+	CalleeReference int
 	// TypeArguments holds source ranges of explicit type operands, before substitution.
 	TypeArguments []Span
 	// NameSpan is the callee token supplied by the parser, including for nested calls.

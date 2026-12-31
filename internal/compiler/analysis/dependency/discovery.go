@@ -61,7 +61,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 // +why=Reading a function variable and calling the function it holds are distinct facts.
 func reference(g *ir.Graph, f ir.Facts, i int, site ir.ReferenceInput, rules ir.DiscoveryRules) {
 	r := f.References[i]
-	b := site.Binding
+	b := g.BindingFor(site)
 	call := g.Invocation(site)
 	u := ir.Use{UseSite: ir.UseSite{
 		Form: r.UseKind(), Ordinal: i, Owner: r.Owner, Decorated: r.Decorated,
@@ -79,7 +79,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, site ir.ReferenceInput, rules ir.
 			return // The call already accounts for all callee targets.
 		}
 	}
-	origin := site.Origin()
+	origin := g.ReferenceOrigin(site)
 	status, code := pkg.StatusUnresolved, "unresolved_reference"
 	if b != nil && b.Reason == "dynamic_receiver" {
 		status, code = pkg.StatusDynamic, "dynamic_reference"

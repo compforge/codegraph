@@ -82,12 +82,12 @@ func TestInvocationBinding(t *testing.T) {
 	f := Facts{Path: path, References: []Reference{{Kind: CallTargetUse}}}
 	g := NewGraph(NewAnalysisScope(map[string]Facts{path: f}), Limits{})
 	g.Bindings = []ReferenceBinding{{Path: path}, {Path: path}}
-	g.LinkReferenceBinding(1)
+	g.linkReferenceBinding(1)
 	ref := &g.Discovery[path].References[0]
 
 	g.Uses[path] = make([]Use, 0, 2)
 	g.AddUse(path, Use{UseSite: UseSite{Form: pkg.Extends}})
-	call, _ := g.AddCallUse(path, &CallSite{Callee: ref.Binding, Ordinal: 3})
+	call, _ := g.AddCallUse(path, &CallSite{Callee: g.BindingFor(*ref), Ordinal: 3})
 	g.RecordUseGap(call, Gap{Code: "unresolved_call"})
 	g.AddCallUse(path, &CallSite{Callee: &g.Bindings[0], Ordinal: 4})
 	g.AddCallUse(path, &CallSite{Ordinal: 5})

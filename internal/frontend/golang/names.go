@@ -166,7 +166,7 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 				}
 			}
 		}
-		bindFunction := func(at Span, symbol, qualifier string) error {
+		bindFunction := func(at Span, symbol, qualifier string, callee *ir.ReferenceBinding) error {
 			site := ir.SourceLocation{Path: name, Span: at}
 			if _, ok := result.Resolution.Names[site]; ok {
 				return nil
@@ -184,7 +184,7 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 					refs = []Ref{ref}
 				}
 			} else {
-				refs = functionTargets(f, result.CalleeAt(name, at), symbol, qualifier, imports, ns)
+				refs = functionTargets(f, callee, symbol, qualifier, imports, ns)
 			}
 			if len(refs) == 0 {
 				return nil
@@ -205,7 +205,7 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 					return err
 				}
 				expr := f.Values.Values[at]
-				if err := bindFunction(at, expr.Name, expr.Qualifier); err != nil {
+				if err := bindFunction(at, expr.Name, expr.Qualifier, nil); err != nil {
 					return err
 				}
 			}
@@ -215,14 +215,14 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 				return err
 			}
 			if !call.Blocked {
-				if err := bindFunction(call.NameSpan, call.Name, call.Receiver); err != nil {
+				if err := bindFunction(call.NameSpan, call.Name, call.Receiver, result.CalleeBinding(name, call)); err != nil {
 					return err
 				}
 				continue
 			}
 			for _, hint := range call.Targets {
 				if hint.Kind == "function" {
-					if err := bindFunction(hint.NameSpan, hint.Name, hint.Module); err != nil {
+					if err := bindFunction(hint.NameSpan, hint.Name, hint.Module, nil); err != nil {
 						return err
 					}
 				}

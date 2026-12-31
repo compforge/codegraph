@@ -54,4 +54,14 @@ func TestPackageLookup(t *testing.T) {
 	check(after, "app.go", "len")
 	check(after, "app_test.go", "len", "cap")
 	check(after, "other_test.go")
+	scope := g.Scope
+	Prepare(&scope, []string{"app.go"})
+	prepared := scope.Files["app.go"]
+	link := prepared.Calls[0].CalleeReference
+	if link != len(prepared.References) || link == 0 || prepared.References[link-1].Name != "len" {
+		t.Fatalf("missing promoted len reference: %+v", prepared.Calls)
+	}
+	if g.Scope.Files["app.go"].Calls[0].CalleeReference != 0 || prepared.Calls[1].CalleeReference != 0 {
+		t.Fatal("linked a builtin or modified cached calls")
+	}
 }

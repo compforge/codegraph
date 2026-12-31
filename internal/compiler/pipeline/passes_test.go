@@ -139,7 +139,7 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 
 // +case=An extra call proof is charged before it can change the graph.
 func TestProofBudgetAcrossPasses(t *testing.T) {
-	f := ir.Facts{Path: "a", References: []ir.Reference{{Kind: ir.CallTargetUse}}, Calls: []ir.Call{{}}}
+	f := ir.Facts{Path: "a", References: []ir.Reference{{Kind: ir.CallTargetUse}}, Calls: []ir.Call{{CalleeReference: 1}}}
 	graph := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f}), ir.Limits{})
 	target := ir.DocumentRef("b")
 	if err := graph.Bind(f, 0, ir.ReferenceBinding{Targets: []ir.BindingTarget{{Ref: target}}}, 1); err != nil {
@@ -157,7 +157,7 @@ func TestProofBudgetAcrossPasses(t *testing.T) {
 // +case=A candidate call does not explain a missing name binding. Suppress only duplicate diagnostics.
 func TestCallAndReferenceGaps(t *testing.T) {
 	token := ir.Span{Start: 2, End: 5}
-	f := ir.Facts{Path: "a", References: []ir.Reference{{Name: "run", Kind: ir.CallTargetUse, Span: token, Owner: -1}}, Calls: []ir.Call{{Name: "run", NameSpan: token, Span: ir.Span{Start: 0, End: 7}}}}
+	f := ir.Facts{Path: "a", References: []ir.Reference{{Name: "run", Kind: ir.CallTargetUse, Span: token, Owner: -1}}, Calls: []ir.Call{{CalleeReference: 1, Name: "run", NameSpan: token, Span: ir.Span{Start: 0, End: 7}}}}
 	for _, candidate := range []bool{true, false} {
 		g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f}), ir.Limits{})
 		if err := g.Bind(f, 0, ir.ReferenceBinding{Reason: "member_not_bound"}, 2); err != nil {
@@ -445,7 +445,7 @@ func TestFactorySelectionAndSignature(t *testing.T) {
 			}
 		case "references":
 			for token, want := range map[string]ir.Ref{"open": open, "save": save} {
-				b := c.CalleeAt("app.ts", site(token).Span)
+				b := calleeForTest(t, c.Graph, "app.ts", token)
 				if b == nil || len(b.Targets) != 1 || b.Targets[0].Ref != want {
 					t.Fatalf("%s: %+v", token, b)
 				}
@@ -479,7 +479,7 @@ func TestGoSignatureResultSlot(t *testing.T) {
 		}
 		switch step.name {
 		case "names":
-			b := c.CalleeAt("app.go", site("Load"))
+			b := calleeForTest(t, c.Graph, "app.go", "Load")
 			if b == nil || len(b.Targets) != 1 || b.Targets[0].Path != "lib.go" {
 				t.Fatalf("function: %+v", b)
 			}
@@ -1708,4 +1708,15 @@ func importTargets(x *ir.Index, source ir.Ref) []ir.Ref {
 		}
 	}
 	return targets
+}
+
+func calleeForTest(t *testing.T, g *ir.Graph, path, name string) *ir.ReferenceBinding {
+	t.Helper()
+	for _, call := range g.Scope.Files[path].Calls {
+		if call.Name == name {
+			return g.CalleeBinding(path, call)
+		}
+	}
+	t.Fatalf("%s: missing call to %s", path, name)
+	return nil
 }

@@ -15,12 +15,20 @@ func (c Call) CalleeSpan() Span {
 	return c.NameSpan
 }
 
-// CallClassification connects application syntax to lexical bindings.
-// CallSite.Callee borrows the binding directly once classification finishes.
-// +link=component://docs/ir/README.md#事实的生命周期
+func (c Call) validCalleeReference(refs []Reference) bool {
+	if c.CalleeReference == 0 {
+		return true
+	}
+	if c.CalleeReference < 0 || c.CalleeReference > len(refs) || c.CalleeExpression.End != 0 {
+		return false
+	}
+	ref := refs[c.CalleeReference-1]
+	return ref.UseKind() == CallTargetUse && ref.Span == c.NameSpan
+}
+
+// CallClassification records conversions without a bindable callee token.
 type CallClassification struct {
-	callees     map[SourceLocation]int
-	Conversions map[SourceLocation]bool // Type applications without a bindable callee token.
+	Conversions map[SourceLocation]bool
 }
 
 func (c *CallClassification) Release() { *c = CallClassification{} }
@@ -54,12 +62,14 @@ type CallSite struct {
 	Excluded         bool // External admission is independent of a selected member’s fallback origin.
 }
 
-// CalleeAt exposes the name binding before applications are classified.
-func (g *Graph) CalleeAt(path string, at Span) *ReferenceBinding {
-	if i, ok := g.Classification.callees[SourceLocation{Path: path, Span: at}]; ok {
-		return &g.Bindings[i]
+// CalleeBinding follows the frontend link, including before classification.
+// Only retain the returned pointer once all binding passes have finished.
+func (g *Graph) CalleeBinding(path string, call Call) *ReferenceBinding {
+	inputs := g.Discovery[path]
+	if call.CalleeReference == 0 || inputs == nil {
+		return nil
 	}
-	return nil
+	return g.BindingFor(inputs.References[call.CalleeReference-1])
 }
 
 func (g *Graph) CandidateCalls(f Facts) iter.Seq2[*CallSite, Call] {

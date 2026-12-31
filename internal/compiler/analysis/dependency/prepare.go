@@ -13,12 +13,6 @@ import (
 // takes precedence over selector and lexical evidence.
 // +link=component://docs/compiler/pipeline.md#依赖发现的输入
 func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
-	for i := range g.Bindings {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		g.LinkReferenceBinding(i)
-	}
 	for _, path := range g.Scope.Names {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -59,7 +53,7 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			site := &inputs.References[i]
 			site.Included = true
 			site.Direct = directImport(g.Index, f, r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver), local == ir.NotApplicable)
-			if site.Origin() == pkg.OriginUnknown {
+			if g.ReferenceOrigin(*site) == pkg.OriginUnknown {
 				origin := pkg.OriginUnknown
 				if external != nil {
 					origin = external.ReferenceOrigin(r, local != ir.NotApplicable)
@@ -68,7 +62,7 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 				site.SetFallback(memberOrigin(selected, r.Name, r.UseKind(), origin))
 			}
 			if r.AliasTarget && r.Owner >= 0 && r.UseKind() == pkg.UsesType {
-				g.CompleteTypeAlias(ir.DeclarationRef(path, r.Owner), site.Origin())
+				g.CompleteTypeAlias(ir.DeclarationRef(path, r.Owner), g.ReferenceOrigin(*site))
 			}
 		}
 	}

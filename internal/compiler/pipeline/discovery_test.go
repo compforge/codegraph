@@ -121,17 +121,18 @@ func TestDiscoveryReferenceBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	sites := g.Discovery[f.Path].References
-	if sites[0].Binding != &g.Bindings[2] || sites[1].Binding != nil || sites[2].Binding != &g.Bindings[0] {
+	if g.BindingFor(sites[0]) != &g.Bindings[2] || g.BindingFor(sites[1]) != nil || g.BindingFor(sites[2]) != &g.Bindings[0] {
 		t.Fatalf("wrong binding by ordinal: %+v", sites)
 	}
 	if err := g.VerifyDiscovery(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	sites[2].Binding = sites[0].Binding
+	saved := sites[2]
+	sites[2] = sites[0]
 	if err := g.VerifyDiscovery(t.Context()); err == nil {
 		t.Fatal("accepted a binding for another reference")
 	}
-	sites[2].Binding = &g.Bindings[0]
+	sites[2] = saved
 	if err := dependency.DiscoverUses(t.Context(), g); err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +204,7 @@ func TestCallAndReferenceIdentity(t *testing.T) {
 	token := ir.Span{Start: 0, End: 3}
 	f := ir.Facts{
 		Path:  "main.ts",
-		Calls: []ir.Call{{Name: "run", NameSpan: token, Span: ir.Span{Start: 0, End: 5}}},
+		Calls: []ir.Call{{Name: "run", CalleeReference: 1, NameSpan: token, Span: ir.Span{Start: 0, End: 5}}},
 		References: []ir.Reference{
 			{Name: "run", Kind: ir.CallTargetUse, Span: token, Owner: -1},
 			{Name: "run", Kind: pkg.UsesType, Span: token, Owner: -1},
@@ -229,5 +230,31 @@ func TestCallAndReferenceIdentity(t *testing.T) {
 	if len(uses) != 3 || len(g.Gaps) != 2 || uses[0].GapID != 1 || uses[1].GapID != 0 || uses[2].GapID != 2 ||
 		g.Gaps[0].Reason != "callee_missing" || g.Gaps[1].Reason != "type_missing" {
 		t.Fatalf("unexpected diagnostic ownership: uses=%+v gaps=%+v", uses, g.Gaps)
+	}
+}
+
+// +case=Two call targets can share both span and kind. Only the linked
+// reference supplies the binding, even when another one is bound last.
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
+func TestCalleeReferenceIdentity(t *testing.T) {
+	token := ir.Span{Start: 1, End: 4}
+	ref := ir.Reference{Name: "run", Kind: ir.CallTargetUse, Span: token, Owner: -1}
+	f := ir.Facts{Path: "main.ts", References: []ir.Reference{ref, ref}, Calls: []ir.Call{
+		{Name: "run", NameSpan: token, CalleeReference: 2},
+		{NameSpan: token, CalleeExpression: token},
+	}}
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
+	g.Bindings = make([]ir.ReferenceBinding, 0, 1)
+	for _, ordinal := range []int{1, 1, 0} {
+		if err := g.Bind(f, ordinal, ir.ReferenceBinding{}, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := dependency.Classify(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	calls := g.Calls[f.Path]
+	if len(calls) != 2 || calls[0].Callee != &g.Bindings[1] || calls[1].Callee != nil {
+		t.Fatalf("wrong lexical callees: %+v", calls)
 	}
 }

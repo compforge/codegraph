@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compforge/codegraph/internal/frontend/syntax"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
@@ -21,6 +22,9 @@ func Prepare(scope *ir.AnalysisScope, paths []string) {
 				projected = maps.Clone(scope.Files)
 			}
 			f.References = refs
+			// Restored predeclared uses can supply new callee references.
+			f.Calls = slices.Clone(f.Calls)
+			syntax.LinkCallees(&f)
 			projected[p] = f
 		}
 		if len(f.Imports) > 0 {

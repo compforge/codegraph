@@ -29,7 +29,7 @@ func (c *checker) references(ctx context.Context, g *ir.Graph, paths []string, l
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			b := g.CalleeAt(path, call.CalleeSpan())
+			b := g.CalleeBinding(path, call)
 			app := c.applications[ir.SourceLocation{Path: path, Span: call.Span}]
 			if b == nil && app.fun.IsType() {
 				if g.Classification.Conversions == nil {
