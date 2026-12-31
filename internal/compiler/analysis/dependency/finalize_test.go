@@ -139,7 +139,7 @@ func TestMixedBoundaryUse(t *testing.T) {
 	}
 }
 
-// +case=Coincident clauses have independent targets and gaps before
+// +case=Coincident clauses have independent targets and findings before
 // navigation exists. Only the bound clause can navigate its edges.
 func TestHeritageIdentity(t *testing.T) {
 	span := ir.Span{Start: 4, End: 8}
@@ -164,8 +164,9 @@ func TestHeritageIdentity(t *testing.T) {
 	if err := BindHeritage(t.Context(), g, g.Scope.Names, 2, lookup); err != nil {
 		t.Fatal(err)
 	}
-	if len(g.Gaps) != 2 || len(g.ResolutionCounts()) != 0 || g.Index.Occurrences != nil {
-		t.Fatal(g.Gaps, g.ResolutionCounts(), g.Index.Occurrences)
+	findings := slices.Collect(g.Findings())
+	if len(findings) != 2 || len(g.ResolutionCounts()) != 0 || g.Index.Occurrences != nil {
+		t.Fatal(findings, g.ResolutionCounts(), g.Index.Occurrences)
 	}
 	v, err := g.View(t.Context())
 	if err != nil {
@@ -176,9 +177,9 @@ func TestHeritageIdentity(t *testing.T) {
 		t.Fatal(uses)
 	}
 	for id, got := range v.UseSpans(f.Path) {
-		u, gap := v.Use(f.Path, id)
-		if got != span || u.Ordinal != id || (gap != nil) != (id != 1) || gap != nil && gap.Reference != f.TypeRelations[id].Name {
-			t.Fatal(id, got, u, gap)
+		u, finding := v.Use(f.Path, id)
+		if got != span || u.Ordinal != id || (finding != nil) != (id != 1) || finding != nil && finding.Reference != f.TypeRelations[id].Name {
+			t.Fatal(id, got, u, finding)
 		}
 	}
 	if err := Finalize(t.Context(), g); err != nil {

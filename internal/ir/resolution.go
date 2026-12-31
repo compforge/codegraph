@@ -58,14 +58,14 @@ func missingModules(imports map[string][]ModuleResolution) iter.Seq[ImportID] {
 	}
 }
 
-// Findings preserves recorded Use.GapID positions. Module findings are
+// Findings preserves recorded Use.FindingID positions. Module findings are
 // projected once per import, even when several names share the module.
-func (r *Result) Findings() iter.Seq[Gap] { return findings(r.Gaps, r.Index.imports) }
+func (r *Result) Findings() iter.Seq[Finding] { return findings(r.recordedFindings, r.Index.imports) }
 
-func findings(recorded []Gap, imports map[string][]ModuleResolution) iter.Seq[Gap] {
-	return func(yield func(Gap) bool) {
-		for _, gap := range recorded {
-			if !yield(gap) {
+func findings(recorded []Finding, imports map[string][]ModuleResolution) iter.Seq[Finding] {
+	return func(yield func(Finding) bool) {
+		for _, f := range recorded {
+			if !yield(f) {
 				return
 			}
 		}
@@ -73,12 +73,12 @@ func findings(recorded []Gap, imports map[string][]ModuleResolution) iter.Seq[Ga
 			for i := range rows {
 				r := &rows[i]
 				if r.gap() == MissingModule || r.Status == ModuleDynamic {
-					if !yield(Gap{Module: r.Status, Path: path, Reference: r.Reference, Relation: "imports", Span: r.Span}) {
+					if !yield(Finding{Module: r.Status, Path: path, Reference: r.Reference, Relation: "imports", Span: r.Span}) {
 						return
 					}
 				}
 				for _, failure := range r.Failures {
-					if !yield(Gap{Code: "unresolved_import_binding", Path: path, Reference: failure.Name, ImportFailure: failure.Reason, Relation: "imports", Span: failure.Span}) {
+					if !yield(Finding{Code: "unresolved_import_binding", Path: path, Reference: failure.Name, ImportFailure: failure.Reason, Relation: "imports", Span: failure.Span}) {
 						return
 					}
 				}

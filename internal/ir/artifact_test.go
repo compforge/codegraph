@@ -25,7 +25,7 @@ func TestArtifactIdentity(t *testing.T) {
 		u := Use{UseSite: UseSite{Form: pkg.Calls, Ordinal: len(f.Calls), Owner: -1}}
 		u.Resolve(g.Index, pkg.OriginUnknown, pkg.StatusUnresolved)
 		f.Calls = append(f.Calls, Call{Name: code})
-		g.RecordUseGap(&u, Gap{Path: path, Code: code})
+		g.RecordUseFinding(&u, Finding{Path: path, Code: code})
 		g.AddUse(path, u)
 	}
 	g.Index.Files[path] = f
@@ -45,10 +45,10 @@ func TestArtifactIdentity(t *testing.T) {
 		t.Fatalf("bindings after decode: %+v", got.bindings)
 	}
 	for i := range g.Uses[path] {
-		use, gap := got.Use(path, i)
-		original, diagnostic := want.Use(path, i)
-		if !reflect.DeepEqual(use, original) || !reflect.DeepEqual(gap, diagnostic) {
-			t.Fatalf("use %d: %+v, %+v", i, use, gap)
+		use, finding := got.Use(path, i)
+		original, originalFinding := want.Use(path, i)
+		if !reflect.DeepEqual(use, original) || !reflect.DeepEqual(finding, originalFinding) {
+			t.Fatalf("use %d: %+v, %+v", i, use, finding)
 		}
 	}
 }
@@ -96,7 +96,7 @@ func TestArtifactInvalidReferences(t *testing.T) {
 		"role":            func(d *graphRecord) { d.Files[0].Uses[0].Bindings[0].Roles = RoleResource },
 		"duplicate proof": func(d *graphRecord) { d.Edges[0].Evidence = append(d.Edges[0].Evidence, d.Edges[0].Evidence[0]) },
 		"syntax":          func(d *graphRecord) { d.Files[0].References[0].Span.End = 1 },
-		"gap":             func(d *graphRecord) { d.Files[0].Uses[0].GapID = 1 },
+		"finding":         func(d *graphRecord) { d.Files[0].Uses[0].FindingID = 1 },
 		"target":          func(d *graphRecord) { d.Edges[0].Target = Ref{} },
 		"proof":           func(d *graphRecord) { d.Edges[0].Evidence[0].Location = &SourceLocation{Path: "missing"} },
 		"ordinal":         func(d *graphRecord) { d.Files[0].Occurrences[0].Ordinal = -1 },

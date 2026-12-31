@@ -10,7 +10,6 @@ import (
 
 type Ref = ir.Ref
 type Edge = ir.Edge
-type Gap = ir.Gap
 type bindingTarget = ir.BindingTarget
 
 var ErrEdgeLimit = ir.ErrEdgeLimit

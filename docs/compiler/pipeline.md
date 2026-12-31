@@ -403,7 +403,7 @@ IR 把调用记录关联到该引用。关联使用文档内的 `Use` 序号，�
 只有缺少关联或该引用未参与发现时，[`CallQualifier`](../../internal/ir/module_items.go) 才在接收者位置独立查找。
 [恢复检查点](../ir/README.md#恢复依赖分析)时沿相同的关联重建证据。调用发现完成后，调度器通过 [`Use.Qualifier`](../ir/README.md#共享分析进展) 追踪模块缺口。
 [DiscoverUses](../../internal/compiler/analysis/dependency/discovery.go) 先处理调用，再通过 [`Graph.Invocation`](../../internal/ir/discovery.go)
-读取关联调用的目标和 `GapID`，判断哪些引用仍需独立的读取关系和诊断。
+读取关联调用的目标和 `FindingID`，判断哪些引用仍需独立的读取关系和诊断。
 处理完该文档的引用后释放发现输入。之后从 `Use` 读取调用证据，词法导航仍可读取 `Result.Bindings`。
 
 [Go 适配器](../../internal/frontend/golang/passes.go)在语言级 Pipeline 中声明两条规则。类型声明不能作运行时值，调用诊断保留接收者名。

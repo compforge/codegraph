@@ -219,7 +219,7 @@ func TestCheckpointRefinement(t *testing.T) {
 }
 
 // +case=Only heritage uses exist in the checkpoint. Missing import diagnostics
-// and resource uses appear on resume, with the original source item and gap IDs.
+// and resource uses appear on resume, with the original source item and finding IDs.
 // +link=component://docs/ir/README.md#恢复依赖分析
 func TestCheckpointBeforeDiscovery(t *testing.T) {
 	const main = "page.ts"
@@ -287,15 +287,16 @@ export function run(s:string) {
 				t.Fatal("premature call resolution", site)
 			}
 		}
-		for _, gap := range g.Gaps {
-			switch gap.Code {
+		for finding := range g.Findings() {
+			switch finding.Code {
 			case "unresolved_call", "unresolved_reference", "resource_not_loaded":
-				t.Fatal("premature discovery gap", gap)
+				t.Fatal("premature discovery finding", finding)
 			}
 		}
 		if err := pipeline.Finish(t.Context(), g, h.Limits.irLimits()); err != nil {
 			t.Fatal(err)
 		}
+		findings := slices.Collect(g.Findings())
 		seen := map[string]int{}
 		for _, u := range g.Uses[main] {
 			name, _, _ := u.Syntax(f)
@@ -307,22 +308,22 @@ export function run(s:string) {
 					seen[name+" reference"]++
 				}
 			}
-			if u.GapID == 0 {
+			if u.FindingID == 0 {
 				continue
 			}
-			gap := g.Gaps[u.GapID-1]
-			if name == "missing" && (u.Direct == nil || *u.Direct != missing || gap.Reason != "import_target_unknown" || gap.ImportFailure != "export_not_bound") {
-				t.Fatal(u, gap)
+			finding := findings[u.FindingID-1]
+			if name == "missing" && (u.Direct == nil || *u.Direct != missing || finding.Reason != "import_target_unknown" || finding.ImportFailure != "export_not_bound") {
+				t.Fatal(u, finding)
 			}
 			if name == "missing" || u.Form == pkg.UsesResource {
-				seen[gap.Code]++
+				seen[finding.Code]++
 			}
 		}
 		if !reflect.DeepEqual(seen, map[string]int{
 			"trim": 1, "trim reference": 1, "locate": 1, "locate reference": 1,
 			"unresolved_call": 1, "unresolved_reference": 1, "resource_not_loaded": 1,
 		}) {
-			t.Fatal(level, seen, g.Gaps)
+			t.Fatal(level, seen, findings)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -291,9 +292,10 @@ func Convert(n int) int { return int(n) }`
 				t.Fatalf("local: %+v", local)
 			}
 			param := calls["Param"]
+			findings := slices.Collect(g.Findings())
 			if param.Origin != pkg.OriginUnknown || param.Status != pkg.StatusDynamic || len(param.Bindings) != 0 ||
-				len(g.Gaps) != 1 || g.Gaps[0].Code != "dynamic_call" || g.Gaps[0].Span != f.Calls[param.Ordinal].Span {
-				t.Fatalf("parameter: %+v, gaps: %+v", param, g.Gaps)
+				len(findings) != 1 || findings[0].Code != "dynamic_call" || findings[0].Span != f.Calls[param.Ordinal].Span {
+				t.Fatalf("parameter: %+v, findings: %+v", param, findings)
 			}
 		})
 	}

@@ -15,7 +15,7 @@ type Match struct {
 	Owner          ir.Ref
 	Name, Receiver string
 	Span           ir.Span
-	Gap            *ir.Gap
+	Finding        *ir.Finding
 }
 
 // At returns all recorded uses containing a zero-based byte offset.
@@ -28,10 +28,10 @@ func At(view ir.View, path string, offset int) []Match {
 		if offset < span.Start || offset >= span.End {
 			continue
 		}
-		u, gap := view.Use(path, id)
+		u, finding := view.Use(path, id)
 		name, receiver, _ := view.Syntax(path, u.UseSite)
 		matches = append(matches, Match{
-			Use: u, Owner: ir.SourceRef(path, u.Owner), Name: name, Receiver: receiver, Span: span, Gap: gap,
+			Use: u, Owner: ir.SourceRef(path, u.Owner), Name: name, Receiver: receiver, Span: span, Finding: finding,
 		})
 	}
 	slices.SortStableFunc(matches, func(a, b Match) int {

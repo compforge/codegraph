@@ -575,8 +575,9 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 		case "discover uses":
 			for _, u := range c.Uses["api.go"] {
 				if u.Form == pkg.Calls && u.Ordinal == 2 {
-					if u.Status != pkg.StatusDynamic || u.GapID == 0 || c.Gaps[u.GapID-1].Code != "dynamic_call" {
-						t.Fatal(u, c.Gaps)
+					findings := slices.Collect(c.Findings())
+					if u.Status != pkg.StatusDynamic || u.FindingID == 0 || findings[u.FindingID-1].Code != "dynamic_call" {
+						t.Fatal(u, findings)
 					}
 					return
 				}

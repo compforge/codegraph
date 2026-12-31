@@ -82,7 +82,7 @@ func Finish(ctx context.Context, g *ir.Graph, limits ir.Limits) error {
 	if err := c.run(ctx, c.resolutionPhases()); err != nil {
 		return err
 	}
-	g.Gaps = append(g.Gaps, g.Index.Conflicts()...)
+	g.RecordFindings(g.Index.Conflicts()...)
 	if debug(ctx).VerifyPhases {
 		if err := g.VerifyFinal(ctx); err != nil {
 			return fmt.Errorf("final result: %w", err)

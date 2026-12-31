@@ -132,7 +132,7 @@ func (e *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 	stats.TypeSteps, stats.FlowSteps = g.Values.Steps, g.FlowSteps
 	stats.OmittedMemberReads = g.OmittedReadCount
 	for _, i := range issues {
-		report.RecordGap(emission.GapDiagnostic(scope.Files[i.Path], i))
+		report.RecordGap(emission.FindingDiagnostic(scope.Files[i.Path], i))
 	}
 	input := e.opts.publicationInput(report)
 	input.Failures, input.DocumentTags = failures, scope.DocumentTags
@@ -174,8 +174,8 @@ func (a *pendingAnalysis) finish(ctx context.Context) (ir.Result, error) {
 			}
 		}
 		stats.Duration += time.Since(started)
-		for gap := range g.Findings() {
-			report.RecordGap(emission.GapDiagnostic(g.Index.Files[gap.Path], gap))
+		for finding := range g.Findings() {
+			report.RecordGap(emission.FindingDiagnostic(g.Index.Files[finding.Path], finding))
 		}
 	}
 	if err := ctx.Err(); err != nil {

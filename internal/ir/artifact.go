@@ -30,11 +30,11 @@ type fileRecord struct {
 // graphRecord preserves semantic facts shared by checkpoints and completed
 // artifacts. Only a completed graph contains navigation occurrences.
 type graphRecord struct {
-	Files    []fileRecord
-	Nodes    []Node
-	Edges    []Edge
-	Bindings []ReferenceBinding
-	Gaps     []Gap
+	Files            []fileRecord
+	Nodes            []Node
+	Edges            []Edge
+	Bindings         []ReferenceBinding
+	RecordedFindings []Finding
 }
 
 func (v View) fileRecord(path string) fileRecord {
@@ -53,7 +53,7 @@ func (v View) Encode(ctx context.Context, enc *gob.Encoder) error {
 
 // Encode only durable facts. Adapters and runtime indexes stay in memory.
 func encodeGraph(ctx context.Context, enc *gob.Encoder, v View) error {
-	data := graphRecord{Edges: v.edges, Bindings: v.bindings, Gaps: v.gaps}
+	data := graphRecord{Edges: v.edges, Bindings: v.bindings, RecordedFindings: v.recordedFindings}
 	for path := range v.Paths() {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -142,7 +142,7 @@ func (d *graphRecord) restore(ctx context.Context) (*Result, error) {
 		documentIndex: &documentIndex{Files: make(map[string]Facts, len(d.Files))}, Nodes: make(map[Ref]Node, len(d.Nodes)),
 		Edges: d.Edges, Occurrences: make(map[string][]Occurrence),
 	}
-	g := Result{Index: x, Uses: make(map[string][]Use), Gaps: d.Gaps, Bindings: d.Bindings}
+	g := Result{Index: x, Uses: make(map[string][]Use), recordedFindings: d.RecordedFindings, Bindings: d.Bindings}
 	for i := range d.Files {
 		if err := ctx.Err(); err != nil {
 			return nil, err

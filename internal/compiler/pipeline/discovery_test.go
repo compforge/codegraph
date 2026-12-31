@@ -1,16 +1,20 @@
 package pipeline
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/dependency"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/pkg/analysis"
+	"github.com/compforge/codegraph/pkg/graph"
 )
 
 // +case=After preparation the shared passes can discover unbound external sites,
 // checked builtins and shadowed names without a language environment.
+// +case=The dynamic and unresolved calls both produce findings. Only the latter has a target gap.
+// +link=component://docs/ir/README.md#语义完整性
 // +link=component://docs/compiler/pipeline.md#依赖发现的输入
 func TestDiscoveryWithoutLanguageState(t *testing.T) {
 	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
@@ -62,7 +66,7 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 					if u.Form != form || u.Ordinal != ordinal {
 						continue
 					}
-					if u.Origin != want || want.OutsideRepository() && (u.Status != pkg.StatusResolved || len(u.Bindings) != 0 || u.GapID != 0) {
+					if u.Origin != want || want.OutsideRepository() && (u.Status != pkg.StatusResolved || len(u.Bindings) != 0 || u.FindingID != 0) {
 						t.Fatalf("%s: got %+v, want %s", path, u, want)
 					}
 					return u
@@ -74,12 +78,21 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 			find("a.go", pkg.Calls, 1, pkg.OriginBuiltin)
 			call := find("a.go", pkg.Calls, 2, pkg.OriginUnknown)
 			callee := find("a.go", ir.CallTargetUse, 3, pkg.OriginUnknown)
-			if call.GapID == 0 || c.Gaps[call.GapID-1].Reference != "missing.Send" || callee.GapID != 0 {
-				t.Fatal(call, callee, c.Gaps)
+			findings := slices.Collect(c.Findings())
+			if call.FindingID == 0 || findings[call.FindingID-1].Reference != "missing.Send" || callee.FindingID != 0 {
+				t.Fatal(call, callee, findings)
 			}
 			shadow := find("app.py", pkg.Calls, 0, pkg.OriginUnknown)
-			if shadow.Status != pkg.StatusDynamic || shadow.GapID == 0 || c.Gaps[shadow.GapID-1].Code != "dynamic_call" {
-				t.Fatal(shadow, c.Gaps)
+			if shadow.Status != pkg.StatusDynamic || shadow.FindingID == 0 || findings[shadow.FindingID-1].Code != "dynamic_call" {
+				t.Fatal(shadow, findings)
+			}
+			ctx := graph.GapContext{Through: level}
+			if gaps := slices.Collect(shadow.Gaps(ctx)); len(gaps) != 0 || shadow.Level != level {
+				t.Fatalf("dynamic call at %s: level %s, gaps %v", level, shadow.Level, gaps)
+			}
+			wantGap := graph.Gap{Kind: ir.MissingTarget, Required: graph.O1}
+			if gaps := slices.Collect(call.Gaps(ctx)); len(gaps) != 1 || gaps[0] != wantGap || call.Level != graph.O0 {
+				t.Fatalf("unresolved call at %s: level %s, gaps %v", level, call.Level, gaps)
 			}
 			load := find("app.ts", pkg.Calls, 0, pkg.OriginExternal)
 			ref := find("app.ts", ir.CallTargetUse, 0, pkg.OriginExternal)
@@ -137,8 +150,9 @@ func TestDiscoveryReferenceBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	uses := g.Uses[f.Path]
-	if len(uses) != 2 || uses[0].Origin != pkg.OriginExternal || uses[1].Ordinal != 2 || len(g.Gaps) != 1 || g.Gaps[0].Reference != "other" {
-		t.Fatal(uses, g.Gaps)
+	findings := slices.Collect(g.Findings())
+	if len(uses) != 2 || uses[0].Origin != pkg.OriginExternal || uses[1].Ordinal != 2 || len(findings) != 1 || findings[0].Reference != "other" {
+		t.Fatal(uses, findings)
 	}
 }
 
@@ -227,9 +241,10 @@ func TestCallAndReferenceIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	uses := g.Uses[f.Path]
-	if len(uses) != 3 || len(g.Gaps) != 2 || uses[0].GapID != 1 || uses[1].GapID != 0 || uses[2].GapID != 2 ||
-		g.Gaps[0].Reason != "callee_missing" || g.Gaps[1].Reason != "type_missing" {
-		t.Fatalf("unexpected diagnostic ownership: uses=%+v gaps=%+v", uses, g.Gaps)
+	findings := slices.Collect(g.Findings())
+	if len(uses) != 3 || len(findings) != 2 || uses[0].FindingID != 1 || uses[1].FindingID != 0 || uses[2].FindingID != 2 ||
+		findings[0].Reason != "callee_missing" || findings[1].Reason != "type_missing" {
+		t.Fatalf("unexpected diagnostic ownership: uses=%+v findings=%+v", uses, findings)
 	}
 }
 

@@ -34,7 +34,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				if site.Callee != nil && site.Callee.State == ir.Unresolved {
 					reason = site.Callee.Reason
 				}
-				g.RecordUseGap(u, ir.Gap{
+				g.RecordUseFinding(u, ir.Finding{
 					Resolution: u.Resolution, Path: path, Span: c.Span, Code: code,
 					Reference: name, Relation: string(pkg.Calls), Reason: reason,
 					ImportFailure: importFailure(g.Index, u.Direct, reason),
@@ -86,8 +86,8 @@ func reference(g *ir.Graph, f ir.Facts, i int, site ir.ReferenceInput, rules ir.
 	}
 	u.Resolve(g.Index, origin, status)
 	// A dispatch target cannot by itself explain an unresolved lexical binding.
-	if b != nil && b.State == ir.Unresolved && !origin.OutsideRepository() && (call == nil || call.GapID == 0) {
-		g.RecordUseGap(&u, ir.Gap{
+	if b != nil && b.State == ir.Unresolved && !origin.OutsideRepository() && (call == nil || call.FindingID == 0) {
+		g.RecordUseFinding(&u, ir.Finding{
 			Resolution: u.Resolution, Path: f.Path, Span: r.Span, Code: code,
 			Reference: r.Name, Relation: string(r.UseKind()), Reason: b.Reason,
 			ImportFailure: importFailure(g.Index, u.Direct, b.Reason),

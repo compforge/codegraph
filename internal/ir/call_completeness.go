@@ -50,7 +50,7 @@ func (g *Graph) RecordUnbound(s *CallSite, kind UnboundCallee) {
 }
 
 // AddCallUse transfers the whole candidate set to the durable use.
-// +spec=Only the exact callee binding can share the call's targets and gap.
+// +spec=Only the exact callee binding can share the call's targets and finding.
 // Link by position after insertion: heritage uses can precede the call and
 // later appends can move the backing array.
 // +link=component://docs/compiler/pipeline.md#调用点完整性

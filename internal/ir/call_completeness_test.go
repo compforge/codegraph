@@ -88,12 +88,12 @@ func TestInvocationBinding(t *testing.T) {
 	g.Uses[path] = make([]Use, 0, 2)
 	g.AddUse(path, Use{UseSite: UseSite{Form: pkg.Extends}})
 	call, _ := g.AddCallUse(path, &CallSite{Callee: g.BindingFor(*ref), Ordinal: 3})
-	g.RecordUseGap(call, Gap{Code: "unresolved_call"})
+	g.RecordUseFinding(call, Finding{Code: "unresolved_call"})
 	g.AddCallUse(path, &CallSite{Callee: &g.Bindings[0], Ordinal: 4})
 	g.AddCallUse(path, &CallSite{Ordinal: 5})
 
 	got := g.Invocation(*ref)
-	if got != &g.Uses[path][1] || got.Ordinal != 3 || got.GapID != 1 {
+	if got != &g.Uses[path][1] || got.Ordinal != 3 || got.FindingID != 1 {
 		t.Fatalf("wrong invocation: %+v", got)
 	}
 }

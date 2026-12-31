@@ -96,16 +96,16 @@ func TestModuleProgress(t *testing.T) {
 		for range r.MissingModules() {
 			votes++
 		}
-		for gap := range r.Findings() {
-			if gap.Module == ModuleMissing {
+		for finding := range r.Findings() {
+			if finding.Module == ModuleMissing {
 				modules++
 			}
-			if gap.Code == "unresolved_import_binding" {
+			if finding.Code == "unresolved_import_binding" {
 				names++
 			}
 		}
-		if votes != wantVotes || modules != wantVotes || names != wantNames || len(r.Gaps) != 0 {
-			t.Fatalf("votes=%d module findings=%d names=%d recorded=%v", votes, modules, names, r.Gaps)
+		if votes != wantVotes || modules != wantVotes || names != wantNames || len(r.recordedFindings) != 0 {
+			t.Fatalf("votes=%d module findings=%d names=%d recorded=%v", votes, modules, names, r.recordedFindings)
 		}
 	}
 	check(1, 2)

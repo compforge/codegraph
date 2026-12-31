@@ -12,10 +12,10 @@ import (
 // verified and loaded without creating any compiler working state.
 // +link=component://docs/ir/README.md#事实的生命周期
 type Result struct {
-	Index    *Index
-	Bindings []ReferenceBinding
-	Uses     map[string][]Use
-	Gaps     []Gap
+	Index            *Index
+	Bindings         []ReferenceBinding
+	Uses             map[string][]Use
+	recordedFindings []Finding
 }
 
 // IncrementalState shares completed solutions between successive graphs of
@@ -251,8 +251,13 @@ func (g *Graph) FinishResolution() {
 	g.Resolution.Release()
 }
 
+// RecordFindings preserves discovery order. Use RecordUseFinding for a specific site.
+func (g *Graph) RecordFindings(findings ...Finding) {
+	g.recordedFindings = append(g.recordedFindings, findings...)
+}
+
 // RecordRelations installs a language pass's structural facts in the shared index.
-func (g *Graph) RecordRelations(edges []Edge, gaps []Gap, err error) error {
+func (g *Graph) RecordRelations(edges []Edge, err error) error {
 	if err != nil {
 		return err
 	}
@@ -262,6 +267,5 @@ func (g *Graph) RecordRelations(edges []Edge, gaps []Gap, err error) error {
 			return err
 		}
 	}
-	g.Gaps = append(g.Gaps, gaps...)
 	return nil
 }

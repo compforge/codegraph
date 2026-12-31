@@ -78,7 +78,7 @@ func TestViewIsolatesConsumers(t *testing.T) {
 	site := UseSite{Form: pkg.Calls, Owner: -1, Direct: &ref}
 	x.Occurrences = map[string][]Occurrence{path: {{UseSite: site, Kind: pkg.Calls, Edges: []int{0}}}}
 	g := Result{Index: x, Uses: map[string][]Use{path: {{UseSite: site, Bindings: []UseBinding{{Target: ref, Location: &at}}}}},
-		Bindings: []ReferenceBinding{{Targets: []BindingTarget{{Ref: ref}}}}, Gaps: []Gap{{Path: path}}}
+		Bindings: []ReferenceBinding{{Targets: []BindingTarget{{Ref: ref}}}}, recordedFindings: []Finding{{Path: path}}}
 	v, err := g.View(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -115,8 +115,8 @@ func TestViewIsolatesConsumers(t *testing.T) {
 	if *u.Direct != want || u.Bindings[0].Target != want || u.Bindings[0].Location.Path != path || name != "run" || v.File(path).Text(span) != name {
 		t.Fatal("use changed")
 	}
-	if v.SymbolOf(want).Declarations[0] != want || slices.Collect(v.Bindings())[0].Targets[0].Ref != want || slices.Collect(v.Gaps())[0].Path != path {
-		t.Fatal("binding or gap changed")
+	if v.SymbolOf(want).Declarations[0] != want || slices.Collect(v.Bindings())[0].Targets[0].Ref != want || slices.Collect(v.Findings())[0].Path != path {
+		t.Fatal("binding or finding changed")
 	}
 	o := slices.Collect(v.Occurrences(path))[0]
 	if *o.Direct != want || o.Edges[0] != 0 || slices.Collect(v.Edge(o.Edges[0]).Evidence())[0].Location.Path != path {

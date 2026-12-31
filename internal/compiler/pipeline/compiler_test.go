@@ -297,7 +297,7 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 		e := ir.Edge{Edge: ir.DocumentRef("a").To(ir.DocumentRef("b")), RelationKind: "imports", Path: "a", Basis: "first", Confidence: "constrained"}
 		other := e
 		other.Basis = "second"
-		return g.RecordRelations([]ir.Edge{e, other}, nil, nil)
+		return g.RecordRelations([]ir.Edge{e, other}, nil)
 	}
 	checks := 0
 	check := func(_ context.Context, _ *ir.Graph, _ []string, limit int) error {
