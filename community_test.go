@@ -258,30 +258,25 @@ func TestCommunityOverlap(t *testing.T) {
 	}
 }
 
-// +case=Swapping the strong sides of a cycle changes the partition without changing topology.
-func TestCommunityWeightedLeiden(t *testing.T) {
-	ids := []string{"a", "b", "c", "d"}
-	for _, tc := range []struct {
-		ab, ad float64
-		want   string
-	}{{4, 1, "b"}, {1, 4, "d"}} {
-		links := []cg.CommunityLink{
-			{Source: "a", Target: "b", Weight: tc.ab}, {Source: "c", Target: "d", Weight: tc.ab},
-			{Source: "a", Target: "d", Weight: tc.ad}, {Source: "b", Target: "c", Weight: tc.ad},
+// +case=Strengthening the bridge between two triangles changes the
+// boundary weight but leaves the unweighted Leiden partition intact.
+// +link=component://docs/backend/query.md#从选定关系发现社区
+func TestCommunityLeidenUsesTopology(t *testing.T) {
+	ids := []string{"a", "b", "c", "d", "e", "f"}
+	links := []cg.CommunityLink{
+		{Source: "a", Target: "b"}, {Source: "b", Target: "c"}, {Source: "c", Target: "a"},
+		{Source: "d", Target: "e"}, {Source: "e", Target: "f"}, {Source: "f", Target: "d"},
+	}
+	for _, weight := range []float64{1, 100} {
+		bridge := cg.CommunityLink{Source: "c", Target: "d", Weight: weight, Confidence: cg.Speculative}
+		got, err := cg.DiscoverCommunities(t.Context(), ids, append(links, bridge))
+		if err != nil || len(got) != 2 {
+			t.Fatal(weight, got, err)
 		}
-		got, err := cg.DiscoverCommunities(t.Context(), ids, links)
-		if err != nil || len(got) != 2 || !slices.Equal(got[0].Members, []string{"a", tc.want}) || got[0].InternalEdges != 1 || got[0].BoundaryEdges != 2 || got[0].InternalWeight != 4 || got[0].BoundaryWeight != 2 {
-			t.Fatal(tc, got, err)
-		}
-		for i := range links {
-			if links[i].Weight == 1 {
-				links[i].Confidence = cg.Speculative
+		for i, c := range got {
+			if !slices.Equal(c.Members, ids[3*i:3*i+3]) || c.InternalWeight != 3 || c.BoundaryWeight != weight/4 {
+				t.Fatalf("bridge=%g community=%+v", weight, c)
 			}
-			links[i].Weight = 4
-		}
-		viaConfidence, err := cg.DiscoverCommunities(t.Context(), ids, links)
-		if err != nil || !reflect.DeepEqual(got, viaConfidence) {
-			t.Fatal(tc, viaConfidence, err)
 		}
 	}
 }
@@ -319,7 +314,7 @@ func TestCommunityLinkWeight(t *testing.T) {
 	}
 }
 
-func TestCommunityLeidenDoesNotRoundWeights(t *testing.T) {
+func TestCommunitySummaryDoesNotRoundWeights(t *testing.T) {
 	ids := []string{"a", "b", "h"}
 	links := []cg.CommunityLink{{Source: "a", Target: "h", Weight: math.Pi}, {Source: "b", Target: "h"}}
 	if got, err := cg.DiscoverCommunities(t.Context(), ids, links); err != nil || len(got) != 1 || got[0].InternalWeight != math.Pi+1 || got[0].Representative != "h" {
@@ -330,8 +325,7 @@ func TestCommunityLeidenDoesNotRoundWeights(t *testing.T) {
 	}
 }
 
-// +case=Contraction can produce ratios beyond 256 even from small integer
-// strengths. The next partition must keep the original effective weights.
+// +case=Summaries retain the effective weights of contracted links.
 func TestCommunityLeidenAfterContraction(t *testing.T) {
 	owner := map[string]string{"a1": "a", "a2": "a", "b": "b", "c": "c", "d": "d", "e": "isolated"}
 	links := []cg.CommunityLink{
@@ -356,6 +350,24 @@ func TestCommunityLeidenAfterContraction(t *testing.T) {
 		}
 		slices.Reverse(ids)
 		slices.Reverse(contracted)
+	}
+}
+
+// +case=Disjoint pairs retain their own strengths even when their ratio
+// cannot be represented as a float64.
+func TestCommunityLeidenIndependentScales(t *testing.T) {
+	ids := []string{"a", "b", "c", "d"}
+	links := []cg.CommunityLink{
+		{Source: "a", Target: "b", Weight: math.SmallestNonzeroFloat64},
+		{Source: "c", Target: "d", Weight: math.MaxFloat64},
+	}
+	got, err := cg.DiscoverCommunities(t.Context(), ids, links)
+	if err != nil || len(got) != 2 || got[0].InternalWeight != links[0].Weight || got[1].InternalWeight != links[1].Weight {
+		t.Fatal(got, err)
+	}
+	opts := cg.CommunityOptions{Algorithm: cg.LinkCommunities{}}
+	if _, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, links, opts); err == nil {
+		t.Fatal("link similarity accepted a weight that underflows during normalization")
 	}
 }
 

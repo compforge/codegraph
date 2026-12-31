@@ -3,13 +3,12 @@ module github.com/compforge/codegraph
 go 1.27
 
 require (
-	github.com/FlavioCFOliveira/GoGraph v0.17.3-0.20261123091815-186c4c48e5ea
+	github.com/FlavioCFOliveira/GoGraph v0.19.0
 	github.com/alitto/pond/v2 v2.7.1
 	github.com/buke/typescript-go-internal/v7 v7.1.2
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/tamnd/gopy v0.12.4-0.20260629130131-9a4bf6029a50
 	golang.org/x/mod v0.43.0
-	gonum.org/v1/gonum v0.18.0
 )
 
 require (

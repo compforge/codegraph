@@ -10,7 +10,7 @@ require (
 )
 
 require (
-	github.com/FlavioCFOliveira/GoGraph v0.17.3-0.20261123091815-186c4c48e5ea // indirect
+	github.com/FlavioCFOliveira/GoGraph v0.19.0 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/RoaringBitmap/roaring/v2 v2.26.0 // indirect
 	github.com/alitto/pond/v2 v2.7.1 // indirect
@@ -26,7 +26,6 @@ require (
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
-	gonum.org/v1/gonum v0.18.0 // indirect
 )
 
 replace github.com/compforge/codegraph => ../..
