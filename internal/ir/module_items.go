@@ -20,6 +20,15 @@ const (
 	FormDynamic    = "dynamic"
 )
 
+// ImportID identifies a module lookup in one snapshot. Ordinal indexes the
+// original Facts.Imports, before demand filtering. A statement can contain
+// several imports and an import can introduce several bindings.
+// +link=component://docs/ir/README.md#导入完整性
+type ImportID struct {
+	Path    string
+	Ordinal int
+}
+
 // ImportDemand selects original import ordinals for document discovery.
 // A nil demand keeps all imports when proof is unavailable.
 type ImportDemand []bool

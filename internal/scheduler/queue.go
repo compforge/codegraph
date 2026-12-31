@@ -1,10 +1,12 @@
 // Package scheduler selects the next documents for one analysis request.
-// It borrows paths and source locations, never source files or a compiler graph.
+// It consumes paths and import identities without retaining the semantic graph.
 package scheduler
 
 import (
 	"cmp"
 	"slices"
+
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // queue keeps staged documents pending until their batch is published.
@@ -16,7 +18,7 @@ type queue struct {
 	// A nil entry reserves a root or a path already selected for reading.
 	candidates map[string]*candidate
 	// A manifest may reveal candidates in a later wave of the same batch.
-	calleeImports map[Site]bool
+	calleeImports map[ir.ImportID]bool
 }
 
 // OrderDocuments puts preferred documents first, in first occurrence order.
@@ -97,7 +99,7 @@ type Proposal struct {
 	Path            string
 	Manifest, Local bool
 	Dependent       bool // Reached by following reverse imports or package membership.
-	Import          Site
+	Import          ir.ImportID
 }
 
 // +spec=Reject out-of-scope and selected paths before scoring. Repeated
@@ -121,7 +123,7 @@ func (q *queue) Propose(p Proposal) {
 	c.dependent = c.dependent || p.Dependent
 	if p.Import.Path != "" {
 		if c.imports == nil {
-			c.imports = make(map[Site]struct{})
+			c.imports = make(map[ir.ImportID]struct{})
 		}
 		c.imports[p.Import] = struct{}{}
 	}

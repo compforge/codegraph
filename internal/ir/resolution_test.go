@@ -1,6 +1,7 @@
 package ir
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/compforge/codegraph/pkg"
@@ -51,11 +52,15 @@ func TestMissingModules(t *testing.T) {
 		{Status: ModuleDynamic},
 		{Status: ModuleUnknown},
 		{Status: ModuleMissing, Span: Span{Start: 8}},
-		{Status: ModuleMissing, Span: Span{Start: 16}},
+		{Status: ModuleMissing, Span: Span{Start: 8}},
 	}}}}
-	for path, offset := range r.MissingModules() {
-		if path != "main" || offset != 8 {
-			t.Fatalf("first missing module = %s at %d", path, offset)
+	want := []ImportID{{Path: "main", Ordinal: 2}, {Path: "main", Ordinal: 3}}
+	if got := slices.Collect(r.MissingModules()); !slices.Equal(got, want) {
+		t.Fatalf("missing modules at the same offset = %v, want %v", got, want)
+	}
+	for id := range r.MissingModules() {
+		if id != want[0] {
+			t.Fatalf("first missing module = %+v", id)
 		}
 		return
 	}
@@ -129,9 +134,9 @@ func TestMissingCalleeImports(t *testing.T) {
 		t.Helper()
 		r.Uses[f.Path] = []Use{use}
 		count := 0
-		for path, start := range r.MissingCalleeImports(caller) {
-			if path != f.Path || start != 10 {
-				t.Fatalf("expected statement position, got %q at %d", path, start)
+		for id := range r.MissingCalleeImports(caller) {
+			if id != (ImportID{Path: f.Path, Ordinal: 0}) {
+				t.Fatalf("wrong import: %+v", id)
 			}
 			count++
 		}
@@ -188,9 +193,9 @@ func TestReexportCalleePath(t *testing.T) {
 		t.Helper()
 		x.Edges = append([]Edge{alias(start, mid)}, edges...)
 		count := 0
-		for path, offset := range r.MissingCalleeImports(caller) {
-			if path != b.Path || offset != 20 {
-				t.Fatalf("wrong source %s at %d", path, offset)
+		for id := range r.MissingCalleeImports(caller) {
+			if id != (ImportID{Path: b.Path, Ordinal: 0}) {
+				t.Fatalf("wrong import: %+v", id)
 			}
 			count++
 		}

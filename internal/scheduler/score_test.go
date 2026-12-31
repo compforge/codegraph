@@ -3,6 +3,8 @@ package scheduler
 import (
 	"slices"
 	"testing"
+
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=Revisiting an import cannot inflate its score. Compiler feedback
@@ -11,16 +13,14 @@ import (
 func TestRankByCurrentEvidence(t *testing.T) {
 	q := newQueue([]string{"entry", "other"}, func(string) bool { return true })
 	q.reserve(1)
-	a := Proposal{Path: "a", Import: Site{Path: "entry", Start: 1}}
+	a := Proposal{Path: "a", Import: ir.ImportID{Path: "entry", Ordinal: 1}}
 	q.Propose(a)
 	q.Propose(a)
-	q.Propose(Proposal{Path: "b", Import: Site{Path: "entry", Start: 2}, Local: true})
-	q.Propose(Proposal{Path: "z", Import: Site{Path: "entry", Start: 3}})
-	q.scoreImports(ImportGaps{Modules: func(yield func(string, int) bool) {
-		if yield("entry", 3) {
-			yield("other", 1)
-		}
-	}})
+	q.Propose(Proposal{Path: "b", Import: ir.ImportID{Path: "entry", Ordinal: 2}, Local: true})
+	q.Propose(Proposal{Path: "z", Import: ir.ImportID{Path: "entry", Ordinal: 3}})
+	q.scoreImports(ImportGaps{Modules: slices.Values([]ir.ImportID{
+		{Path: "entry", Ordinal: 3}, {Path: "other", Ordinal: 1},
+	})})
 	q.commit()
 	if got := q.Pending(); !slices.Equal(got, []string{"other", "z", "b", "a"}) {
 		t.Fatalf("with compiler gaps = %v", got)
@@ -39,17 +39,14 @@ func TestRankByCurrentEvidence(t *testing.T) {
 func TestMissingModuleFanout(t *testing.T) {
 	q := newQueue(nil, func(string) bool { return true })
 	for _, path := range []string{"x", "y"} {
-		q.Propose(Proposal{Path: path, Import: Site{Path: "main", Start: 1}})
+		q.Propose(Proposal{Path: path, Import: ir.ImportID{Path: "main", Ordinal: 1}})
 	}
-	q.Propose(Proposal{Path: "b", Import: Site{Path: "main", Start: 2}, Local: true})
-	q.Propose(Proposal{Path: "a", Import: Site{Path: "other", Start: 1}})
-	q.scoreImports(ImportGaps{Modules: func(yield func(string, int) bool) {
-		for _, offset := range []int{1, 1, 2, 3} {
-			if !yield("main", offset) {
-				return
-			}
-		}
-	}})
+	q.Propose(Proposal{Path: "b", Import: ir.ImportID{Path: "main", Ordinal: 2}, Local: true})
+	q.Propose(Proposal{Path: "a", Import: ir.ImportID{Path: "other", Ordinal: 1}})
+	q.scoreImports(ImportGaps{Modules: slices.Values([]ir.ImportID{
+		{Path: "main", Ordinal: 1}, {Path: "main", Ordinal: 1},
+		{Path: "main", Ordinal: 2}, {Path: "main", Ordinal: 3},
+	})})
 	q.commit()
 	if got := q.Pending(); !slices.Equal(got, []string{"b", "x", "y", "a"}) {
 		t.Fatalf("rank after fan-out = %v", got)
@@ -77,20 +74,14 @@ func TestRankReverseImports(t *testing.T) {
 func TestCalleeImportPriority(t *testing.T) {
 	q := newQueue([]string{"root", "extra"}, func(string) bool { return true })
 	q.reserve(1)
-	site := Site{Path: "root", Start: 10}
-	q.Propose(Proposal{Path: "local", Import: Site{Path: "root", Start: 5}, Local: true})
+	site := ir.ImportID{Path: "root", Ordinal: 10}
+	q.Propose(Proposal{Path: "local", Import: ir.ImportID{Path: "root", Ordinal: 5}, Local: true})
 	q.Propose(Proposal{Path: "config", Manifest: true})
 	q.Propose(Proposal{Path: "z.ts", Import: site})
 	q.Propose(Proposal{Path: "z.js", Import: site})
 	gaps := ImportGaps{
-		Modules: func(yield func(string, int) bool) {
-			for _, start := range []int{10, 10, 5} {
-				if !yield("root", start) {
-					return
-				}
-			}
-		},
-		Callees: func(yield func(string, int) bool) { yield(site.Path, site.Start) },
+		Modules: slices.Values([]ir.ImportID{site, site, {Path: "root", Ordinal: 5}}),
+		Callees: slices.Values([]ir.ImportID{site}),
 	}
 	q.scoreImports(gaps)
 	q.commit()
@@ -116,13 +107,14 @@ func TestCalleeAfterManifest(t *testing.T) {
 	q := newQueue([]string{"main.go"}, func(string) bool { return true })
 	q.reserve(1)
 	q.Propose(Proposal{Path: "go.mod", Manifest: true})
-	site := Site{Path: "main.go", Start: 10}
-	q.scoreImports(ImportGaps{Callees: func(yield func(string, int) bool) { yield(site.Path, site.Start) }})
+	site := ir.ImportID{Path: "main.go", Ordinal: 10}
+	q.scoreImports(ImportGaps{Callees: slices.Values([]ir.ImportID{site})})
 	q.commit()
 	q.reserve(2)
-	q.Propose(Proposal{Path: "init.go", Import: Site{Path: "main.go", Start: 5}})
-	q.Propose(Proposal{Path: "store.go", Import: site})
-	if got := q.reserve(2); !slices.Equal(got, []string{"store.go"}) {
+	q.Propose(Proposal{Path: "init.go", Import: ir.ImportID{Path: "main.go", Ordinal: 5}})
+	q.Propose(Proposal{Path: "store/save.go", Import: site})
+	q.Propose(Proposal{Path: "store/types.go", Import: site})
+	if got := q.reserve(3); !slices.Equal(got, []string{"store/save.go", "store/types.go"}) {
 		t.Fatal(got)
 	}
 }

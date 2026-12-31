@@ -153,7 +153,11 @@ import { foo, bar } from "./lib";
 [声明阶段](../../internal/ir/module_items.go)只为新文档登记 Import 和 Export 节点。`occurs_in` 指向语法项所在的声明或文档，
 `exports` 从公开这个名字的命名空间或声明指向 Export 节点。两种关系都能在目标缺失时确定，后续批次复用相同的源码位置、拼写和归属。
 
-上例中的 `foo` 和 `bar` 各有一个节点。`prepare imports` 为本轮的 `./lib` 导入语句分配一份模块解析记录，
+同一快照内，`ImportID{Path, Ordinal}` 标识一次模块导入。`Path` 是导入方的文档路径，`Ordinal` 是该文档原始 `Facts.Imports` 的下标。
+按声明筛选导入时保留原序号。Python 的 `import audit, storage` 对应两个 ID，即使它们的源码范围相同。
+源码范围用于定位诊断，调用方提供的模块映射仍使用 [`ImportKey`](../../internal/ir/resolution.go) 匹配。
+
+上例中的 `foo` 和 `bar` 各有一个节点，共享同一个 `ImportID`。`prepare imports` 为本轮的 `./lib` 导入语句分配一份模块解析记录，
 两个节点通过 `ImportSite` 共用它，各自按绑定序号读取名称绑定结果。带来源模块的转导出遵循同一规则，本地导出无需模块解析记录。
 [模块匹配](../../internal/compiler/analysis/module/policy.go)按文档路径和导入序号把状态与目标一起写入 `ModuleResolution`。
 此时转导出已能查到目标文档，`imports` 和 `aliases` 边要等绑定阶段根据证据生成。
@@ -161,7 +165,7 @@ Go 在绑定阶段直接解析到包根，按同一规则记录模块状态。�
 
 假设 `lib.ts` 只导出 `foo`。两个节点的模块状态都是已解析，但只有 `bar` 缺少名称绑定。
 准备阶段，`Node.BoundImport()` 提供导航、类型、值或命名空间查询所需的目标。
-每个使用位置只保存唯一可见的导入项 `Ref`。即使有十处 `bar()`，绑定失败原因也只需在语句记录中按名称序号登记一次。
+每个使用位置只保存唯一可见的导入项 `Ref`。即使有十处 `bar()`，绑定失败原因也只需在模块解析记录中按名称序号登记一次。
 准备阶段结束后，图释放临时目标集的引用。依赖发现仍能通过 `Node.ImportFailure()` 读取原因，恢复检查点后也一样。
 被局部参数遮蔽的 `bar()` 没有指向这个导入项的引用，因此不会继承它的失败原因。
 [完整性规则](../../internal/ir/completeness.go) 在语言 Pass 完成后、写入检查点前评估导入节点和 `imports` 边。
@@ -174,10 +178,10 @@ Go 在绑定阶段直接解析到包根，按同一规则记录模块状态。�
 | 已确认外部模块或动态路径 | 模块查找到达静态分析边界 | 本轮级别 |
 | `imports` 边缺少端点或证据 | `missing_target` 或 `missing_evidence` | 至多 O0 |
 
-O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复检查点时，按文档和语句序号恢复共享关系。
+O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复检查点时，按文档和导入序号恢复共享关系。
 加载更多文档后，新的编译结果可以重新评估这些节点，已经发布的结果保持不变。
 
-[调度查询](../../internal/ir/resolution.go)按语句查询 `missing_module`。例如上面的 `lib.ts` 未加入时，
+[调度查询](../../internal/ir/resolution.go)按 `ImportID` 查询 `missing_module`。例如上面的 `lib.ts` 未加入时，
 两个名字对应一次模块缺口。补齐模块后，即使 `bar` 仍然无法绑定，Scheduler 也会撤销这次加票。
 [直接调用查询](../scheduler.md#按声明查找直接调用)从 `Use.Direct` 或 `Use.Qualifier` 找到导入项，再从共享的模块记录取得语句位置。
 `Direct` 表示使用位置直接绑定到的源码项，能产生 `binds_to`。`Qualifier` 只说明成员调用的限定符来自哪个命名空间。

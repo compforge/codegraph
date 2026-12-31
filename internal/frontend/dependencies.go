@@ -85,7 +85,7 @@ func (d *Dependencies) Revisit(added []string) []string {
 // source occurrence that can be matched to compiler feedback.
 type Dependency struct {
 	Path   string
-	Import *ir.Import
+	Import ir.ImportID
 }
 
 // +spec=Follow static IR imports and caller overrides, including explicit
@@ -112,7 +112,7 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, demand ir.ImportDe
 				continue
 			}
 			if target, ok := d.scope.Resolution.GoImportDir(imp.Path); ok && ready(target, "go.mod") {
-				d.goPackage(target, false, func(name string) { visit(Dependency{Path: name, Import: &f.Imports[i]}) })
+				d.goPackage(target, false, func(name string) { visit(Dependency{Path: name, Import: ir.ImportID{Path: f.Path, Ordinal: i}}) })
 			}
 		}
 		return nil
@@ -152,7 +152,7 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, demand ir.ImportDe
 		}
 		for _, name := range candidates {
 			if target := d.lookup(name); target.Present && policy.Compatible(target.Language) {
-				visit(Dependency{Path: name, Import: &f.Imports[i]})
+				visit(Dependency{Path: name, Import: ir.ImportID{Path: f.Path, Ordinal: i}})
 			}
 		}
 	}

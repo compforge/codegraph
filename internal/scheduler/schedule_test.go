@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
@@ -58,11 +59,9 @@ func TestScheduleReverseDiscovery(t *testing.T) {
 func TestScanUsesCommittedImportSites(t *testing.T) {
 	s := New(Input{Goal: analysis.Callers, Roots: []string{"entry"}, Allowed: func(string) bool { return true }})
 	s.Next(1)
-	z := Proposal{Path: "z", Import: Site{Path: "entry", Start: 7}}
+	z := Proposal{Path: "z", Import: ir.ImportID{Path: "entry", Ordinal: 7}}
 	s.Propose(z)
-	s.Observe(ImportGaps{Modules: func(yield func(string, int) bool) {
-		yield(z.Import.Path, z.Import.Start)
-	}})
+	s.Observe(ImportGaps{Modules: slices.Values([]ir.ImportID{z.Import})})
 	s.Commit()
 	s.Propose(z)
 	s.Propose(Proposal{Path: "a", Dependent: true, Local: true})
@@ -79,12 +78,12 @@ func TestScheduleObserveBeforeCommit(t *testing.T) {
 	s := New(Input{Goal: analysis.Callees, Roots: []string{"main"}, Allowed: func(string) bool { return true }})
 	s.Next(1)
 	for _, name := range []string{"a", "b"} {
-		s.Propose(Proposal{Path: name, Import: Site{Path: "main", Start: 1}})
+		s.Propose(Proposal{Path: name, Import: ir.ImportID{Path: "main", Ordinal: 1}})
 	}
 	if s.CompetingImports(1) {
 		t.Fatal("single package fan-out")
 	}
-	s.Propose(Proposal{Path: "z", Import: Site{Path: "main", Start: 2}})
+	s.Propose(Proposal{Path: "z", Import: ir.ImportID{Path: "main", Ordinal: 2}})
 	if !s.CompetingImports(1) || s.CompetingImports(3) {
 		t.Fatal("expected competition only under the document limit")
 	}
@@ -92,7 +91,7 @@ func TestScheduleObserveBeforeCommit(t *testing.T) {
 	if s.CompetingImports(1) || !s.CompetingImports(2) {
 		t.Fatal("manifest must keep precedence")
 	}
-	s.Observe(ImportGaps{Callees: func(yield func(string, int) bool) { yield("main", 2) }})
+	s.Observe(ImportGaps{Callees: slices.Values([]ir.ImportID{{Path: "main", Ordinal: 2}})})
 	if s.CompetingImports(2) {
 		t.Fatal("known callee fills the remaining slot")
 	}
