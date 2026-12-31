@@ -72,7 +72,7 @@ func TestImportLevels(t *testing.T) {
 					t.Fatalf("%s: module findings=%d name failures=%d votes=%d", source, modules, names, votes)
 				}
 				linked := false
-				for e := range s.view.Edges() {
+				for e := range s.view.SourceEdges() {
 					if e.Kind == pkg.Imports {
 						linked = true
 						if e.Level != tc.level {

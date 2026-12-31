@@ -240,12 +240,12 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 			}}, nil
 		})}
 	}
-	model, err := buildFixture(context.Background(), ir.NewAnalysisScope(files), 5, 9, 100, lookup)
+	model, err := buildFixture(context.Background(), ir.NewAnalysisScope(files), 6, 9, 100, lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
 	index := model.Index
-	if len(index.Nodes) != 5 {
+	if len(index.Nodes) != 6 {
 		t.Fatalf("namespace view duplicated entities: %v", index.Nodes)
 	}
 	ns := index.Namespace(root)
@@ -309,11 +309,11 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 			{Name: "check allowance", Run: check},
 		}})}
 	}
-	model, err := buildFixture(context.Background(), ir.NewAnalysisScope(files), 2, 1, 2, lookup)
+	model, err := buildFixture(context.Background(), ir.NewAnalysisScope(files), 3, 1, 2, lookup)
 	if err != nil || len(model.Index.Edges) != 1 || model.Index.EvidenceCount != 2 {
 		t.Fatal(model, err)
 	}
-	if _, err := buildFixture(context.Background(), ir.NewAnalysisScope(files), 2, 1, 1, lookup); err == nil {
+	if _, err := buildFixture(context.Background(), ir.NewAnalysisScope(files), 3, 1, 1, lookup); err == nil {
 		t.Fatal("evidence budget ignored")
 	}
 	if checks != 1 {

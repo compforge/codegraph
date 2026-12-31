@@ -67,6 +67,8 @@ func Emit(ctx context.Context, index ir.EmitIndex, selected *selection.Plan, opt
 			return Output{}, err
 		}
 		switch {
+		case ref.IsDirectory():
+			a.ids[ref] = identity.DirectoryKey(ref.Path).ID()
 		case ref.IsDocument():
 			a.ids[ref] = identity.DocumentKey(ref.Path).ID()
 		case ref.IsDeclaration():
@@ -164,6 +166,9 @@ func (a *emitter) relation(e ir.EdgeView) pkg.Relation {
 }
 func (a *emitter) emit(ctx context.Context, failures map[string]pkg.Diagnostic) error {
 	for ref := range a.ids {
+		if ref.IsDirectory() {
+			continue // Directories are charged to the directory stage.
+		}
 		e := a.index.Node(ref)
 		if err := ctx.Err(); err != nil {
 			return err
@@ -177,6 +182,8 @@ func (a *emitter) emit(ctx context.Context, failures map[string]pkg.Diagnostic) 
 			}
 		}
 		if ref.IsDocument() {
+			n.Path = ref.Path
+			n.Tags = a.opts.DocumentTags(ref.Path)
 			f := a.index.File(ref.Path)
 			n.Gitlink = f.Gitlink
 			n.Symlink = f.Symlink
@@ -210,12 +217,12 @@ func (a *emitter) emit(ctx context.Context, failures map[string]pkg.Diagnostic) 
 	for _, d := range failures {
 		if d.Code == "parse_error" && a.selected.Permits(pkg.DocumentNodeKind) {
 			loc := d.Location
-			if err := a.addNode(pkg.Node{ID: identity.DocumentKey(loc.Path).ID(), Kind: pkg.DocumentNodeKind, Name: path.Base(loc.Path), Language: a.opts.Language(loc.Path), Location: &loc}); err != nil {
+			if err := a.addNode(pkg.Node{ID: identity.DocumentKey(loc.Path).ID(), Kind: pkg.DocumentNodeKind, Path: loc.Path, Tags: a.opts.DocumentTags(loc.Path), Name: path.Base(loc.Path), Language: a.opts.Language(loc.Path), Location: &loc}); err != nil {
 				return err
 			}
 		}
 	}
-	for e := range a.index.Edges() {
+	for e := range a.index.SourceEdges() {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

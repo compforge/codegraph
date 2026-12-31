@@ -24,12 +24,13 @@ type refKind uint8
 
 const (
 	invalidNode refKind = iota
+	directoryNode
 	documentNode
 	declarationNode
 	syntheticNode
 )
 
-// Ref addresses an entity by document, declaration occurrence, or language-owned
+// Ref addresses an entity by directory, document, declaration occurrence, or language-owned
 // synthetic key. None of these identity forms implies a Namespace or Symbol role.
 // +why=Gob needs all four fields. Encoding methods on Ref would also be
 // promoted to BindingTarget and hide its independent Confidence.
@@ -40,6 +41,9 @@ type Ref struct {
 	Provenance  refKind
 }
 
+func DirectoryRef(path string) Ref {
+	return Ref{Path: path, Declaration: -1, Provenance: directoryNode}
+}
 func DocumentRef(path string) Ref {
 	return Ref{Path: path, Declaration: -1, Provenance: documentNode}
 }
@@ -54,6 +58,7 @@ func SourceRef(path string, owner int) Ref {
 	return DeclarationRef(path, owner)
 }
 func (r Ref) IsDeclaration() bool  { return r.Provenance == declarationNode }
+func (r Ref) IsDirectory() bool    { return r.Provenance == directoryNode }
 func (r Ref) IsDocument() bool     { return r.Provenance == documentNode }
 func (r Ref) SyntheticKey() string { return r.Key }
 

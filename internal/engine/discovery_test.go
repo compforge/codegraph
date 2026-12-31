@@ -399,7 +399,10 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	x := b.sources.Index
 	ref := ir.DocumentRef("main.ts")
 	doc := x.Nodes[ref]
-	if len(x.Nodes) != 1 || doc.NodeKind != pkg.DocumentNodeKind || doc.Location == nil || len(x.Files[ref.Path].Imports) != 1 || len(x.Edges) != 0 {
+	if got := slices.Collect(b.sources.Scope.DocumentsIn(".")); !slices.Equal(got, []string{"main.ts"}) || x.Nodes[ir.DirectoryRef(".")].NodeKind != pkg.DirectoryNodeKind {
+		t.Fatalf("candidate entered admitted directory: %v", got)
+	}
+	if len(x.Nodes) != 2 || doc.NodeKind != pkg.DocumentNodeKind || doc.Location == nil || len(x.Files[ref.Path].Imports) != 1 || len(x.Edges) != 0 {
 		t.Fatalf("before discovery: nodes=%v edges=%v", x.Nodes, x.Edges)
 	}
 	if err := e.discover(ctx, names); err != nil {
@@ -409,7 +412,7 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.result.Index.Nodes[ref].Location != doc.Location || len(first.result.Index.Nodes) <= 1 || len(x.Nodes) != 1 || len(x.Edges) != 0 {
+	if first.result.Index.Nodes[ref].Location != doc.Location || len(first.result.Index.Nodes) <= 2 || len(x.Nodes) != 2 || len(x.Edges) != 0 {
 		t.Fatal("intermediate solve replaced the document or leaked derived facts")
 	}
 	names = e.schedule.Next(1)

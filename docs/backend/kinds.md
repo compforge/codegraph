@@ -113,7 +113,7 @@ Method(Box.Run)
                                               └── located_in → Directory(src)
 ```
 
-Backend 根据已发布 Symbol 的 `Location.Path` 找到 Document，再由材料路径逐级找到根目录 `.`。
+Backend 从 [Semantic Graph](../ir/README.md#物理归属) 读取每个选中节点的直接父节点。解析失败的文档仅在发布时补入路径和缺失的祖先目录。
 根目录没有父节点。只发布两端都可见的边，隐藏 Document 后不把 Symbol 改挂到 Directory。
 `Node.IsSymbol()` 与 `Find`、Symbol Graph 共用同一判定。导入导出项和使用点通过 `occurs_in` 表达归属。
 

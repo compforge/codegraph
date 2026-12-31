@@ -30,8 +30,8 @@
 较少的发布也意味着两次发布之间的间隔可能更长。例如 239 份文档的末批失败时，
 [最近一次成功发布](analysis.md#分批发布)覆盖 85 份文档，两倍策略下为 127 份。
 
-Batch 在 `ir.Graph` 中保留已接纳的 Document 节点及其 Facts。
-中间求解通过 [`ForkSources`](../internal/ir/graph.go) 复制节点表、Gitlink 索引和路径列表，借用只读的 Facts 表、模块配置索引和文档标签。
+Batch 在 `ir.Graph` 中保留已接纳的 Document、关联的 Facts 和祖先 Directory。
+中间求解通过 [`ForkSources`](../internal/ir/graph.go) 复制节点表、Gitlink 索引和路径列表，借用只读的 Facts 表、目录下的文档列表、模块配置索引和文档标签。
 显式追加文档时，`StageSources` 还会复制这些表，保证失败时能够丢弃整批新增材料。两种操作都共享已有的源码字节。
 
 每批收齐文档并处理完新发现的导入后，[Engine](../internal/engine/evaluator.go) 判断是否还可能需要下一批。
@@ -113,7 +113,7 @@ Go 和 ECMAScript 前端在遍历语法树时收集位置，再按数量分配�
 |---|---|---|
 | [社区投影](../internal/community/graph.go) | 已排序的节点序号 | 两个方向共用无向邻接表，按遍历方向提供端点。边权是折算置信度后的原始强度 |
 | [控制流图](../internal/ir/flow_graph.go) | 本份 CFG 中的基本块下标 | 出边直接读取后继。单次反查可以扫描所有块，重复反查前可调用 `Analyze(ctx)` |
-| [语义图](../internal/ir/emit_index.go) | 快照内的 `ir.Ref` | 单点查询扫描边表。批量处理直接遍历一次 `Edges()`，避免逐节点重复扫描 |
+| [语义图](../internal/ir/emit_index.go) | 快照内的 `ir.Ref` | 单点查询扫描源码边表，反查物理子节点时还会扫描节点表。批量处理可遍历 `SourceEdges()`，逐节点读取 `PhysicalParent` |
 | [语义图投影](../internal/ir/adjacency.go) | 投影内的连续节点序号 | `Analyze(ctx)` 按出边和入边建立索引，构建成本为 O(V + E)，单点查询只遍历对应方向的邻接边 |
 
 [`Callees` 的转导出查询](../internal/ir/callee_imports.go)在首次需要追踪已加载模块时扫描一次边表，

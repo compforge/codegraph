@@ -3,6 +3,7 @@ package ir
 import (
 	"context"
 	"fmt"
+	"path"
 
 	"github.com/compforge/codegraph/pkg"
 )
@@ -11,7 +12,17 @@ import (
 // valid source ranges and table indexes. Check them before exposing the View.
 func (g *Result) verifyArtifact(ctx context.Context) error {
 	x := g.Index
+	directories := make(map[Ref]bool)
 	for path, f := range x.Files {
+		for dir := range Ancestors(path) {
+			if directories[dir] {
+				break
+			}
+			if x.Nodes[dir].NodeKind != pkg.DirectoryNodeKind {
+				return fmt.Errorf("%s: missing directory %q", path, dir.Path)
+			}
+			directories[dir] = true
+		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -74,7 +85,11 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !x.validRef(e.Ref) || !e.NodeKind.IsPublic() || !x.validLocation(e.Location) || !x.validLocation(e.NameLocation) || !x.validLocation(e.SignatureLocation) {
+		if e.Ref.IsDirectory() || e.NodeKind == pkg.DirectoryNodeKind {
+			if !directories[e.Ref] || e.NodeKind != pkg.DirectoryNodeKind || e.Location != nil || e.Name != path.Base(e.Ref.Path) {
+				return fmt.Errorf("invalid directory %+v", e.Ref)
+			}
+		} else if !x.validRef(e.Ref) || !e.NodeKind.IsPublic() || !x.validLocation(e.Location) || !x.validLocation(e.NameLocation) || !x.validLocation(e.SignatureLocation) {
 			return fmt.Errorf("invalid entity %+v", e.Ref)
 		}
 		if s := e.Summary; s != nil {

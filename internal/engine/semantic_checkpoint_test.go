@@ -386,7 +386,7 @@ export class D extends Base {}`)},
 					t.Fatalf("flow steps %d, want %d", got, total)
 				}
 				var calls []string
-				for e := range s.view.Edges() {
+				for e := range s.view.SourceEdges() {
 					if e.Kind == pkg.Calls && e.Path == "app/run.js" && s.view.Info(e.Target).QualifiedName == "Base.save" {
 						calls = append(calls, run[e.Span.Start:e.Span.End])
 					}

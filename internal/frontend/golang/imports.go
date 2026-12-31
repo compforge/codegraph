@@ -2,7 +2,7 @@ package golang
 
 import (
 	"context"
-	"path"
+	"slices"
 	"strings"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -11,15 +11,23 @@ import (
 func bindImports(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
 	x := g.Index
 	packages := map[string][]Ref{}
-	seen := map[Ref]bool{}
-	for _, p := range paths {
-		root, ok := x.Roots[p]
-		if !ok || seen[root] || strings.HasSuffix(p, "_test.go") {
-			continue
+	// A directory can contain other languages, tests and multiple packages.
+	// Resolve each imported directory once, in snapshot order.
+	packageRoots := func(dir string) []Ref {
+		if roots, ok := packages[dir]; ok {
+			return roots
 		}
-		seen[root] = true
-		dir := path.Dir(p)
-		packages[dir] = append(packages[dir], root)
+		var roots []Ref
+		for _, p := range slices.Sorted(g.Scope.DocumentsIn(dir)) {
+			if x.Files[p].Language != "go" || strings.HasSuffix(p, "_test.go") {
+				continue
+			}
+			if root, ok := x.Roots[p]; ok && !slices.Contains(roots, root) {
+				roots = append(roots, root)
+			}
+		}
+		packages[dir] = roots
+		return roots
 	}
 	for _, name := range paths {
 		if err := ctx.Err(); err != nil {
@@ -30,7 +38,7 @@ func bindImports(ctx context.Context, g *ir.Graph, paths []string, _ int) error 
 			var targets []Ref
 			var links []string
 			if dir, ok := x.Resolution.GoImportDir(imp.Path); ok {
-				targets = packages[dir]
+				targets = packageRoots(dir)
 				links = x.GitlinkPaths([]string{dir})
 			}
 			if x.ResolveModule(f, i, len(targets)+len(links)) != ir.ModuleResolved {

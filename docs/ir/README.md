@@ -223,6 +223,25 @@ Frontend 用 `FlowBody.ResultOwner` 标明函数体对应的声明。Compiler �
 覆盖情况由摘要推导。即使每条路径都返回值，递归调用仍可能无法确定目标，异步函数仍有包装边界。
 这些结论只在[调用解析](../compiler/analysis.md#函数摘要)结束前有效，不能直接决定声明的分析级别。
 
+## 物理归属
+
+接纳第一份 `src/lib/run.go` 时，图中登记 Document 和沿途的 Directory。再接纳 `src/lib/read.go` 时，
+两份文档共享 `DirectoryRef("src/lib")`。根目录 `.` 没有父节点。目录与文档使用不同身份，
+Gitlink 和符号链接保留自己的 Document 身份。每一级 [`located_in`](../../internal/ir/directory.go) 只指向直接父节点。
+
+```text
+Run → src/lib/run.go → src/lib → src → .
+```
+
+`AnalysisScope.DocumentsIn` 只列出该目录下已经接纳的直接子文档。
+[Go 的导入绑定](../../internal/frontend/golang/imports.go)从这些文档中选择可导入的包，跳过测试文件和其他语言的文件。
+目录本身不确定包名，也不决定可见性。
+
+Document、Directory 和物理归属没有独立的 Gap 规则。例如 `run.go` 的导入尚未绑定时，
+缺口留在导入位置。即使物理路径已知，Scheduler 仍可根据该缺口继续寻找目标。
+`Incoming` 和 `Outgoing` 按需从文档路径和声明位置还原物理边。
+`SourceEdges` 只遍历有编号的源码关系，物理边不占用源码边编号。发布时按实际可见的两端计入[关系和证据预算](../resource.md#关系存储)。
+
 ## 事实的生命周期
 
 文档接纳后，`DocumentRef(path)` 标识图中的节点，`Index.Files[path]` 保存该节点关联的单文件 Facts。
@@ -236,7 +255,7 @@ Frontend 用 `FlowBody.ResultOwner` 标明函数体对应的声明。Compiler �
   Frontend 再从该文档的 Facts 读取入口声明和路径匹配规则。
 - `AnalysisScope.DocumentTags` 按文档路径保存当前标签策略的分类结果。后续求解沿用这些标签，同一份 Facts 在另一个 Batch 中可以有不同标签。
 
-[开始求解](../../internal/ir/graph.go)时，已有的 Document 节点计入本轮实体预算。
+[开始求解](../../internal/ir/graph.go)时，已有的 Document 和 Directory 节点都计入本轮实体预算，共享目录只计一次。
 Compiler 在这些节点上补充声明和关系。后续还要接纳文档时，
 [中间求解](../resource.md#文档顺序与资源开销)隔离可变的节点表，保留原始 Facts 供下一批使用。
 
@@ -247,7 +266,7 @@ Compiler 在这些节点上补充声明和关系。后续还要接纳文档时�
 |---|---|---|
 | [`ir.Facts`](../../internal/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
 | [`ir.ResolutionContext`](../../internal/ir/resolution.go) | 已接纳的模块配置索引、调用方提示和本轮仓外来源规则 | 跨批共享配置索引，按本轮可见文档求解绑定，调用解析前释放工作图中的上下文 |
-| [`ir.Graph`](../../internal/ir/graph.go) | 已接纳的文档节点和 Facts，求解时补充声明与关系 | 跨批保留文档，派生关系按本轮证据重新求解 |
+| [`ir.Graph`](../../internal/ir/graph.go) | 已接纳的文档节点和 Facts，求解时补充声明与关系 | 跨批保留文档与目录，派生关系按本轮证据重新求解 |
 | [`ir.Preparation`](../../internal/ir/graph.go) | 带守卫的 CFG、类型收窄和成员查询状态 | 依赖输入准备完成后连同表达式求值缓存释放 |
 | [`ir.Node.Signature()`](#声明签名) | 声明的形参和结果槽位 | 完成依赖输入准备后释放 |
 | [`ir.Node.Summary`](#函数返回摘要) | 可达返回表达式、异步和无值出口 | 随声明节点进入检查点，调用解析结束后释放 |
@@ -442,7 +461,7 @@ Python 从肯定测试提取接收者实例。TS / TSX 直接由 SDK 提供使�
 与 `UseSite.Ordinal` 在原始语法表中的下标含义不同。
 生成导航节点时只需遍历 `Occurrences`，用其中的边编号回查同一份证据。补料重新编译，上一轮视图保持有效。
 
-语义图以 Node 统一表示 Document、源码声明及合成实体，分别在接纳文档、登记声明和语义推导时加入。
+语义图以 Node 统一表示 Directory、Document、源码声明及合成实体，分别在接纳文档、登记声明和语义推导时加入。
 Ref 表达身份来源，与实体是否组织成员无关。Namespace 是同一 Node 的成员组织视图，
 Package/Module、显式 Namespace 和 Class 通过相同视图按名称查找成员。源码贡献由 `declares` 边记录。跨文件接收者归属
 在绑定后补入。继承查找在直接成员之上遍历已绑定的 extends。
