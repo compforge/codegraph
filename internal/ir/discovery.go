@@ -41,9 +41,18 @@ func (g *Graph) LinkReferenceBinding(i int) {
 type ReferenceInput struct {
 	Binding   *ReferenceBinding // Borrowed from Result.Bindings, including failed lookups.
 	Direct    *Ref              // Unique visible import of an included reference.
+	callUse   int               // One-based position in this document's Uses during discovery.
 	Included  bool
 	NonSymbol bool // The language bound this use to a value without a graph declaration.
 	fallback  uint8
+}
+
+// Invocation borrows the call that used this reference as its callee.
+func (g *Graph) Invocation(s ReferenceInput) *Use {
+	if s.callUse == 0 {
+		return nil
+	}
+	return &g.Uses[s.Binding.Path][s.callUse-1]
 }
 
 // Only the environment or a member selection needs separate evidence.

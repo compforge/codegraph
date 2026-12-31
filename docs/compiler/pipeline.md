@@ -365,9 +365,14 @@ Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver]
 另一个回调 `cb()` 没有可用实参，分派结束时到达动态边界，保留 `dynamic_call` 诊断。此时已无可继续求解的缺口。
 静态名称仍未绑定时保留 `missing_target`，输出 `unresolved_call`。成员选择提供的外部来源只是候选，仓内证明优先。
 
-[依赖发现](../../internal/compiler/analysis/dependency/discovery.go)把每个调用点的目标交给 `Use.Bindings`，
-按文档释放 `CallSite`。处理同一位置的名称引用时，读取调用的 `Use.Bindings` 和 `GapID` 去重。
-函数变量的读取与它持有的函数的调用仍是两个独立事实。
+[依赖发现](../../internal/compiler/analysis/dependency/discovery.go)通过 [`AddCallUse`](../../internal/ir/call_completeness.go)
+将调用目标交给 `Use.Bindings`。当 `CallSite.Callee` 和 `ReferenceInput.Binding` 指向同一条词法绑定时，
+IR 把调用记录关联到该引用。关联使用文档内的 `Use` 序号，调用表释放后仍能从引用找到这次调用。
+
+只有关联的调用已经指向同一个可调用声明时，才省略对该声明的重复读取。
+例如 [`consume(fn())`](../../tests/cases/testdata/typescript/calls/callee-reference/) 中，`fn` 保存函数 `value`。
+内层调用保留 `reads → fn` 和 `calls → value`，外层调用只需 `calls → consume`。
+同理，调用已报告诊断时，只有被调用名称可以省略重复诊断。即使源码区间相同，[独立引用的失败原因](../../internal/compiler/pipeline/discovery_test.go)也要保留。
 
 ## 依赖发现的输入
 
@@ -392,9 +397,9 @@ Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver]
 对成员调用，[`CallQualifier`](../../internal/ir/module_items.go) 在接收者位置查找值空间内可见的命名空间导入。
 `CallSite.Qualifier` 随检查点保存，调用发现完成后交给 [`Use.Qualifier`](../ir/README.md#共享分析进展)。
 后续调度可以复用这个导入项，无需重新查询词法作用域。
-[DiscoverUses](../../internal/compiler/analysis/dependency/discovery.go) 将 `CallSite.Targets` 直接交给 `Use.Bindings`。
-处理同一文档中的名称引用时，仍要检查实际调用的目标，才能判断是否保留独立的读取关系和诊断。
-该文档处理完成后释放调用表和发现输入。之后从 `Use` 读取调用证据，词法导航仍可读取 `Result.Bindings`。
+[DiscoverUses](../../internal/compiler/analysis/dependency/discovery.go) 先处理调用，再通过 [`Graph.Invocation`](../../internal/ir/discovery.go)
+读取关联调用的目标和 `GapID`，判断哪些引用仍需独立的读取关系和诊断。
+处理完该文档的引用后释放发现输入。之后从 `Use` 读取调用证据，词法导航仍可读取 `Result.Bindings`。
 
 [Go 适配器](../../internal/frontend/golang/passes.go)在语言级 Pipeline 中声明两条规则。类型声明不能作运行时值，调用诊断保留接收者名。
 当 go/types 已提供 `TypeName` 时，`names` 可以直接标记类型用途，调用目标另由转换分类处理。缺少 SDK 对象时，

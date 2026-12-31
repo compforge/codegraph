@@ -195,3 +195,39 @@ func TestDiscoveryTypeRoles(t *testing.T) {
 		}
 	}
 }
+
+// +case=Only the callee binding is covered by a call diagnostic. Another
+// reference at the same token must retain its own failure.
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
+func TestCallAndReferenceIdentity(t *testing.T) {
+	token := ir.Span{Start: 0, End: 3}
+	f := ir.Facts{
+		Path:  "main.ts",
+		Calls: []ir.Call{{Name: "run", NameSpan: token, Span: ir.Span{Start: 0, End: 5}}},
+		References: []ir.Reference{
+			{Name: "run", Kind: ir.CallTargetUse, Span: token, Owner: -1},
+			{Name: "run", Kind: pkg.UsesType, Span: token, Owner: -1},
+		},
+	}
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
+	for i, reason := range []string{"callee_missing", "type_missing"} {
+		if err := g.Bind(f, i, ir.ReferenceBinding{Reason: reason}, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := dependency.Classify(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	if err := dependency.PrepareDiscovery(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	g.RecordUnbound(&g.Calls[f.Path][0], ir.UnknownCallee)
+	if err := dependency.DiscoverUses(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	uses := g.Uses[f.Path]
+	if len(uses) != 3 || len(g.Gaps) != 2 || uses[0].GapID != 1 || uses[1].GapID != 0 || uses[2].GapID != 2 ||
+		g.Gaps[0].Reason != "callee_missing" || g.Gaps[1].Reason != "type_missing" {
+		t.Fatalf("unexpected diagnostic ownership: uses=%+v gaps=%+v", uses, g.Gaps)
+	}
+}

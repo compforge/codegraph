@@ -17,18 +17,13 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 		}
 		f := g.Scope.Files[path]
 		inputs := g.Discovery[path]
-		calls := map[ir.Span]int{}
 		for i := range g.Calls[path] {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			site := &g.Calls[path][i]
 			c := f.Calls[site.Ordinal]
-			callee := c.CalleeSpan()
-			if callee.End > callee.Start {
-				calls[callee] = len(g.Uses[path])
-			}
-			u, code := g.CallUse(site)
+			u, code := g.AddCallUse(path, site)
 			if code != "" {
 				name := c.Name
 				if inputs.Rules.QualifyCallDiagnostics && c.Receiver != "" {
@@ -39,13 +34,12 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				if site.Callee != nil && site.Callee.State == ir.Unresolved {
 					reason = site.Callee.Reason
 				}
-				g.RecordUseGap(&u, ir.Gap{
+				g.RecordUseGap(u, ir.Gap{
 					Resolution: u.Resolution, Path: path, Span: c.Span, Code: code,
 					Reference: name, Relation: string(pkg.Calls), Reason: reason,
 					ImportFailure: importFailure(g.Index, u.Direct, reason),
 				})
 			}
-			g.AddUse(path, u)
 		}
 		// The durable uses now own the targets and any invocation diagnostic.
 		delete(g.Calls, path)
@@ -54,11 +48,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				return err
 			}
 			if site.Included {
-				var call *ir.Use
-				if id, ok := calls[f.References[i].Span]; ok {
-					call = &g.Uses[path][id]
-				}
-				reference(g, f, i, site, inputs.Rules, call)
+				reference(g, f, i, site, inputs.Rules)
 			}
 		}
 		delete(g.Discovery, path)
@@ -69,9 +59,10 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 
 // +spec=Only a matching invoked declaration can subsume a callee read.
 // +why=Reading a function variable and calling the function it holds are distinct facts.
-func reference(g *ir.Graph, f ir.Facts, i int, site ir.ReferenceInput, rules ir.DiscoveryRules, call *ir.Use) {
+func reference(g *ir.Graph, f ir.Facts, i int, site ir.ReferenceInput, rules ir.DiscoveryRules) {
 	r := f.References[i]
 	b := site.Binding
+	call := g.Invocation(site)
 	u := ir.Use{UseSite: ir.UseSite{
 		Form: r.UseKind(), Ordinal: i, Owner: r.Owner, Decorated: r.Decorated,
 		Direct: site.Direct,

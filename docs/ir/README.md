@@ -226,6 +226,8 @@ O0 记录源码项。按 O1 或 O2 检查本地导出时，尚未查找目标会
 在 `return save` 中，`ReferenceInput.Direct` 回答源码使用了哪个导入项，`ReferenceInput.Binding` 回答词法查找找到了哪些目标。
 没有参与查找的引用可以没有绑定。查找过却没有目标的引用仍保留 `ReferenceBinding`，依赖发现可以读取失败原因。
 在 `save()` 中，被调用名称的引用与 `CallSite.Callee` 共享同一条词法绑定，调用分派另行确定实际执行的目标。
+源码区间用于定位名称。[调用与引用的去重](../compiler/pipeline.md#调用点完整性)依据它们是否共享这条绑定。
+`Graph.Invocation` 在依赖发现时提供这次调用的 `Use`，关联随文档的发现输入一起释放。
 
 [Use](../../internal/ir/use_completeness.go) 表示一次源码使用。`AddUse` 在候选集确定后记录 `CrossDocument`，
 供角色细化、导航选择和解析统计共用。每份绑定有自己的 `Roles`。目标已知、角色尚未确定时，可以先证明 `uses` 关系。
@@ -346,7 +348,7 @@ Document、Directory 和物理归属没有独立的 Gap 规则。例如 `run.go`
 | [`ir.Node.Summary`](#函数返回摘要) | 可达返回表达式、异步和无值出口 | 随声明节点进入检查点，调用解析结束后释放 |
 | [`ir.CallClassification`](../../internal/ir/calls.go) | 被调用名称的绑定索引、无名称绑定的类型转换位置 | `CallSite.Callee` 已直接引用绑定，分类结束或检查点恢复完成后释放索引 |
 | [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、反向调用索引，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后，与 `Graph.Selections` 一起释放 |
-| [`ir.CallSite`](../../internal/ir/calls.go) | 词法绑定、直接导入或命名空间限定符、目标、来源和[调用点完整性](../compiler/pipeline.md#调用点完整性) | 依赖发现把目标交给 `Use.Bindings`，同一文档的引用去重直接读取 `Use` |
+| [`ir.CallSite`](../../internal/ir/calls.go) | 词法绑定、直接导入或命名空间限定符、目标、来源和[调用点完整性](../compiler/pipeline.md#调用点完整性) | 依赖发现把目标交给 `Use.Bindings`，被调用名称的引用通过 `Graph.Invocation` 读取该调用 |
 | [`ir.Result`](../../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
 | [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则，以及各引用位置的词法绑定、直接导入项、参与标记和补充来源 | 依赖准备时生成，发现使用后逐文档释放 |
 | [`ir.EmitIndex`](../../internal/ir/emit_index.go) | Selection 和 Emission 共用的精简语法、源码、实体、边和导航记录 | 直接构图时保留到 Emission 结束 |
