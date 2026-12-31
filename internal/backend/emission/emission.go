@@ -33,6 +33,7 @@ type emitter struct {
 
 // Options supplies publication limits and document metadata from the caller.
 type Options struct {
+	Subject                             ir.Ref // Optional declaration selected by a call query.
 	MaxNodes, MaxRelations, MaxEvidence int
 	NodeCapacity, RelationCapacity      int
 	Language                            func(string) string
@@ -42,6 +43,7 @@ type Options struct {
 
 // Output owns the immutable records for one publication.
 type Output struct {
+	SubjectID   string // Empty when the selection omits the subject.
 	Nodes       map[string]pkg.Node
 	Relations   EdgeTable
 	Parents     map[string]string // LocatedIn, keyed by child node ID.
@@ -81,7 +83,11 @@ func Emit(ctx context.Context, index ir.EmitIndex, selected *selection.Plan, opt
 	if err := a.emit(ctx, failures); err != nil {
 		return Output{}, err
 	}
-	return Output{Nodes: a.nodes, Relations: a.relations, Parents: a.parents, Diagnostics: a.diagnostics, References: a.references}, nil
+	return Output{
+		SubjectID: a.ids[opts.Subject],
+		Nodes:     a.nodes, Relations: a.relations, Parents: a.parents,
+		Diagnostics: a.diagnostics, References: a.references,
+	}, nil
 }
 
 func (a *emitter) addNode(n pkg.Node) error {

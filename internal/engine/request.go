@@ -150,10 +150,10 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 		e.incremental = ir.NewIncrementalState(scope.allows)
 	}
 	if len(req.Roots) > 0 && req.Roots[0].IsSymbol() {
-		e.subject = req.Roots[0]
+		e.root = req.Roots[0]
 	}
 	if e.schedule.NeedsIndex() {
-		search, err := scope.callerSearch(ctx, e.subject.Path())
+		search, err := scope.callerSearch(ctx, e.root.Path())
 		if err != nil {
 			return nil, err
 		}

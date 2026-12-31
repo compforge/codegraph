@@ -143,12 +143,13 @@ func (s *SemanticIR) Publish(ctx context.Context, override *AdmissionPolicy) (*g
 	if override != nil {
 		policy = override.selectionPolicy()
 	}
-	return p.publish(ctx, s.view.EmitIndex, policy, emission.Options{
+	out, err := p.publish(ctx, s.view.EmitIndex, policy, emission.Options{
 		MaxNodes: p.MaxNodes, MaxRelations: p.MaxRelations, MaxEvidence: p.MaxEvidence,
 		Language:      func(name string) string { return p.Languages[name] },
 		DocumentTags:  func(name string) []Tag { return slices.Clone(p.DocumentTags[name]) },
 		DirectoryTags: func(name string) []Tag { return slices.Clone(p.DirectoryTags[name]) },
 	})
+	return out.graph, err
 }
 
 const semanticIRHeader = "CodeGraph Semantic IR\x00\x02"
