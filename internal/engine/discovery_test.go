@@ -221,7 +221,7 @@ func TestSessionLinkBoundaryAcrossBatches(t *testing.T) {
 
 // +case=Compiler feedback distinguishes unresolved sites within one importer.
 // An alternative for an already resolved import remains eligible.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func TestSessionImportFeedback(t *testing.T) {
 	files := map[string]string{
 		"run.ts": "import './a'; import './z'",
@@ -252,7 +252,7 @@ func TestSessionImportFeedback(t *testing.T) {
 
 // +case=Additional import sites reprioritize an existing candidate within
 // the document budget. Each input remains eligible only once.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func TestSessionImportRescore(t *testing.T) {
 	files := map[string]string{
 		"run.ts": "import './z'; import './c'; import './b'; import './a'",
@@ -270,7 +270,7 @@ func TestSessionImportRescore(t *testing.T) {
 
 // +case=An explicit root stays ahead of prerequisites. A missing mapping
 // can defer discovery, but must not discard an earlier import.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func TestSessionDeferredImport(t *testing.T) {
 	files := map[string]string{
 		"app/run.ts":        "import {load} from './data'; export function run(){load()}",
@@ -314,7 +314,7 @@ func TestSessionComponentPriority(t *testing.T) {
 // +case=Feedback marks only static specifiers without a module target.
 // Dynamic paths, known external packages and missing named exports cannot
 // promote an unrelated document. Public diagnostics still describe each gap.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func TestMissingImportFeedback(t *testing.T) {
 	for _, tc := range []struct {
 		path, source, missing string

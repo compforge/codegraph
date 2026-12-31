@@ -45,7 +45,7 @@ func TestGoModuleContextSharedByOrganizationAndImports(t *testing.T) {
 
 // +case=Module lookup uses semantic status independently of diagnostic
 // wording. Consumers can stop after the first relevant site.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func TestMissingModules(t *testing.T) {
 	r := Result{Index: &Index{imports: map[string][]moduleResolution{"main": {
 		{Status: ModuleDynamic},
@@ -64,7 +64,7 @@ func TestMissingModules(t *testing.T) {
 
 // +case=A statement is scored once. Its missing names remain separate
 // findings, and resolving the module clears the previous score.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func TestModuleProgress(t *testing.T) {
 	f := Facts{Path: "app.ts", Imports: []Import{{Path: "./lib", Bindings: []ImportBinding{{Name: "foo"}, {Name: "bar"}}}}}
 	x := NewIndex(map[string]Facts{f.Path: f})
@@ -102,7 +102,7 @@ func TestModuleProgress(t *testing.T) {
 
 // +case=An import contributes to callee priority only when both the direct
 // call and the static module are missing. Resolving either clears the signal.
-// +link=component://docs/engine.md#按声明查找直接调用
+// +link=component://docs/scheduler.md#按声明查找直接调用
 func TestMissingCalleeImports(t *testing.T) {
 	f := Facts{Path: "main.ts", Imports: []Import{{
 		Path: "./store", Span: Span{Start: 10, End: 42},
@@ -152,7 +152,7 @@ func TestMissingCalleeImports(t *testing.T) {
 
 // +case=A unique chain can cross multiple modules. Conflicting aliases,
 // type-only re-exports and cycles never choose a candidate by edge order.
-// +link=component://docs/engine.md#按声明查找直接调用
+// +link=component://docs/scheduler.md#按声明查找直接调用
 func TestReexportCalleePath(t *testing.T) {
 	root := Facts{Path: "app.ts", Imports: []Import{{Bindings: []ImportBinding{{Name: "save"}}}}}
 	forward := func(path string, offset int) Facts {

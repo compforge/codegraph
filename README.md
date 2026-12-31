@@ -11,7 +11,7 @@ It analyzes **Go, Python, JavaScript, TypeScript and TSX** in your process. You 
 
 ![CodeGraph architecture. The scheduler selects documents, the frontend and compiler share a semantic IR, and the backend publishes symbol, document and directory views.](docs/architecture.svg)
 
-The [scheduler](docs/engine.md) uses compiler feedback to choose the next batch of documents.
+The [scheduler](docs/scheduler.md) uses compiler feedback to choose the next batch of documents.
 Each batch publishes a read-only graph. The [three views](docs/backend/graph.md) let you follow the same dependency from directories (`app → lib`) to files (`run.ts → save.ts`) to a specific call (`run → save`).
 
 ## Find the callers of a function

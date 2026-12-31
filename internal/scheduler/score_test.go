@@ -7,7 +7,7 @@ import (
 
 // +case=Revisiting an import cannot inflate its score. Compiler feedback
 // applies only to the matching site and expires on the next publication.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func TestRankByCurrentEvidence(t *testing.T) {
 	q := newQueue([]string{"entry", "other"}, func(string) bool { return true })
 	q.reserve(1)
@@ -33,7 +33,7 @@ func TestRankByCurrentEvidence(t *testing.T) {
 
 // +case=One unresolved package import promotes every matching file once.
 // A later duplicate cannot outweigh a different site or add a candidate.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func TestMissingModuleFanout(t *testing.T) {
 	q := newQueue(nil, func(string) bool { return true })
 	for _, path := range []string{"x", "y"} {
@@ -55,7 +55,7 @@ func TestMissingModuleFanout(t *testing.T) {
 
 // +case=An import chain outweighs a local name match. Duplicate paths
 // still occupy just one slot behind the configuration files.
-// +link=component://docs/engine.md#反向查找调用者
+// +link=component://docs/scheduler.md#反向查找调用者
 func TestRankReverseImports(t *testing.T) {
 	q := newQueue(nil, func(string) bool { return true })
 	q.Propose(Proposal{Path: "a", Local: true})
@@ -70,7 +70,7 @@ func TestRankReverseImports(t *testing.T) {
 
 // +case=An unresolved direct call adds one vote per import site to every
 // candidate for that site. Explicit roots and manifests keep precedence.
-// +link=component://docs/engine.md#按声明查找直接调用
+// +link=component://docs/scheduler.md#按声明查找直接调用
 func TestCalleeImportPriority(t *testing.T) {
 	q := newQueue([]string{"root", "extra"}, func(string) bool { return true })
 	q.reserve(1)
@@ -106,7 +106,7 @@ func TestCalleeImportPriority(t *testing.T) {
 
 // +case=After reading the manifest a new wave can score the import, even
 // though its candidates were unknown at the previous publication.
-// +link=component://docs/engine.md#按声明查找直接调用
+// +link=component://docs/scheduler.md#按声明查找直接调用
 func TestCalleeAfterManifest(t *testing.T) {
 	q := newQueue([]string{"main.go"}, func(string) bool { return true })
 	q.reserve(1)

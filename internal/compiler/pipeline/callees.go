@@ -12,7 +12,7 @@ import (
 // It never rewrites imports or their ordinals in compiler input.
 // +spec=Omit an import only with positive evidence that every binding is
 // used exclusively outside the selected callable's local dependency group.
-// +link=component://docs/engine.md#按声明查找直接调用
+// +link=component://docs/scheduler.md#按声明查找直接调用
 func CalleeImports(ctx context.Context, f ir.Facts, offset int) (ir.Ref, ir.ImportDemand, error) {
 	target, err := CallableAt(f, offset)
 	if err != nil {

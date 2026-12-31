@@ -27,7 +27,7 @@ Compiler 统一编排各语言的分析过程，负责通用分析与求解。Ba
 |---|---|---|
 | [Analysis API](docs/analysis.md#analysis-api) | [pkg/analysis](pkg/analysis) | 定义快照、范围、请求、查询目标、分析级别和报告 |
 | [Engine](docs/engine.md) | [engine/](internal/engine) | 管理 Session 和 Batch，按调度结果提取材料、组织编译、发布只读图 |
-| [Scheduler](docs/engine.md#按分析请求调度文档) | [scheduler/](internal/scheduler) | 按分析目标组织探索、过滤和排序候选，决定下一批 Document 与完成条件。语言规则由 Frontend 提供，读取和发布由 Engine 负责 |
+| [Scheduler](docs/scheduler.md) | [scheduler/](internal/scheduler) | 按分析目标发现、过滤和排序候选，选择下一份或多份 Document，判断是否满足目标的覆盖要求 |
 | [Frontend](docs/frontend/README.md) | [frontend/](internal/frontend) | 识别材料、解析源码并提取脱离语法树的单文件 Facts |
 | [语言适配器](docs/frontend/README.md#语言接入) | [适配契约](internal/frontend/adapters/adapter.go) · [注册表](internal/frontend/registry.go) | 登记各语言的提取、组织和分析规则。多语言共享的类型运算放在 [types/](internal/compiler/analysis/types)，例如[泛型实例化](docs/compiler/analysis.md#泛型实例化) |
 | [IR](docs/ir/README.md) | [ir/](internal/ir) | 定义事实、身份与索引。IR 不依赖分析实现或语言适配器 |

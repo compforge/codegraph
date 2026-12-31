@@ -92,7 +92,7 @@ func (s *Schedule) MultipleBatches() bool {
 
 // +spec=Empty scopes publish once. An empty queue alone cannot establish
 // coverage while a reverse search can still discover candidates.
-// +link=component://docs/engine.md#按分析请求调度文档
+// +link=component://docs/scheduler.md#按分析请求调度文档
 func (s *Schedule) Next() Action {
 	switch {
 	case !s.published:

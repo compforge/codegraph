@@ -76,7 +76,7 @@ func TestModuleCacheScope(t *testing.T) {
 
 // +case=Every publication must agree with a clean build of exactly its
 // documents, including late configuration and previously missing targets.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func TestModuleResolutionAcrossBatches(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

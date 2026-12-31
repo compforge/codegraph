@@ -29,7 +29,7 @@ type candidate struct {
 
 // Reverse scans can rerank even a lone candidate. Index only outstanding
 // proposals and consume each matching site once, including package fan-out.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func (q *queue) scoreImports(feedback Feedback) {
 	q.calleeImports = feedback.CalleeImports
 	bySite := make(map[Site][]*candidate)
@@ -64,7 +64,7 @@ func (q *queue) scoreImports(feedback Feedback) {
 // rank refreshes priorities after publication or reverse discovery.
 // +spec=Only the unreserved dependency suffix may be reordered. A score
 // changes latency, never membership or the completion condition.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func (q *queue) rank() {
 	names := q.pending[max(q.roots, q.staged):]
 	if len(names) < 2 {

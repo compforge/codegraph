@@ -72,7 +72,7 @@ func (s *ReferenceSearch) key(document string) string {
 
 // +spec=Follow each reachable module once. Only the compiler can confirm
 // whether a proposed file contains a call to the declaration.
-// +link=component://docs/engine.md#反向查找调用者
+// +link=component://docs/scheduler.md#反向查找调用者
 func (s *ReferenceSearch) follow(ctx context.Context, document string) error {
 	key := s.key(document)
 	if s.reached[key] {
