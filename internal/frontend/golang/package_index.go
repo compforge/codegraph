@@ -3,6 +3,7 @@ package golang
 import (
 	"context"
 	"iter"
+	"slices"
 	"strings"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -26,7 +27,9 @@ var (
 )
 
 // +spec=Only declarations of package roots and imports from source items
-// feed package lookup. Keep parallel sites in canonical edge order.
+// feed package lookup. Package files follow path order regardless of
+// admission order. Parallel import sites retain their original edge IDs.
+// +link=component://docs/frontend/go.md#声明与组织
 func (x *packageIndex) Analyze(ctx context.Context) error {
 	if err := ctx.Err(); err != nil || x.contributions != nil {
 		return err
@@ -53,6 +56,12 @@ func (x *packageIndex) Analyze(ctx context.Context) error {
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	for _, ids := range contributions {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		slices.SortFunc(ids, func(a, b int) int { return strings.Compare(x.Edges[a].Path, x.Edges[b].Path) })
 	}
 	x.contributions, x.imports = contributions, imports
 	return nil

@@ -35,6 +35,7 @@ func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error)
 	if err != nil {
 		return f, fmt.Errorf("parse %s: %w", f.Path, err)
 	}
+	f.Namespace = namespace(f)
 	mod := node.(*ast.Module)
 	d := Dialect{f: &f, layout: ir.NewScopeFacts(len(f.Source)), blocks: compileScopes(f, mod), scopes: compilerScopes{}, namedValues: map[Span]Span{}}
 	f.MemberReceivers = map[Span]Span{}

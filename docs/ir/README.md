@@ -258,7 +258,7 @@ Document、Directory 和物理归属没有独立的 Gap 规则。例如 `run.go`
   声明节点、单文件声明组和[仅由该文档决定的结构边](#声明与符号身份)随图保留。新文档的加入顺序与 Frontend 的路径排序互相独立。
 
 例如先读 `app.ts`，再读它导入的 `lib.ts`。第二次求解沿用 `app.ts` 的声明和源码证据，只登记 `lib.ts` 的声明。
-两次求解各自持有导入项的绑定、签名推导和命名空间关系。补入 `lib.ts` 后，先前发布的导入缺口仍属于第一份结果。
+两次求解共享文件的 Module 身份，各自持有导入项的绑定和签名推导结果。补入 `lib.ts` 后，先前发布的导入缺口仍属于第一份结果。
 见[分批求解测试](../../internal/engine/discovery_test.go)和[声明复用与回滚测试](../../internal/ir/declarations_test.go)。
 
 [开始求解](../../internal/ir/graph.go)时，已保留的节点、关系和证据计入本轮预算，每项只计一次。
@@ -419,7 +419,11 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 判断一条关系能否跨批复用，先看它依赖哪些输入，再看补入新文档能否改变结论。
 每个声明从所属文档获得一条 `declares` 边，从直接词法父声明或文档获得一条 `encloses` 边。
 有父声明时，父声明到成员的 `contains` 也由同一份源码确定。这些边随声明一起登记，校验或预算检查失败时整批增量都留待重试。
-顶层声明的命名空间和接收者方法的归属依赖组织与绑定结果，每轮求解分别确定。
+
+Frontend 用 [`Facts.Namespace`](../../internal/ir/namespace.go) 指明文档的组织根。源码声明可以直接充当根，
+也可以由语言根据路径、包名等信息生成 Module 或 Package。声明 Pass 同时登记 `in_namespace` 和根到普通顶层声明的 `contains`。
+多份 Go 源码可以共享一个 Package，各自保留 `declares` 和 `in_namespace` 的位置与证据。空的 Python 包初始化文件也会贡献根节点。
+跨文档的父包关系、限定名和接收者归属取决于本轮已接纳的材料，见[命名空间组织](../backend/namespaces.md#构建与名称解析)。
 
 [TypeScript 前端](../../internal/frontend/ecmascript/syntax.go)把 SDK Binder 确认属于同一符号的接口声明序号写入
 `Facts.DeclarationGroups`。[Index](../../internal/ir/nodes.go) 登记声明时建立反向索引。
@@ -496,7 +500,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图按名称查找成
 [资源规则](../resources.md)从单文件调用参数中提取本轮路径引用。资源 Pass 将引用绑定到已接纳的 Document，
 再由 `dependency.Finalize` 将依赖及导航记录写入 Index。规则只作用于本轮构建，提取缓存和已发布的图保持不变。
 
-`Index.Add` 按来源、目标、关系种类与源码位置登记边，合并并排序去重后的证据，再由证据推导置信度。Organizer 的 document 根发布为 `in_namespace`，根可为源码声明
+`Index.Add` 按来源、目标、关系种类与源码位置登记边，合并并排序去重后的证据，再由证据推导置信度。Document 的组织根发布为 `in_namespace`，根可为源码声明
 或合成实体。路径的组织语义留在语言适配器。按名称查找成员和按类查找直接构造器的索引都从 `contains` 边构建。恢复检查点时，后续求解复用同一套索引构建逻辑。
 不同种类或源码位置的边分别保留。同一条边可以有多份独立证据。语言阶段提供单条贡献时可用
 内部 Edge 的 Basis/Confidence 简写，聚合后以 Evidence 为准。

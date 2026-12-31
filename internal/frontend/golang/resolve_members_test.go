@@ -18,10 +18,12 @@ func TestAliasMemberWithoutTypeShape(t *testing.T) {
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]Facts{f.Path: f}), ir.Limits{})
 	owner, user := ir.DeclarationRef(f.Path, 0), ir.DeclarationRef(f.Path, 1)
 	field, method := ir.DeclarationRef(f.Path, 2), ir.DeclarationRef(f.Path, 3)
-	g.Index.RegisterNodes(ir.Organization{Nodes: []ir.Node{
+	for _, node := range []ir.Node{
 		{Node: owner.Node(), NodeKind: pkg.TypeAlias}, {Node: user.Node(), NodeKind: pkg.Struct},
 		{Node: field.Node(), Name: "ID", NodeKind: pkg.Field}, {Node: method.Node(), Name: "Save", NodeKind: pkg.Method},
-	}})
+	} {
+		g.Index.RegisterNode(node)
+	}
 	g.Index.Add(Edge{Edge: owner.To(user), RelationKind: pkg.Aliases, Confidence: ir.Exact})
 	for _, member := range []Ref{field, method} {
 		g.Index.Add(Edge{Edge: user.To(member), RelationKind: pkg.Contains, Confidence: ir.Exact})

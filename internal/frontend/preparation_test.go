@@ -1,6 +1,7 @@
 package frontend_test
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/frontend/adapters"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 // +case=The same extraction can be external in one snapshot and local in
@@ -123,14 +125,60 @@ func TestManifestOnlyScope(t *testing.T) {
 	if len(gaps) != 1 || gaps[0].Code != "conflicting_module_context" || module != "example.org/actual" || scope.Resolution.GoModuleHints["."] != "example.org/hint" {
 		t.Fatalf("configuration=%v original=%v gaps=%v", module, scope.Resolution.GoModuleHints, gaps)
 	}
-	if len(input.Units) != 1 || input.Units[0].Organizer == nil {
-		t.Fatal("go.mod has no organizer")
-	}
-	org, err := input.Units[0].Organizer.Organize(t.Context(), input.Graph.Scope)
-	if err != nil {
+	x := input.Graph.Index
+	if err := x.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if len(org.Nodes) != 1 || org.Nodes[0].NodeKind != "Module" || org.Nodes[0].Name != "example.org/actual" || org.Roots[f.Path] != org.Nodes[0].Ref {
-		t.Fatalf("go.mod organization: %+v", org)
+	if root := x.Nodes[x.Roots[f.Path]]; root.NodeKind != "Module" || root.Name != module || len(x.Edges) != 2 {
+		t.Fatalf("go.mod root: %+v", root)
+	}
+}
+
+// +case=Empty documents can establish namespaces. Two files in a Go package
+// share one root while retaining separate declaration sites and budgets.
+// +link=component://docs/ir/README.md#声明与符号身份
+func TestSourceNamespaces(t *testing.T) {
+	ctx := t.Context()
+	g := ir.NewSources(ir.AnalysisScope{})
+	add := func(p, src string) {
+		t.Helper()
+		f, err := frontend.Extract(ctx, p, []byte(src), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.AddDocument(f)
+	}
+	add("lib/z.go", "package lib\nfunc Run() {}")
+	add("empty.ts", "")
+	add("p/__init__.py", "")
+	if err := g.ForkSources().Index.DeclareSources(ctx); err != nil {
+		t.Fatal(err)
+	}
+	x := g.Index
+	root := x.Roots["lib/z.go"]
+	if len(x.Roots) != 3 || x.Nodes[root].Name != "lib" || x.Nodes[x.Roots["empty.ts"]].NodeKind != "Module" || x.Nodes[x.Roots["p/__init__.py"]].NodeKind != "Package" || !slices.Equal(x.Namespace(root).Members("Run"), []ir.Ref{ir.DeclarationRef("lib/z.go", 0)}) {
+		t.Fatalf("missing document namespaces or members: %v", x.Roots)
+	}
+	if len(x.Edges) != 9 || x.EvidenceCount != 9 {
+		t.Fatal(x.Edges)
+	}
+	add("lib/a.go", "// comment\npackage lib")
+	failed := g.ForkSources()
+	failed.BeginAnalysis(ir.Limits{Relations: 10})
+	if err := failed.Index.DeclareSources(ctx); !errors.Is(err, ir.ErrEdgeLimit) || len(x.Edges) != 9 || len(x.Roots) != 3 {
+		t.Fatal("partial root after budget failure", err)
+	}
+	work := g.ForkSources()
+	work.BeginAnalysis(ir.Limits{Entities: len(x.Nodes), Relations: 11, Evidence: 11})
+	if err := work.Index.DeclareSources(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if x.Roots["lib/a.go"] != root || len(x.Edges) != 11 || x.EvidenceCount != 11 {
+		t.Fatal("package not shared", x.Roots)
+	}
+	for _, kind := range []pkg.RelationKind{pkg.Declares, pkg.InNamespace} {
+		if _, ok := x.EdgeID(ir.Edge{Edge: ir.DocumentRef("lib/a.go").To(root), RelationKind: kind, Path: "lib/a.go", Span: ir.Span{Start: 11, End: 22}}); !ok {
+			t.Fatalf("missing second site for %s", kind)
+		}
 	}
 }

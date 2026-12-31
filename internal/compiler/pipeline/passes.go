@@ -6,7 +6,6 @@ import (
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/binding"
 	"github.com/compforge/codegraph/internal/compiler/analysis/dependency"
-	"github.com/compforge/codegraph/internal/ir"
 )
 
 func (c *compilation) linkExports(ctx context.Context) error {
@@ -21,26 +20,14 @@ func (c *compilation) moduleItems(ctx context.Context) error {
 }
 
 func (c *compilation) organize(ctx context.Context) error {
-	var edges []ir.Edge
 	for _, u := range c.units {
-		if u.Organizer == nil {
-			continue
+		if u.Organizer != nil {
+			if err := u.Organizer(ctx, c.Index, u.Paths); err != nil {
+				return fmt.Errorf("%s: %w", u.Name, err)
+			}
 		}
-		local := c.Scope
-		local.Names = u.Paths
-		org, err := u.Organizer.Organize(ctx, local)
-		if err != nil {
-			return fmt.Errorf("%s: %w", u.Name, err)
-		}
-		c.Index.RegisterNodes(org)
-		edges = append(edges, org.Edges...)
 	}
-	// All member endpoints must exist before indexing contains by name.
-	return c.Index.AttachNamespaces(ctx, c.Scope.Names, edges)
-}
-
-func (c *compilation) structure(ctx context.Context) error {
-	return c.Index.AttachNamespaceMembers(ctx, c.Scope.Names)
+	return nil
 }
 
 // +spec=Every document participates, even if its language has no call passes.

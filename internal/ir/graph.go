@@ -126,6 +126,7 @@ func (g *Graph) cloneSources() *Graph {
 	scope.Names = slices.Clone(scope.Names)
 	x := NewIndex(scope.Files)
 	x.Nodes = maps.Clone(g.Index.Nodes)
+	x.Roots = maps.Clone(g.Index.Roots)
 	x.Gitlinks = maps.Clone(g.Index.Gitlinks)
 	x.groups = maps.Clone(g.Index.groups)
 	for owner, members := range g.Index.members {

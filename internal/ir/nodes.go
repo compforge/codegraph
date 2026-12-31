@@ -40,13 +40,6 @@ type SourceLocation struct {
 	Span
 }
 
-// Organization supplies entities, document-level semantic owners, and evidence.
-// Roots may refer to either source declarations or synthetic entities.
-type Organization struct {
-	Nodes []Node
-	Roots map[string]Ref
-	Edges []Edge
-}
 type AnalysisScope struct {
 	documentsByDir map[string][]string
 	DocumentTags   map[string][]pkg.Tag
@@ -111,17 +104,6 @@ func NewIndex(files map[string]Facts) *Index {
 	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[uint64]int{}, documentIndex: &documentIndex{Files: files}, Nodes: map[Ref]Node{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}}
 }
 
-// RegisterNodes records organization endpoints and roots. The compiler adds
-// edges after every language has registered, so forward membership targets exist.
-func (x *Index) RegisterNodes(o Organization) {
-	for _, e := range o.Nodes {
-		x.registerNode(e)
-	}
-	for p, root := range o.Roots {
-		x.Roots[p] = root
-	}
-}
-
 func (x *Index) Add(e Edge) {
 	if x.err != nil {
 		return
@@ -169,7 +151,7 @@ func (x *Index) Constructors(class Ref) []Ref { return x.constructors[class] }
 func (g *Graph) registerDocument(p string, f Facts) {
 	x := g.Index
 	ref := DocumentRef(p)
-	if len(f.Declarations) != 0 || len(f.DeclarationGroups) != 0 {
+	if f.Namespace != nil || len(f.Declarations) != 0 || len(f.DeclarationGroups) != 0 {
 		x.pendingDeclarations = append(x.pendingDeclarations, p)
 	}
 	g.Scope.Resolution.Providers.register(ref, f.ImportConfig)
@@ -179,12 +161,12 @@ func (g *Graph) registerDocument(p string, f Facts) {
 		if _, exists := x.Nodes[parent]; exists {
 			break
 		}
-		x.registerNode(Node{Node: parent.Node(), NodeKind: pkg.DirectoryNodeKind, Name: path.Base(parent.Path)})
+		x.RegisterNode(Node{Node: parent.Node(), NodeKind: pkg.DirectoryNodeKind, Name: path.Base(parent.Path)})
 	}
 	if f.Gitlink != "" {
 		x.Gitlinks[p] = ref
 	}
-	x.registerNode(Node{Node: ref.Node(), NodeKind: pkg.DocumentNodeKind, Name: path.Base(p), Language: f.Language, Location: &SourceLocation{Path: p, Span: Span{End: len(f.Source)}}})
+	x.RegisterNode(Node{Node: ref.Node(), NodeKind: pkg.DocumentNodeKind, Name: path.Base(p), Language: f.Language, Location: &SourceLocation{Path: p, Span: Span{End: len(f.Source)}}})
 }
 
 // DeclareSources consumes just the documents registered since the last
@@ -208,8 +190,8 @@ func (x *Index) DeclareSources(ctx context.Context) error {
 	return nil
 }
 
-// +spec=Only declares introduces a node. Lexical and nested membership
-// edges depend on the same document and commit with that declaration.
+// +spec=Each document contributes its declarations, namespace root and
+// direct members together. Shared roots retain every document's evidence.
 // +link=component://docs/ir/README.md#声明与符号身份
 func (source *Index) retainDeclarations(work *Index, start int) {
 	if source.groups == nil && work.groups != nil {
@@ -223,6 +205,8 @@ func (source *Index) retainDeclarations(work *Index, start int) {
 			if group := work.groups[ref]; group != nil {
 				source.groups[ref] = group
 			}
+		case pkg.InNamespace:
+			source.Roots[e.Path] = e.Target
 		case pkg.Contains:
 			source.indexMembership(&e)
 		}
@@ -239,6 +223,9 @@ func (x *Index) declareDocuments(ctx context.Context) error {
 			return err
 		}
 		f := x.Files[p]
+		if err := x.declareNamespace(p, f); err != nil {
+			return err
+		}
 		if err := x.declareSymbols(f); err != nil {
 			return err
 		}
@@ -263,7 +250,7 @@ func (x *Index) declareDocuments(ctx context.Context) error {
 			if d.SignatureSpan.End > d.SignatureSpan.Start {
 				e.SignatureLocation = &SourceLocation{Path: p, Span: d.SignatureSpan}
 			}
-			x.registerNode(e)
+			x.RegisterNode(e)
 			if err := x.declareStructure(ref, f.Declarations); err != nil {
 				return err
 			}
@@ -329,7 +316,7 @@ func (x *Index) LiteralProperty(at PropertySite, name string) Ref {
 	}
 	f := x.Files[at.Path]
 	parent := SourceRef(at.Path, EnclosingDeclaration(f, at.Span))
-	x.registerNode(Node{Node: ref.Node(), NodeKind: pkg.Property, Name: name, QualifiedName: name, Language: f.Language, Location: &at.SourceLocation, NameLocation: &SourceLocation{Path: at.Path, Span: at.Key}})
+	x.RegisterNode(Node{Node: ref.Node(), NodeKind: pkg.Property, Name: name, QualifiedName: name, Language: f.Language, Location: &at.SourceLocation, NameLocation: &SourceLocation{Path: at.Path, Span: at.Key}})
 	x.Add(Edge{Edge: DocumentRef(at.Path).To(ref), RelationKind: "declares", Confidence: Exact, Basis: "source_declaration", Path: at.Path, Span: at.Span})
 	x.Add(Edge{Edge: parent.To(ref), RelationKind: "encloses", Confidence: Exact, Basis: "lexical_nesting", Path: at.Path, Span: at.Span})
 	return ref
@@ -354,6 +341,8 @@ func (x *Index) declareStructure(ref Ref, decls []Declaration) error {
 	x.Add(Edge{Edge: edge, RelationKind: pkg.Encloses, Confidence: Exact, Basis: "lexical_nesting", Path: ref.Path, Span: d.Span})
 	if d.Parent >= 0 {
 		x.Add(Edge{Edge: edge, RelationKind: pkg.Contains, Confidence: Exact, Basis: "declaration", Path: ref.Path, Span: d.Span})
+	} else if owner, ok := x.Roots[ref.Path]; ok && owner != ref && d.Receiver == "" {
+		x.Add(Edge{Edge: owner.To(ref), RelationKind: pkg.Contains, Confidence: Exact, Basis: "namespace_member", Path: ref.Path, Span: d.Span})
 	}
 	return x.Err()
 }

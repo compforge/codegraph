@@ -15,10 +15,14 @@ type NamespaceKey struct {
 	Anchor, Name string
 }
 
-func (k NamespaceKey) Node(qualifiedName string) Node {
+func (k NamespaceKey) Ref() Ref {
 	enc := identity.NewEncoder("namespace").AppendString(k.Language).
 		AppendString(string(k.Kind)).AppendString(k.Anchor).AppendString(k.Name)
-	return Node{Node: SyntheticRef(enc.Key()).Node(), NodeKind: k.Kind, Name: k.Name, QualifiedName: qualifiedName, Language: k.Language}
+	return SyntheticRef(enc.Key())
+}
+
+func (k NamespaceKey) Node(qualifiedName string) Node {
+	return Node{Node: k.Ref().Node(), NodeKind: k.Kind, Name: k.Name, QualifiedName: qualifiedName, Language: k.Language}
 }
 
 // Keep synthetic keys compact in Ref. IR equality compares the full

@@ -25,9 +25,9 @@ type Unit struct {
 	Pipeline  Pipeline
 }
 
-type Organizer interface {
-	Organize(context.Context, ir.AnalysisScope) (ir.Organization, error)
-}
+// Organizer enriches the current solve with relationships and names
+// that require context beyond the individual document.
+type Organizer func(context.Context, *ir.Index, []string) error
 
 // Pipeline declares the passes and discovery rules contributed by one language adapter.
 // +spec=The adapter owns local order. Only the shared operations synchronize units.

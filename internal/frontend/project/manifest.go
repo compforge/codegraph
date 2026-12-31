@@ -42,6 +42,7 @@ func Extract(ctx context.Context, f ir.Facts, budget time.Duration) (ir.Facts, e
 	if name := x.f.Manifest.Name; name != "" {
 		switch format {
 		case "gomod":
+			x.f.Namespace = ir.GoModuleKey(path.Dir(f.Path), name).Declare(name, x.f.Manifest.NameSpan, "source_manifest")
 			x.f.ImportConfig = &ir.ImportConfig{Kind: ir.GoModuleProvider, Key: name}
 		case "package_json":
 			x.f.ImportConfig = &ir.ImportConfig{Kind: ir.PackageProvider, Key: name, Data: x.pkg}

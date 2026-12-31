@@ -24,8 +24,8 @@ func TestGoModuleContextSharedByOrganizationAndImports(t *testing.T) {
 		if !ok || dir != tc.dir {
 			t.Fatal(dir, ok)
 		}
-		if got := normalized.GoPackage(tc.dir, "p"); got != tc.imported {
-			t.Fatal(got)
+		if got, owner := normalized.GoPackage(tc.dir, "p"); got != tc.imported || owner != GoModuleKey(tc.root, tc.module) {
+			t.Fatal(got, owner)
 		}
 	}
 	if _, ok := normalized.GoImportDir("example.org/root/nested/lib"); ok {

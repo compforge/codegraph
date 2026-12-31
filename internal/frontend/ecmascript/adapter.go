@@ -3,6 +3,8 @@ package ecmascript
 import (
 	"context"
 	"fmt"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/buke/typescript-go-internal/v7/pkg/ast"
@@ -55,6 +57,10 @@ func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error)
 	if problems := file.Diagnostics(); len(problems) > 0 {
 		return f, fmt.Errorf("parse %s: TypeScript syntax error TS%d at byte %d", f.Path, problems[0].Code(), problems[0].Pos())
 	}
+	// File identity is independent of loader mode and project configuration.
+	qualified := strings.TrimSuffix(f.Path, path.Ext(f.Path))
+	key := ir.NamespaceKey{Language: f.Language, Kind: pkg.Module, Anchor: f.Path, Name: strings.TrimSuffix(path.Base(f.Path), path.Ext(f.Path))}
+	f.Namespace = key.Declare(qualified, ir.Span{End: len(f.Source)}, "source_namespace")
 	d := Dialect{moduleSyntax: moduleSyntax{file: file}, f: &f, layout: ir.NewScopeFacts(len(f.Source)), bodies: map[*ast.Node]Span{}}
 	f.MemberReceivers = map[Span]Span{}
 	f.Values = &ir.ValueFlow{
