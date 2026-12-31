@@ -22,7 +22,7 @@ type queue struct {
 // OrderDocuments puts preferred documents first, in first occurrence order.
 // Only the supplied paths participate. Unranked documents keep lexical order.
 // +spec=Ordering cannot add an entry from outside the eligible set.
-// +link=component://docs/engine.md#反向查找调用者
+// +link=component://docs/scheduler.md#反向查找调用者
 func OrderDocuments(paths, preferred []string) {
 	if len(preferred) > 0 {
 		rank := make(map[string]int, len(preferred))
@@ -102,7 +102,7 @@ type Proposal struct {
 
 // +spec=Reject out-of-scope and selected paths before scoring. Repeated
 // proposals add evidence to the same queued document.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func (q *queue) Propose(p Proposal) {
 	c, known := q.candidates[p.Path]
 	if !known {

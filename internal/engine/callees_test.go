@@ -96,7 +96,7 @@ func TestSessionCalleesConservativeImports(t *testing.T) {
 
 // +case=A back edge needs a second root export, so dependencies held back
 // by the original goal become necessary without reading the root twice.
-// +link=component://docs/engine.md#按声明查找直接调用
+// +link=component://docs/scheduler.md#按声明查找直接调用
 func TestSessionCalleesCycle(t *testing.T) {
 	const main = "import {work} from './work'; import {build} from './model'; export function start(){work()} export function factory(){return build()}"
 	s, src := dependencySession(t, map[string]string{
@@ -138,7 +138,7 @@ export function notify() { send() }`
 
 // +case=With one slot after the root, resolve its direct call before a
 // side-effect import. Full coverage must still include that import.
-// +link=component://docs/engine.md#按声明查找直接调用
+// +link=component://docs/scheduler.md#按声明查找直接调用
 func TestSessionCalleesPriority(t *testing.T) {
 	const namespace = "import './init'; import * as store from './store'; "
 	const header = "package app\nimport _ \"example.org/demo/init\"\n"
@@ -192,7 +192,7 @@ func TestSessionCalleesPriority(t *testing.T) {
 
 // +case=Both functions share one discovery group. Only the selected
 // declaration's own missing calls can boost an import.
-// +link=component://docs/engine.md#按声明查找直接调用
+// +link=component://docs/scheduler.md#按声明查找直接调用
 func TestCalleePriorityFollowsSubject(t *testing.T) {
 	const main = "import {load} from './a'; import {save} from './z'; export function helper(){load()} export function run(){helper(); save()}"
 	files := map[string]string{"main.ts": main, "a.ts": "export function load(){}", "z.ts": "export function save(){}"}
@@ -218,7 +218,7 @@ func TestCalleePriorityFollowsSubject(t *testing.T) {
 
 // +case=Only the export used by the selected call can promote a second
 // module. A cycle, a missing export or an unknown wildcard proves no route.
-// +link=component://docs/engine.md#按声明查找直接调用
+// +link=component://docs/scheduler.md#按声明查找直接调用
 func TestCalleeReexportPriority(t *testing.T) {
 	const named = "import './init'; import {save} from './api'; export function run(){save()}"
 	const namespace = "import './init'; import * as api from './api'; export function run(){api.save()}"

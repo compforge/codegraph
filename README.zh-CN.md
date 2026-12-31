@@ -10,7 +10,7 @@ CodeGraph 是一个 Go 库，把源码转换成**可查询的依赖图**。你�
 
 ![CodeGraph 架构。调度器选择文档，前端与编译器共享语义 IR，后端发布符号、文件和目录三个层次的依赖图。](docs/architecture.svg)
 
-[调度器](docs/engine.md)根据编译反馈选择下一批文档。每批分析完成后，CodeGraph 发布一张只读图。
+[调度器](docs/scheduler.md)根据编译反馈选择下一批文档。每批分析完成后，CodeGraph 发布一张只读图。
 通过[三个层次的视图](docs/backend/graph.md)，你可以从目录依赖 `app → lib`，经由文件依赖 `run.ts → save.ts`，追溯到函数调用 `run → save`。
 
 ## 查找函数的调用者

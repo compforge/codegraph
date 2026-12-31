@@ -22,7 +22,7 @@ const (
 
 // +spec=A gitlink counts as a resolved boundary. A missing static target
 // may become resolvable with more documents. Only discovery can say which.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func (r ResolutionContext) ModuleStatus(f Facts, ordinal, targets int) ModuleStatus {
 	switch {
 	case r.ExternalImport(f.Path, ordinal):
@@ -39,7 +39,7 @@ func (r ResolutionContext) ModuleStatus(f Facts, ordinal, targets int) ModuleSta
 // MissingModules borrows the import attributes until the batch is committed.
 // +spec=Only confirmed static misses can promote a candidate. Unchecked
 // statements at O0 and missing names in resolved modules do not vote.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func (r *Result) MissingModules() iter.Seq2[string, int] {
 	return missingModules(r.Index.imports)
 }

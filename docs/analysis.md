@@ -115,7 +115,7 @@ graph, report, err := session.Analyze(ctx, analysis.Request{
 
 按默认批次，首次发布覆盖 `run.ts`，此时 `Session.Stream` 回调收到的报告中 `Pending` 只有 `api.ts`。
 第二批先读 `api.ts`，再读刚发现的 `lib/index.ts`，一起发布三份文档的结果。遇到循环导入时，每个路径在同一请求内只调度一次。
-显式根之后，[调度器](engine.md#根据导入事实调度)优先读取清单，再考虑候选能覆盖的导入位置、尚未绑定的导入和组件归属。
+显式根之后，[调度器](scheduler.md#根据导入事实调度)优先读取清单，再考虑候选能覆盖的导入位置、尚未绑定的导入和组件归属。
 每次发布时的 `Pending` 反映当时的优先级。新证据可以改变后续顺序，低分候选仍会参与分析。
 默认目标只读取显式根。需要连同未被引用的文档一起分析时，选择 `analysis.All`。
 
@@ -154,7 +154,7 @@ calls := graph.RelationsFrom(report.SubjectID, codegraph.Calls)
   每次成功发布的 `SubjectID` 都指向该次图上的目标。预算中断时可用最近一次发布的图和 ID 查看部分结果。
 - `analysis.Complete` 表示目标所需的静态探索已结束。结果仍是已读材料的图，其他声明可能有未加载依赖的诊断。
   查询同一文件的另一个声明时换用该声明的 `SymbolRoot`，Session 可复用提取结果。
-  [导入选择规则](engine.md#按声明查找直接调用)只裁剪入口文件的导入，遇到缺失的词法信息时保留全部候选。
+  [导入选择规则](scheduler.md#按声明查找直接调用)只裁剪入口文件的导入，遇到缺失的词法信息时保留全部候选。
 
 ## 按声明查找调用者
 
@@ -173,7 +173,7 @@ callers := graph.RelationsTo(report.SubjectID, codegraph.Calls)
 
 - 冷查询默认先发布声明文件，读齐范围内的相关清单，再检查兼容语言的源码。JavaScript 和 TypeScript 共享范围。
   扫描优先检查可见的[组件入口](#组件入口)，其余源码按路径排序。入口只影响扫描顺序，提早命中后调用方可以取消后续扫描，完整查询仍需覆盖所有候选。
-  [反向索引](engine.md#反向查找调用者)筛选出需要求解的候选，Compiler 在候选和依赖中确认调用。
+  [反向索引](scheduler.md#反向查找调用者)筛选出需要求解的候选，Compiler 在候选和依赖中确认调用。
   例如[重导出案例](../tests/cases/testdata/typescript/calls/caller-imports/)读取五个文件，四个进入求解。
   同名的局部调用指向它自己的声明，未使用的文件只参与扫描。
 - 扫描期间即可发布调用边。例如查询 `a.ts` 中的声明，第二批已确认 `b.ts` 的调用，即使随后读取 `z.ts` 失败，

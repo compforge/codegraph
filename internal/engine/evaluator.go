@@ -50,7 +50,7 @@ func (e *evaluator) report() analysis.Report {
 
 // Execute scheduler actions. Only a successful analysis commits reserved
 // paths and replaces the last immutable publication.
-// +link=component://docs/engine.md#按分析请求调度文档
+// +link=component://docs/engine.md#按批次执行分析
 func (e *evaluator) run(ctx context.Context, publish func(*graph.Graph, analysis.Report)) (*graph.Graph, analysis.Report, error) {
 	for {
 		switch e.schedule.Next() {

@@ -5,7 +5,7 @@ Frontend 在 `ir.Facts` 中记录源码事实，Compiler 在同一套表示中�
 即使公共图中没有对应的外部声明节点。
 
 [IR 包](../../internal/ir) 定义各阶段可以共享的事实、[结构化身份](../resource.md#结构化身份与图-id)和索引。[Pass](../compiler/pipeline.md) 约定何时能读取这些事实，
-[Analysis](../compiler/analysis.md) 负责推导，[Scheduler](../engine.md#根据导入事实调度) 读取本轮仍缺少目标的静态导入，
+[Analysis](../compiler/analysis.md) 负责推导，[Scheduler](../scheduler.md#根据导入事实调度) 读取本轮仍缺少目标的静态导入，
 [Backend](../backend/README.md) 决定哪些事实进入公共图。
 
 [NodeKind 与 RelationKind](../backend/kinds.md#nodekind-与-relationkind) 体现了共享 IR 能够区分并交给消费者的语义。
@@ -151,7 +151,7 @@ O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复
 
 [调度查询](../../internal/ir/resolution.go)按语句查询 `missing_module`。例如上面的 `lib.ts` 未加入时，
 两个名字对应一次模块缺口。补齐模块后，即使 `bar` 仍然无法绑定，Scheduler 也会撤销这次加票。
-[直接调用查询](../engine.md#按声明查找直接调用)从 `Use.Direct` 或 `Use.Qualifier` 找到导入项，再从共享的模块记录取得语句位置。
+[直接调用查询](../scheduler.md#按声明查找直接调用)从 `Use.Direct` 或 `Use.Qualifier` 找到导入项，再从共享的模块记录取得语句位置。
 `Direct` 表示使用位置直接绑定到的源码项，能产生 `binds_to`。`Qualifier` 只说明成员调用的限定符来自哪个命名空间。
 [验证示例](../../tests/cases/testdata/typescript/imports/partial-binding/)保留了这种部分绑定下的调用关系。
 `Result.Findings()` 在读取时生成导入诊断，并保留其他语义使用位置已有的 `GapID`。

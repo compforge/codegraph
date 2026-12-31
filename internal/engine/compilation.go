@@ -269,7 +269,7 @@ type scheduledBatch struct {
 
 // Keep only import positions for the selected calls across publication.
 // Holding the callee iterator until Commit would retain the entire IR.
-// +link=component://docs/engine.md#按声明查找直接调用
+// +link=component://docs/scheduler.md#按声明查找直接调用
 func (batch *scheduledBatch) collectFeedback(result *ir.Result) {
 	batch.feedback.MissingModules = result.MissingModules()
 	if !batch.calleeRoot.IsDeclaration() {

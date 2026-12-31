@@ -7,7 +7,7 @@ import (
 
 // +case=Roots stay ahead of discovered prerequisites. Selected paths remain
 // pending until publication and cannot reenter through a cycle.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func TestQueuePublication(t *testing.T) {
 	q := newQueue([]string{"entry", "other", "entry"}, func(path string) bool { return path != "outside" })
 	if got := q.reserve(1); !slices.Equal(got, []string{"entry"}) {

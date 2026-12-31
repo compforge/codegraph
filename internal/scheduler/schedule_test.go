@@ -10,7 +10,7 @@ import (
 
 // +case=Publish an empty scope once. A reverse lookup also starts by
 // publishing the declaration, but cannot finish until search has closed.
-// +link=component://docs/engine.md#按分析请求调度文档
+// +link=component://docs/scheduler.md#按分析请求调度文档
 func TestScheduleCoverage(t *testing.T) {
 	all := New(Input{Goal: analysis.All, MaxDocuments: 4})
 	if all.Next() != Compile || len(all.Wave()) != 0 {
@@ -42,7 +42,7 @@ func TestScheduleCoverage(t *testing.T) {
 
 // +case=Only published paths consume batch slots. The first batch doubles
 // after publication and the final one stops at the remaining document limit.
-// +link=component://docs/engine.md#按分析请求调度文档
+// +link=component://docs/scheduler.md#按分析请求调度文档
 func TestScheduleBudget(t *testing.T) {
 	paths := []string{"a", "b", "c", "d", "e"}
 	s := New(Input{Goal: analysis.All, Documents: slices.Clone(paths), MaxDocuments: 4})
@@ -59,7 +59,7 @@ func TestScheduleBudget(t *testing.T) {
 
 // +case=A caller search yields after the first candidate, then alternates
 // larger compilations with further scanning. Only the end closes coverage.
-// +link=component://docs/engine.md#反向查找调用者
+// +link=component://docs/scheduler.md#反向查找调用者
 func TestScheduleIncrementalSearch(t *testing.T) {
 	s := New(Input{Goal: analysis.Callers, Roots: []string{"lib"}, Allowed: func(string) bool { return true }, MaxDocuments: 20})
 	s.Wave()
@@ -141,7 +141,7 @@ func TestScheduleFinalBatch(t *testing.T) {
 
 // +case=Compiler feedback survives reverse discovery even when a lone
 // candidate needed no sorting at commit. Rediscovery cannot erase its vote.
-// +link=component://docs/engine.md#根据导入事实调度
+// +link=component://docs/scheduler.md#根据导入事实调度
 func TestScanUsesCommittedImportSites(t *testing.T) {
 	s := New(Input{Goal: analysis.Callers, Roots: []string{"entry"}, Allowed: func(string) bool { return true }, MaxDocuments: 8})
 	s.Wave()

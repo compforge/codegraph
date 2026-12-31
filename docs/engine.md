@@ -4,7 +4,7 @@ CodeGraph 的目标是构建有源码依据的 **Symbol Graph**，并将符号�
 当前主要采用编译器的方式理解源码。通过名称绑定、类型推导和调用解析，确定图中的符号及其关系。
 
 调用方通过[根包](../analysis.go)提交同一快照的 Document 和 Component。
-[Engine](../internal/engine) 管理请求、材料和发布时机。[Scheduler](../internal/scheduler) 决定下一步读取哪些文档。
+[Engine](../internal/engine) 管理请求、材料和发布时机。[Scheduler](scheduler.md) 决定下一步读取哪些文档。
 [Pipeline](compiler/pipeline.md) 决定这次编译运行哪些 Pass 及其先后顺序。
 
 ```text
@@ -107,136 +107,25 @@ Session 由调度器逐批扩充工作集。两种入口和可继续补料的 Ba
 在当前材料上编译并生成一份候选图。成功后，Batch 可以替换 Result，Session 可以提交调度进度并通知调用方。
 取消或失败时，调用方仍能使用上一次已发布的图。空输入直接返回初始图。
 
-## 按分析请求调度文档
+## 按批次执行分析
 
-**设计目标是以尽可能低的 CPU 和内存开销，取得满足本次请求所需的符号关系。**
-Full Analysis 是要求覆盖范围内全部目标的一种请求。局部请求只要已有充分证据回答问题，就可以提前停止。
-
-| 维度 | 决定什么 |
-|---|---|
-| Scope | 可以从仓库快照的哪些组件、目录和文档中取证 |
-| Roots | 从哪些组件入口、文档或哪个声明开始分析 |
-| Goal | 何时完成根文档、全范围、依赖、被调用者或调用者分析 |
-| Level | 在 O0、O1 或 O2 下需要求解哪些语义事实 |
-| Scheduling | 下一批读哪些文档，何时已有足够证据结束请求 |
-
-[Analysis API](../pkg/analysis) 定义请求与覆盖报告，独立于 Compiler 的语义分析实现。
 [Session.Analyze 和 Session.Stream](analysis.md#分批发布) 先将[请求范围](../internal/engine/request.go)与快照目录和组件归属相交。
-`analysis.ComponentRoot` 在根列表中按顺序展开为[组件入口文档](analysis.md#组件入口)。`analysis.DocumentRoot` 指定一份文档，`analysis.SymbolRoot` 在文档内定位声明。
-Engine 保留声明位置，校验所有起点并将文档路径交给 [Scheduler](../internal/scheduler/schedule.go)。同一份入口列表用于局部探索和全量调度，语言前端无需预先读取源码。
-[Schedule](../internal/scheduler/schedule.go) 根据[分析目标](analysis.md#选择分析目标)选择下一个动作。
-`analysis.All` 先处理显式文档根，再覆盖范围内的其余文档，按路径排序，无需建立依赖候选索引。
-[Evaluator](../internal/engine/evaluator.go) 逐批读取文档，每次将新事实加入本次请求的工作集。
-队列按上批新增文档数逐批扩大容量，并受剩余预算限制。全范围请求按[预计重复求解的文档数](resource.md#文档顺序与资源开销)选择增长倍率。
-空范围也发布一次。只有已知候选全部发布且反向搜索结束，才能报告完成。
-Engine 读取和提取材料，在累计工作集上运行 Compiler，最后交给 Backend 发布。调度器只消费路径、候选证据和编译反馈。
+`analysis.ComponentRoot` 按声明顺序展开为[组件入口文档](analysis.md#组件入口)。`analysis.DocumentRoot` 指定一份文档，`analysis.SymbolRoot` 在文档内定位声明。
+Engine 保留声明位置，校验起点并把路径交给 [Scheduler](scheduler.md#按分析请求调度文档)。
+
+当前 [Evaluator](../internal/engine/evaluator.go) 根据 [Schedule.Next](../internal/scheduler/schedule.go) 返回的动作执行反向扫描、编译或结束请求。
+一批可以包含多轮读取。每轮通过 `Schedule.Wave` 取得一组路径，读取文档、提取事实，再把新发现的候选交还 Scheduler。
+批内可以继续选择新文档，此时可用的编译反馈仍来自上一次成功发布。
+批次容量随上批新增文档数增长，受剩余预算限制。全范围请求按[预计重复求解的文档数](resource.md#文档顺序与资源开销)选择增长倍率。
+
+一批读取结束后，Engine 在累计工作集上运行 Compiler，交给 Backend 发布。发布和起点校验成功后，
+`Schedule.Commit` 提交本批路径，结合新反馈重排尚未读取的候选。空范围也发布一次。
 
 每批都在已有材料上重新绑定名称和解析调用。输入未变时，Compiler 可以按导入位置
 [复用模块匹配](resource.md#跨批次复用模块匹配)，按导出名[复用导出绑定](resource.md#跨批次复用导出绑定)，按文档复用[到达定义](resource.md#跨批次复用到达定义)。
 多个导入项还能按导出和置信度[共享导入目标](resource.md#跨批次复用导入绑定)。
 例如先读取调用方、后读取被调用方时，第一次发布的图可保留缺失目标的诊断，下一次发布的图可以补上调用边并消除该诊断。
 每批独立生成 Symbol、Document 和 Directory 三层图，调用方已取得的图保持不变。
-
-### 根据导入事实调度
-
-例如入口同时导入 `./a` 和 `./z`。快照有 `a.js`、`a.ts`、`z.ts`，其中 `a.js` 已作为显式根参与编译。
-如果 Compiler 已绑定 `./a`，只对 `./z` 报告缺口，下一批应优先读取 `z.ts`。`a.ts` 仍留在候选中。
-在没有绑定反馈的 O0 下，两个候选可以按路径打破平局。
-
-启用[按静态导入补充文档](analysis.md#按静态导入补充文档)后，[Scheduler](../internal/scheduler) 为一次请求维护队列。
-显式根始终按调用方给出的顺序先读。调度过程借鉴 Kubernetes 的
-[Filter 和 Score](https://kubernetes.io/docs/concepts/scheduling-eviction/scheduling-framework/)，
-把读取资格和优先级分开。
-
-[Evaluator](../internal/engine/evaluator.go) 通过 `Schedule.Wave` 从[候选队列](../internal/scheduler/queue.go) 取得下一组路径，读取材料并提取事实。
-[候选发现](../internal/engine/discovery.go)把 Frontend 提出的路径、导入位置、清单标记和组件归属转换为 `scheduler.Proposal`。
-Semantic Graph 记录各阶段已确认的语义事实和仍然缺失的证据。Engine 根据消费者的任务交付所需的那部分状态。
-例如 [模块解析](../internal/ir/resolution.go) 区分已解析的目标、外部依赖、动态路径和当前材料中缺少目标的静态导入。
-命中 Gitlink 时已到达仓库边界。模块存在但某个导出名无法绑定，属于单独的名称绑定问题。
-
-Compiler 更新导入项共享的[模块解析状态](ir/README.md#导入完整性)，并单独记录每个导入名的绑定结果。
-一次导入只产生一份模块级判断。Scheduler 和 Backend 按各自的任务读取它。
-
-- [Backend](../internal/backend/emission/diagnostics.go) 将模块缺口、名称绑定失败和动态边界转换成诊断和分析备注。
-- [Scheduler](../internal/scheduler/score.go) 通过 [`Result.MissingModules()`](../internal/ir/resolution.go) 读取缺少静态模块目标的文档路径和字节偏移。一次导入可以对应多个候选文档，每个候选从该位置获得一票模块缺口权重。对 `Callees` 请求，若该位置也对应目标声明的[直接调用缺口](#按声明查找直接调用)，再加一票。
-
-发布成功且起点校验通过后，[Evaluator](../internal/engine/evaluator.go) 才把查询交给 `Schedule.Commit`。
-Scheduler 在提交时按导入位置索引待选文档，记录普通模块缺口的加票数。
-`Callees` 还保留本轮关联目标缺口的导入位置，供同一批后续发现的候选计票。
-例如[这个 Go 包](../tests/cases/testdata/go/calls/package-callees/)要读完 `go.mod` 才能列出 `store` 下的文档。
-此时可以直接用上一轮的导入位置为候选加票，无需保留编译图或额外编译。
-下一次成功提交时重新计票，已解决的缺口不再加票。编译、发布或起点校验失败时，上一批的调度进度保持不变。
-
-| 阶段 | 依据与动作 |
-|---|---|
-| 发现候选 | [Frontend](../internal/frontend/dependencies.go) 从新增 IR 的静态导入和语言前置条件提出候选。通过[模块查找](../internal/ir/resolution.go)判断路径是否存在，实际绑定只看已接纳的材料 |
-| Filter | 路径必须在快照和请求范围内，已选路径不再入队。同一路径的新证据可以改变它的优先级 |
-| 等待清单 | 解析依赖尚未读取的清单时，先排入清单并登记等待它的导入方。清单处理完毕后重新检查，即使清单被拒绝也能结束等待。项目级映射变化还会触发对应语言的导入方重新查找 |
-| Score | 优先处理清单。对源码候选按不同导入位置计分，本轮编译仍未绑定的位置额外加分。同分时优先同一组件，最后按路径排序 |
-| 选择 | 在批次剩余额度内取出下一组路径。批次内新一轮读取使用刚提取的事实，发布后再结合最新的 Compiler 反馈重排未选路径 |
-
-导入位置由导入方路径和源码起始偏移标识。重复检查同一位置不会累加分数。
-Go 同一包的源码按目录一次展开，避免每个导入方都重新枚举整个包。
-评分只影响顺序，低分不会让请求提前完成。调度器不推断绑定，也不持有编译图或语言 SDK 对象。
-
-选定路径后即可释放它的评分依据，发布成功才从队列移除整批路径。失败时保留最近一次发布和所有尚未发布的已知路径。
-具体取舍见[文档顺序与资源开销](resource.md#文档顺序与资源开销)。
-
-### 按声明查找直接调用
-
-[`analysis.Callees`](analysis.md#按声明查找直接调用) 将读取范围收窄到目标声明需要的材料。
-例如 `factory().save()` 的接收者类型可能来自另一个文件里定义的工厂函数。
-即使本地只出现一次方法调用，也需要保留工厂的导入及其重导出路径。
-
-1. 在入口文件提取完成后，[Compiler](../internal/compiler/pipeline/callees.go) 通过声明名的位置确定目标。
-   [模块分析](../internal/compiler/analysis/module/import_demand.go) 将嵌套声明和本地绑定联系起来。双向追踪可以保留调用方传入的回调。
-   模块级表达式和顶层非函数声明也提供初始化与类型证据。
-2. 对每个导入项按词法作用域查找实际绑定。只有所有绑定都有使用证据，且使用位置都在无关声明中，才跳过这条导入。
-   保留副作用导入、通配导入、重导出和缺少使用证据的绑定。缺少词法表、提取有缺口或局部绑定有歧义时，沿用完整的静态导入探索。
-   目前 Go 使用这一保守路径，包名需要结合被导入包的声明才能确认。
-3. [`ir.ImportDemand`](../internal/ir/module_items.go) 按原始导入序号传给 Frontend，限定本轮提出的候选。
-   原始 Facts、调用方的导入映射和后续绑定流程保持不变。Scheduler 仅对已入队的候选调整顺序。
-4. 依赖文件仍沿全部静态导入展开。若导入链回到入口，另一个导出也可能被使用，Engine 复用入口事实再检查一次全部导入。
-   同一 Session 的不同目标各自计算需求，缓存只保存完整的单文件事实。
-
-每批编译后，[MissingCalleeImports](../internal/ir/callee_imports.go) 检查目标声明自身的 `calls` 使用位置。
-当调用存在 `missing_target`，且关联的导入仍有 `missing_module` 时，Engine 将导入语句的位置交给 Scheduler。
-`save()` 可以通过 `Use.Direct` 找到直接导入项。`store.save()` 可以通过 [`Use.Qualifier`](ir/README.md#共享分析进展) 找到限定符绑定的包或命名空间。
-局部同名变量、普通导入对象的方法和计算得到的接收者都不能提供这份限定符证据。
-同一条语句引入多个名称或被多次调用，都只增加一票。已解析的调用、动态调用、外部依赖和只有导出名缺失的导入不会获得这一票。
-缺少这两种导入证据时，沿用普通导入评分。
-
-入口模块已加载时，调用仍可能依赖下游的转导出。以[转导出案例](../tests/cases/testdata/typescript/calls/reexport-callees/)为例，
-`api.ts` 从 `audit.ts` 导出 `log`，从 `store.ts` 导出 `persist as save`。
-
-- 具名调用 `save()` 从导入项沿 `aliases` 到达 `api.ts` 的导出项 `save`。
-- 命名空间调用 `api.save()` 先沿 `aliases` 找到模块，再按公开名 `save` 选择唯一的 `exports` 目标。
-- 两条路径都把 `api.ts` 中转导出 `save` 的语句位置交给 Scheduler。若它还经由其他别名转发，查询沿已证明的关系继续查找，
-  直到第一处 `missing_module`。即使 `audit.ts` 按路径排在前面，剩余一个文档名额时也能先读 `store.ts`。
-
-局部转导出可以继续指向本文件的导入项。遇到环、多个不同目标、仅类型导出或仅有推测的关系时停止追踪。
-无法证明成员名的通配导出沿用普通评分。加票只影响候选顺序，`calls` 边仍由 Compiler 解析目标后生成。
-
-例如[导入别名案例](../tests/cases/testdata/typescript/calls/callee-imports/)中，查询 `create` 时，`storage.ts` 和 `init.ts` 都能补齐静态模块。
-只有 `storage.ts` 还关联 `store()` 的目标缺口。若预算只够再读一个文档，[部分结果](../internal/engine/callees_test.go)便能包含调用边，
-`init.ts` 仍在 `Pending` 中。显式根与清单的优先级保持不变。
-
-### 反向查找调用者
-
-[`analysis.Callers`](analysis.md#按声明查找调用者) 的入口声明无法列出自己的调用者。冷查询交替扫描和求解，尽早发布已确认的调用边。
-
-1. [Engine](../internal/engine/callers.go) 按快照、组件、目录、文档范围和目标语言列出候选路径。发布声明文件后先读齐配置，再由[调度器](../internal/scheduler/queue.go)排列源码。
-   组件按根路径排序，组件内按声明顺序优先扫描入口，其余源码按路径排序。只有已通过范围和语言过滤的文件可以参与排序。
-   没有调用证据的入口不会因排序被加入图。扫描暂停时保留下一条路径的位置，求解期间仍可按正向依赖补充文档。
-2. [Frontend](../internal/frontend/references.go) 记录名称出现在哪些文件、哪些文件导入了某个模块。
-   每次查询从目标声明出发，沿反向导入追踪调用候选。新导入一旦接通先前扫描过的模块，就沿已有边继续追踪，直到没有新模块可达。
-   Go 按目录关联同包文件和各个导入方。JavaScript、TypeScript 和 Python 复用正向导入解析。
-3. [Scheduler](../internal/scheduler/schedule.go) 在首次发布后发现第一个新增候选时让出扫描，之后按批次容量积累候选，扫完时处理剩余队列。
-   显式根和清单优先。反向依赖为[排序](../internal/scheduler/score.go)提供额外依据。同名或导入关系只能选出候选，调用证据来自 Compiler 确认并发布的 `Calls` 入边。
-
-会话只保留最近一个完整索引，键为该快照中可见的兼容路径集合。路径增减会改变模块遮蔽，不能直接截取较大范围的解析结果。
-命中索引时可从新目标直接遍历已有记录。扫描中断时，报告用 `Unindexed` 列出未覆盖的路径，保留最近发布的图，丢弃未完成的索引。
-索引只持有名称和路径，单文件事实按[后续求解需要](resource.md#文档顺序与资源开销)保留。
 
 ## 分析深度与资源
 

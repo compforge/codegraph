@@ -11,7 +11,7 @@ import (
 // to the first missing static module on each proven import path.
 // +spec=Only a unique route to an import statement can guide discovery.
 // A missing export name alone cannot select a document.
-// +link=component://docs/engine.md#按声明查找直接调用
+// +link=component://docs/scheduler.md#按声明查找直接调用
 func (r *Result) MissingCalleeImports(caller Ref) iter.Seq2[string, int] {
 	return func(yield func(string, int) bool) {
 		trace := calleeTrace{index: r.Index}

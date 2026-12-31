@@ -68,7 +68,7 @@ func (v *searchScope) callerSearch(ctx context.Context, root string) (*callerSea
 // Use a stable order independent of the queried symbol so the same visible
 // files always form the same index key. The scheduler only reorders already
 // eligible sources, after the separate manifest prefix.
-// +link=component://docs/engine.md#反向查找调用者
+// +link=component://docs/scheduler.md#反向查找调用者
 func (v *searchScope) scanEntrypoints(ctx context.Context) ([]string, error) {
 	components := v.session.config.resolution.Components
 	var dirs []string
@@ -171,7 +171,7 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 
 // +spec=Yield to compilation as soon as the scheduler requests a batch.
 // Forward discovery can still fill the batch with dependencies.
-// +link=component://docs/engine.md#反向查找调用者
+// +link=component://docs/scheduler.md#反向查找调用者
 func (e *evaluator) indexCallers(ctx context.Context) error {
 	c := e.callers
 	if c.search == nil {

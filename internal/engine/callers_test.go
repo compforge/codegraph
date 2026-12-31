@@ -15,7 +15,7 @@ import (
 )
 
 // +case=Every importer of a Go package contributes callers, including a sibling.
-// +link=component://docs/engine.md#反向查找调用者
+// +link=component://docs/scheduler.md#反向查找调用者
 func TestSessionCallersGo(t *testing.T) {
 	files := map[string]string{
 		"go.mod":       "module example.org/demo\n",
@@ -232,7 +232,7 @@ func TestSessionCallersScanCache(t *testing.T) {
 
 // +case=An eligible entry can expose a caller before unrelated files. Canceling
 // then returns the published edge but never installs an incomplete index.
-// +link=component://docs/engine.md#反向查找调用者
+// +link=component://docs/scheduler.md#反向查找调用者
 func TestCallerEntryPriority(t *testing.T) {
 	files := map[string]string{
 		"lib/api.ts":     "export function save(){}",
@@ -281,7 +281,7 @@ func TestCallerEntryPriority(t *testing.T) {
 
 // +case=Manifests precede entries, entries respect component and declaration
 // order, and an unrelated entry is never a reason to compile that document.
-// +link=component://docs/engine.md#反向查找调用者
+// +link=component://docs/scheduler.md#反向查找调用者
 func TestCallerScanOrder(t *testing.T) {
 	files := map[string]string{
 		"api.ts":     "export function save(){}",
