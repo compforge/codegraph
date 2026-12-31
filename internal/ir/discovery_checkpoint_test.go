@@ -24,7 +24,7 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 		"duplicate":           func(_ *graphRecord, d *fileInputRecord) { d.Calls[1].Ordinal = 0 },
 		"ordinal":             func(_ *graphRecord, d *fileInputRecord) { d.Calls[1].Ordinal = 2 },
 		"callee":              func(_ *graphRecord, d *fileInputRecord) { d.Calls[1].NameSpan = d.Calls[0].NameSpan },
-		"call qualifier":      func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Qualifier = &target },
+		"call qualifier":      func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].StandaloneQualifier = &target },
 		"callee out of range": func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].CalleeReference = 2 },
 		"callee wrong role":   func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].CalleeReference = 1 },
 		"call owner":          func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Owner = -2 },
@@ -222,5 +222,50 @@ func TestRestoreCalleeReference(t *testing.T) {
 	}
 	if got := g.Calls[path][0].Callee; got != &g.Bindings[0] {
 		t.Fatalf("wrong restored binding: %+v", got)
+	}
+}
+
+// +case=Reject a stale receiver link or a redundant qualifier. A skipped
+// receiver can still carry independent namespace evidence on the call.
+// +link=component://docs/ir/README.md#恢复依赖分析
+func TestRestoreReceiverReference(t *testing.T) {
+	const path = "main.ts"
+	item := ImportItemRef(path, 0, 0)
+	for _, tc := range []struct {
+		name                              string
+		ordinal                           int
+		skip, standalone, computed, valid bool
+	}{
+		{name: "shared", ordinal: 1, valid: true},
+		{name: "skipped", ordinal: 1, skip: true, standalone: true, valid: true},
+		{name: "duplicate", ordinal: 1, standalone: true},
+		{name: "computed", ordinal: 1, computed: true},
+		{name: "argument", ordinal: 2},
+		{name: "missing", ordinal: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := Facts{Path: path, Source: []byte("api.save(api)"),
+				Calls:      []Call{{Name: "save", Receiver: "api", Span: Span{0, 13}}},
+				References: []Reference{{Name: "api", Span: Span{0, 3}}, {Name: "api", Span: Span{9, 12}}}}
+			d := fileInputRecord{Path: path,
+				Calls:      []callRecord{{Owner: -1, NameSpan: Span{4, 8}, ReceiverReference: tc.ordinal, ComputedReceiver: tc.computed}},
+				References: []referenceRecord{{Owner: -1}, {Owner: -1}}}
+			if !tc.skip {
+				d.References[0] = referenceRecord{Owner: -1, Included: true, Direct: &item}
+			}
+			if tc.standalone {
+				d.Calls[0].StandaloneQualifier = &item
+			}
+			g := NewGraph(NewAnalysisScope(map[string]Facts{path: f}), Limits{})
+			g.Index.Reaching = make(map[string]ReachingDefinitions)
+			g.Calls = make(map[string][]CallSite)
+			g.Index.Nodes[item] = Node{NodeKind: pkg.Import, Location: &SourceLocation{Path: path}, Binding: &ModuleBinding{Form: FormNamespace}}
+			if err := d.restore(g, f); (err == nil) != tc.valid {
+				t.Fatalf("unexpected restore result: %v", err)
+			}
+			if tc.valid && g.Calls[path][0].Qualifier != &item {
+				t.Fatal("lost namespace qualifier")
+			}
+		})
 	}
 }

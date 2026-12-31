@@ -90,9 +90,9 @@ type CallTarget struct {
 }
 
 type Call struct {
-	// CalleeReference is the one-based position in Facts.References.
-	// Zero means the frontend could not identify a single callee token.
-	CalleeReference int
+	// One-based positions in Facts.References, zero if no unique token.
+	// For api.save(), the callee is save and the receiver is api.
+	CalleeReference, ReceiverReference int
 	// TypeArguments holds source ranges of explicit type operands, before substitution.
 	TypeArguments []Span
 	// NameSpan is the callee token supplied by the parser, including for nested calls.

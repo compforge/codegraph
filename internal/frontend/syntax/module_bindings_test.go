@@ -26,3 +26,29 @@ func TestLinkCallees(t *testing.T) {
 		t.Fatal("ambiguous callee inherited a binding")
 	}
 }
+
+// +case=Only the unique value read at the immediate receiver can qualify a call.
+// +link=component://docs/ir/README.md#使用位置完整性
+func TestLinkReceiverReference(t *testing.T) {
+	recv, member := ir.Span{Start: 0, End: 3}, ir.Span{Start: 4, End: 8}
+	call := ir.Call{Name: "save", Receiver: "api", NameSpan: member, Span: ir.Span{End: 10}}
+	f := Facts{
+		MemberReceivers: map[ir.Span]ir.Span{member: recv},
+		Calls:           []ir.Call{call, call},
+		References: []ir.Reference{
+			{Name: "api", Span: recv, Kind: pkg.UsesType},
+			{Name: "api", Span: recv, Kind: ir.NameUse},
+			{Name: "save", Receiver: "api", Span: member, Kind: ir.NameUse},
+		},
+	}
+	f.Calls[1].ComputedReceiver = true
+	LinkCallees(&f)
+	if f.Calls[0].ReceiverReference != 2 || f.Calls[0].CalleeReference != 3 || f.Calls[1].ReceiverReference != 0 || f.References[1].Kind != ir.NameUse {
+		t.Fatal(f.Calls, f.References)
+	}
+	f.References = append(f.References, f.References[1])
+	LinkCallees(&f)
+	if f.Calls[0].ReceiverReference != 0 || f.Calls[0].CalleeReference != 3 {
+		t.Fatal("ambiguous receiver changed the member link", f.Calls)
+	}
+}

@@ -65,7 +65,11 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			} else {
 				site.Direct = directImport(g.Index, f, c.Name, c.Receiver, c.NameSpan, ir.ValueSpace, c.Imported)
 			}
-			site.Qualifier = g.Index.CallQualifier(f, c)
+			if qualifier, shared := inputs.ReceiverQualifier(g.Index, path, c); shared {
+				site.Qualifier = qualifier
+			} else {
+				site.Qualifier = g.Index.CallQualifier(f, c)
+			}
 			selected := g.Selections[ir.SourceLocation{Path: path, Span: c.CalleeSpan()}]
 			site.Origin = memberOrigin(selected, c.Name, pkg.Calls, site.Origin)
 		}

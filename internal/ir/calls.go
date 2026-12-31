@@ -26,6 +26,41 @@ func (c Call) validCalleeReference(refs []Reference) bool {
 	return ref.UseKind() == CallTargetUse && ref.Span == c.NameSpan
 }
 
+func (c Call) hasNamedReceiver() bool {
+	return c.Receiver != "" && !c.ComputedReceiver && c.CalleeExpression.End == 0
+}
+
+// ReceiverSpan locates the immediate operand of a named member call.
+// Computed accesses cannot establish a namespace qualifier.
+func (f *Facts) ReceiverSpan(c Call) (Span, bool) {
+	if !c.hasNamedReceiver() {
+		return Span{}, false
+	}
+	at, ok := f.MemberReceivers[c.NameSpan]
+	return at, ok
+}
+
+// IsReceiverName identifies a bare value read that may qualify a member.
+func (r Reference) IsReceiverName() bool {
+	return !r.Member && r.Receiver == "" && r.Space() == ValueSpace &&
+		(r.UseKind() == NameUse || r.Kind == pkg.Reads)
+}
+
+func (c Call) validReceiverReference(f *Facts) bool {
+	if c.ReceiverReference == 0 {
+		return true
+	}
+	if c.ReceiverReference < 0 || c.ReceiverReference > len(f.References) || !c.hasNamedReceiver() {
+		return false
+	}
+	r := f.References[c.ReceiverReference-1]
+	// Checkpoints retain the ordinal and token ranges, omitting the syntax map.
+	if f.MemberReceivers != nil && f.MemberReceivers[c.NameSpan] != r.Span {
+		return false
+	}
+	return r.IsReceiverName() && r.Name == c.Receiver && c.Start <= r.Start && r.Start < r.End && r.End <= c.NameSpan.Start
+}
+
 // CallClassification records conversions without a bindable callee token.
 type CallClassification struct {
 	Conversions map[SourceLocation]bool
@@ -54,7 +89,7 @@ type CallSite struct {
 	Ordinal, Owner   int
 	Callee           *ReferenceBinding
 	Direct           *Ref // Borrowed from the callee reference when included, otherwise resolved at the call.
-	Qualifier        *Ref // Namespace import bound to the receiver, independently of the member.
+	Qualifier        *Ref // Namespace import borrowed from the receiver when included.
 	Targets          []UseBinding
 	Origin           pkg.TargetOrigin // Checked or inferred outside origin. Repository targets take priority.
 	Unbound          UnboundCallee

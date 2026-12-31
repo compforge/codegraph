@@ -497,3 +497,34 @@ func TestEngineExtensionLifetime(t *testing.T) {
 		}
 	}
 }
+
+// +case=The namespace qualifier borrows the receiver's import after replay.
+// The selected member and an imported instance retain distinct evidence.
+// +link=component://docs/ir/README.md#恢复依赖分析
+func TestCheckpointReceiverReference(t *testing.T) {
+	docs := []Document{
+		{Path: "main.ts", Content: []byte("import * as api from './api'; import {client} from './client'; api.save(); client.send(); api['read']()")},
+		{Path: "main.py", Content: []byte("import api\napi.save()\n")},
+		{Path: "main.go", Content: []byte("package main\nimport api \"example.org/api\"\nfunc run(){api.Save()}")},
+	}
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
+		_, g := decodeDiscovery(t, writeCheckpoint(t, "receiver", docs, Options{Level: level}))
+		for _, doc := range docs {
+			path := doc.Path
+			f := g.Scope.Files[path]
+			site := g.Calls[path][0]
+			call := f.Calls[site.Ordinal]
+			if call.ReceiverReference == 0 || call.ReceiverReference == call.CalleeReference || f.References[call.ReceiverReference-1].Name != "api" {
+				t.Fatalf("%s %s: missing receiver link: %+v", level, path, call)
+			}
+			ref := g.Discovery[path].References[call.ReceiverReference-1]
+			if site.Direct != nil || site.Qualifier == nil || site.Qualifier != ref.Direct {
+				t.Fatalf("%s %s: receiver=%+v call=%+v", level, path, ref, site)
+			}
+		}
+		calls, syntax := g.Calls["main.ts"], g.Scope.Files["main.ts"].Calls
+		if syntax[calls[1].Ordinal].ReceiverReference == 0 || calls[1].Qualifier != nil || syntax[calls[2].Ordinal].ReceiverReference != 0 || calls[2].Qualifier != nil {
+			t.Fatalf("%s: unexpected instance or computed receiver: %+v", level, calls)
+		}
+	}
+}

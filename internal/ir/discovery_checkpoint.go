@@ -31,8 +31,8 @@ type declarationInput struct {
 }
 
 type callRecord struct {
-	CalleeReference                              int
-	StandaloneImport, Qualifier                  *Ref
+	CalleeReference, ReceiverReference           int
+	StandaloneImport, StandaloneQualifier        *Ref
 	Ordinal, Owner                               int
 	NameSpan, CalleeExpression                   Span
 	TypeArguments                                []Span
@@ -105,7 +105,8 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 			}
 			c := f.Calls[site.Ordinal]
 			d.Calls[i] = callRecord{
-				CalleeReference: c.CalleeReference, Ordinal: site.Ordinal, Owner: site.Owner, Qualifier: site.Qualifier,
+				CalleeReference: c.CalleeReference, ReceiverReference: c.ReceiverReference,
+				Ordinal: site.Ordinal, Owner: site.Owner,
 				Origin: site.Origin, Excluded: site.Excluded,
 				NameSpan: c.NameSpan, CalleeExpression: c.CalleeExpression, TypeArguments: c.TypeArguments, Hints: c.Targets,
 				Imported: c.Imported, Blocked: c.Blocked, Builtin: c.Builtin, ComputedReceiver: c.ComputedReceiver}
@@ -113,6 +114,11 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 				d.Calls[i].StandaloneImport = site.Direct
 			} else if site.Direct != direct {
 				return fmt.Errorf("%s: call %d disagrees with its callee import", path, site.Ordinal)
+			}
+			if qualifier, shared := inputs.ReceiverQualifier(g.Index, path, c); !shared {
+				d.Calls[i].StandaloneQualifier = site.Qualifier
+			} else if site.Qualifier != qualifier {
+				return fmt.Errorf("%s: call %d disagrees with its receiver import", path, site.Ordinal)
 			}
 		}
 		for i, site := range inputs.References {
@@ -313,9 +319,17 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 		if !syntax.validCalleeReference(f.References) {
 			return fmt.Errorf("invalid callee reference %d for call %d", c.CalleeReference, c.Ordinal)
 		}
+		syntax.ReceiverReference = c.ReceiverReference
+		if !syntax.validReceiverReference(&f) {
+			return fmt.Errorf("invalid receiver reference %d for call %d", c.ReceiverReference, c.Ordinal)
+		}
 		last = c.Ordinal
-		if c.Qualifier != nil && (syntax.Receiver == "" || c.ComputedReceiver || !g.Index.namespaceImport(f.Path, *c.Qualifier)) {
-			return fmt.Errorf("invalid namespace qualifier for call %d", c.Ordinal)
+		qualifier, shared := inputs.ReceiverQualifier(g.Index, f.Path, *syntax)
+		if item := c.StandaloneQualifier; item != nil {
+			if shared || !syntax.hasNamedReceiver() || !g.Index.namespaceImport(f.Path, *item) {
+				return fmt.Errorf("invalid standalone qualifier for call %d", c.Ordinal)
+			}
+			qualifier = item
 		}
 		direct, shared := inputs.CalleeImport(*syntax)
 		if item := c.StandaloneImport; item != nil {
@@ -328,7 +342,7 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 			return fmt.Errorf("invalid call origin %d", c.Ordinal)
 		}
 		calls[i] = CallSite{
-			Ordinal: c.Ordinal, Owner: c.Owner, Direct: direct, Qualifier: c.Qualifier,
+			Ordinal: c.Ordinal, Owner: c.Owner, Direct: direct, Qualifier: qualifier,
 			Origin: c.Origin, Excluded: c.Excluded, Callee: g.CalleeBinding(f.Path, *syntax),
 		}
 		g.EvaluateCall(&calls[i])

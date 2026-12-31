@@ -398,9 +398,10 @@ IR 把调用记录关联到该引用。关联使用文档内的 `Use` 序号，�
 只有缺少对应引用或引用被跳过时，具名导入调用才单独查找。依赖发现将结果交给各自的 [`Use.Direct`](../ir/README.md#使用位置完整性)。
 即使最终声明还没有加入图中，调用方仍能沿直接绑定找到导入语句。
 当使用位置的绑定原因为 `import_target_unknown` 时，依赖发现沿该引用读取[名称绑定失败原因](../ir/README.md#导入完整性)。
-对成员调用，[`CallQualifier`](../../internal/ir/module_items.go) 在接收者位置查找值空间内可见的命名空间导入。
-`CallSite.Qualifier` 随检查点保存，调用发现完成后交给 [`Use.Qualifier`](../ir/README.md#共享分析进展)。
-后续调度可以复用这个导入项，无需重新查询词法作用域。
+对成员调用，[`ReceiverQualifier`](../../internal/ir/discovery.go) 沿 `ReceiverReference` 读取接收者的直接导入。
+只有值空间的命名空间导入能成为 `CallSite.Qualifier`。例如 `api.save()` 中的 `api` 若是导入的实例，`api` 本身保留导入导航，`save` 由成员解析确定。
+只有缺少关联或该引用未参与发现时，[`CallQualifier`](../../internal/ir/module_items.go) 才在接收者位置独立查找。
+[恢复检查点](../ir/README.md#恢复依赖分析)时沿相同的关联重建证据。调用发现完成后，调度器通过 [`Use.Qualifier`](../ir/README.md#共享分析进展) 追踪模块缺口。
 [DiscoverUses](../../internal/compiler/analysis/dependency/discovery.go) 先处理调用，再通过 [`Graph.Invocation`](../../internal/ir/discovery.go)
 读取关联调用的目标和 `GapID`，判断哪些引用仍需独立的读取关系和诊断。
 处理完该文档的引用后释放发现输入。之后从 `Use` 读取调用证据，词法导航仍可读取 `Result.Bindings`。
