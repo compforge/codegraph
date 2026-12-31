@@ -83,9 +83,9 @@ flowchart TB
 例如 `const f = importedRun; f()` 中，数据流分析把调用关联到跨文件声明，局部变量 `f` 无需单独建图节点。
 同样，分析中使用的候选集、工作队列和临时索引也无需逐项转成节点或边。
 
-每加入一份 Document，Frontend 提取声明、导入和使用位置。
-Compiler 的 Pass 读取已知事实，找出仍缺少证据的绑定或调用，把能够证明的目标、依据和仍待解决的缺口写回
-[Semantic Graph](ir/README.md)。
+Frontend 从文档提取声明、导入和使用位置。文档通过接纳检查后，Engine 调用
+[`Graph.AddDocument`](../internal/ir/graph.go)，在 [Semantic Graph](ir/README.md) 中登记 Document 节点及其 Facts。
+此时依赖发现就可以读取导入位置。Compiler 的声明 Pass 再添加符号节点和 `declares` 边，后续 Pass 补全绑定和调用目标。
 
 例如，`app.ts` 从 `./lib` 导入 `run` 并调用它。只读到 `app.ts` 时，调用位置已知，目标仍待确定。
 Scheduler 从本轮 Semantic Graph 查询缺少目标的导入位置，提高 `lib.ts` 的优先级。补入 `lib.ts` 后，Compiler 可以沿导出和导入绑定确定调用目标。
@@ -176,9 +176,9 @@ Compiler 可以在这些输入就绪后，按需调用 Frontend 提供的成员�
 | `Compile` | 完成语义分析并保留只读视图 | `SemanticIR.Publish` 可按不同发布策略生成图 |
 | `Analyze` | 直接从本轮视图生成图和索引 | Batch 可补充材料，启动新一轮分析 |
 
-[单文件提取](frontend/README.md)可以由 Batch 提前或并发执行。Engine 接手这些事实，调用
-`frontend.Prepare` 配置本轮上下文和[扩展](extension/README.md)，再将 `extension.Input` 交给
-`pipeline.Config.Begin`。`pipeline.Finish` 只需要工作图和预算。普通构建直接借用结果，
+[单文件提取](frontend/README.md)可以由 Batch 提前或并发执行。
+`frontend.Prepare` 在已有 Document 节点的图上配置本轮上下文，将这张图和[语言扩展](extension/README.md)
+通过 `extension.Input` 交给 `pipeline.Config.Begin`。`pipeline.Finish` 只需要工作图和预算。普通构建直接借用结果，
 需要跨进程或反复发布时才保留[独立视图](ir/README.md#跨进程复用)。
 
 ## 输出和失败

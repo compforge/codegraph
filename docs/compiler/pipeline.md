@@ -249,7 +249,7 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 
 | Pass | 读取 | 产生 |
 |---|---|---|
-| declarations | Document 和声明事实 | 实体身份、声明组、声明来源及导入导出项 |
+| declarations | 已登记的 Document 节点及单文件 Facts | 声明节点、声明组、`declares` 边及导入导出项 |
 | organization | 语言和模块上下文 | Package、Module 等组织实体及根 |
 | structure | 声明、组织根 | 名称空间、词法嵌套、直接成员索引 |
 | reaching definitions | [StructuredFlow](analysis.md#结构化控制流) 中的执行体、读写、分支、异常处理和跳转 | 读取位置和模块出口的定义集合（含[稳定闭包捕获](analysis.md#闭包捕获)）、可能未赋值的路径、函数摘要和路径条件所需的 CFG |

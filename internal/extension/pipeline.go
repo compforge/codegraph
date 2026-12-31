@@ -9,12 +9,12 @@ import (
 	"github.com/compforge/codegraph/pkg/resource"
 )
 
-// Input is the complete front-end contribution for a single compilation.
+// Input transfers the admitted graph and language extensions to one solve.
+// Compiler passes enrich this graph in place.
 // +spec=The pipeline needs neither a registry nor the original file dialects.
 // +link=component://AGENTS.md#模型与职责
 type Input struct {
-	Scope ir.AnalysisScope
-	Plan  ir.AnalysisPlan
+	Graph *ir.Graph
 	Units []Unit
 }
 

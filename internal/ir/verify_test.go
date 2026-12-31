@@ -13,8 +13,8 @@ import (
 func TestInvalidDeclarationGroups(t *testing.T) {
 	for _, groups := range [][][]int{{{}}, {{0}}, {{-1, 0}}, {{0, 3}}, {{1, 1}}, {{0, 1}, {2, 1}}} {
 		f := Facts{Path: "types.ts", Declarations: make([]Declaration, 3), DeclarationGroups: groups}
-		x := NewIndex(map[string]Facts{f.Path: f})
-		if err := x.AddSources(t.Context(), []string{f.Path}); err == nil || !strings.Contains(err.Error(), "types.ts: declaration group") {
+		x := NewSources(NewAnalysisScope(map[string]Facts{f.Path: f})).Index
+		if err := x.DeclareSources(t.Context(), []string{f.Path}); err == nil || !strings.Contains(err.Error(), "types.ts: declaration group") {
 			t.Errorf("groups %v: %v", groups, err)
 		}
 	}
@@ -28,7 +28,7 @@ func mergedGraph(t *testing.T) *Graph {
 		References: []Reference{{Kind: pkg.UsesType, Owner: -1}},
 	}
 	g := NewGraph(NewAnalysisScope(map[string]Facts{f.Path: f}), Limits{})
-	if err := g.Index.AddSources(t.Context(), g.Scope.Names); err != nil {
+	if err := g.Index.DeclareSources(t.Context(), g.Scope.Names); err != nil {
 		t.Fatal(err)
 	}
 	g.Uses[f.Path] = []Use{{

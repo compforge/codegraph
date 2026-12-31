@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/backend/selection"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
@@ -89,29 +88,6 @@ func documentFacts(d Document) ir.Facts {
 	f.Gitlink = d.Gitlink
 	f.Symlink = d.Symlink
 	return f
-}
-
-// admittedFiles also enforces material policy for externally extracted Facts.
-// Raw extraction cache entries stay complete and independent of Batch policy.
-func (b *Batch) admittedFiles(files map[string]ir.Facts) (map[string]ir.Facts, []pkg.Diagnostic) {
-	if b.opts.Admission == nil {
-		return files, nil
-	}
-	out := make(map[string]ir.Facts, len(files))
-	var excluded []pkg.Diagnostic
-	for name, f := range files {
-		d := Document{Path: name, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink}
-		if reason := b.excludedMaterial(d); reason != "" {
-			excluded = append(excluded, pkg.Diagnostic{Code: "excluded_material", Subject: pkg.DocumentSubject,
-				Message: reason, Location: emission.Location(f.SourceFile(), ir.Span{End: len(f.Source)})})
-			continue
-		}
-		if !b.parsesDocument(d) {
-			f = documentFacts(d)
-		}
-		out[name] = f
-	}
-	return out, excluded
 }
 
 func (p *AdmissionPolicy) selectionPolicy() selection.Policy {

@@ -39,8 +39,8 @@ type compilation struct {
 }
 
 func (a Config) start(input extension.Input) *compilation {
-	c := &compilation{Graph: ir.NewGraph(input.Scope, a.Limits), limits: a.Limits, units: input.Units}
-	c.Plan = input.Plan
+	input.Graph.BeginAnalysis(a.Limits)
+	c := &compilation{Graph: input.Graph, limits: a.Limits, units: input.Units}
 	c.Preparation.Incremental = a.Incremental
 	c.Index.GrowEdges(a.EdgeCapacity)
 	if !c.Plan.StructureOnly {

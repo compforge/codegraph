@@ -30,11 +30,11 @@ func run(){ lib.Run(len("abc")) }`)
 	files := map[string]ir.Facts{path: app, "go.mod": extract("go.mod", "module example.org/app\n")}
 	prepare := func(files map[string]ir.Facts) ir.AnalysisScope {
 		t.Helper()
-		input, issues := frontend.Prepare(ir.NewAnalysisScope(files), ir.AnalysisPlan{})
+		input, issues := frontend.Prepare(ir.NewSources(ir.NewAnalysisScope(files)), ir.AnalysisPlan{})
 		if len(issues) != 0 {
 			t.Fatal(issues)
 		}
-		return input.Scope
+		return input.Graph.Scope
 	}
 	before := prepare(files)
 	expanded := maps.Clone(files)
@@ -97,7 +97,7 @@ func TestPrepareUnits(t *testing.T) {
 				return adapters.Adapter{}
 			}
 		})
-		input, _ := registry.Prepare(scope, ir.AnalysisPlan{StructureOnly: structure})
+		input, _ := registry.Prepare(ir.NewSources(scope), ir.AnalysisPlan{StructureOnly: structure})
 		want := []string{"z"}
 		if !structure {
 			want = append(want, "a", "b")
@@ -117,14 +117,14 @@ func TestManifestOnlyScope(t *testing.T) {
 	}
 	scope := ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f})
 	scope.Resolution = scope.Resolution.WithGoModule("example.org/hint")
-	input, gaps := frontend.Prepare(scope, ir.AnalysisPlan{StructureOnly: true})
-	if len(gaps) != 1 || gaps[0].Code != "conflicting_module_context" || input.Scope.Resolution.GoModules["."] != "example.org/actual" || scope.Resolution.GoModules["."] != "example.org/hint" {
-		t.Fatalf("configuration=%v original=%v gaps=%v", input.Scope.Resolution.GoModules, scope.Resolution.GoModules, gaps)
+	input, gaps := frontend.Prepare(ir.NewSources(scope), ir.AnalysisPlan{StructureOnly: true})
+	if len(gaps) != 1 || gaps[0].Code != "conflicting_module_context" || input.Graph.Scope.Resolution.GoModules["."] != "example.org/actual" || scope.Resolution.GoModules["."] != "example.org/hint" {
+		t.Fatalf("configuration=%v original=%v gaps=%v", input.Graph.Scope.Resolution.GoModules, scope.Resolution.GoModules, gaps)
 	}
 	if len(input.Units) != 1 || input.Units[0].Organizer == nil {
 		t.Fatal("go.mod has no organizer")
 	}
-	org, err := input.Units[0].Organizer.Organize(t.Context(), input.Scope)
+	org, err := input.Units[0].Organizer.Organize(t.Context(), input.Graph.Scope)
 	if err != nil {
 		t.Fatal(err)
 	}

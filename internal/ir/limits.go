@@ -11,11 +11,6 @@ type LimitError struct {
 func (e *LimitError) Error() string {
 	return fmt.Sprintf("analysis %s limit: used=%d adding=%d limit=%d", e.Resource, e.Used, e.Adding, e.Limit)
 }
-func NewBoundedIndex(files map[string]Facts, limits Limits) *Index {
-	x := NewIndex(files)
-	x.limits = limits
-	return x
-}
 func (x *Index) Err() error { return x.err }
 func (x *Index) reserve(resource string, used, adding, limit int) bool {
 	if x.err != nil {

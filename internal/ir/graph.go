@@ -1,7 +1,12 @@
 // Package ir defines the facts, identities and derived relations of one compilation.
 package ir
 
-import "github.com/compforge/codegraph/pkg/resource"
+import (
+	"maps"
+	"slices"
+
+	"github.com/compforge/codegraph/pkg/resource"
+)
 
 // Result contains the semantic facts exposed through View. It can be
 // verified and loaded without creating any compiler working state.
@@ -59,8 +64,8 @@ func (p *Preparation) Release() {
 	*p = Preparation{}
 }
 
-// Graph is the working IR for one build. Binding, classification and
-// dispatch add facts to it before projection creates the public graph.
+// Graph starts with admitted documents. Declaration, binding and dispatch
+// enrich their evidence before projection creates the public graph.
 // +spec=Incremental inputs are detached at the end of preparation. No partial graph is published.
 // +link=component://docs/compiler/README.md
 type Graph struct {
@@ -79,26 +84,77 @@ type Graph struct {
 	proofs           int
 }
 
-func NewGraph(scope AnalysisScope, limits Limits) *Graph {
-	index := NewBoundedIndex(scope.Files, limits)
-	index.Resolution = scope.Resolution
-	return &Graph{
-		Result: Result{Index: index, Uses: make(map[string][]Use)},
-		Scope:  scope,
-		Values: NewValueGraph(limits.TypeSteps),
-		Preparation: Preparation{
-			GuardFlows:         make(map[string]ControlFlow),
-			Conditions:         make(map[string]map[Span]FlowCondition),
-			Narrowed:           make(map[string]map[Span]Type),
-			OmittedMemberReads: make(map[string]map[int]bool),
-			MemberUses:         make(map[string][]int),
-		},
-		Resolution: CallResolution{
-			Names: make(map[SourceLocation]NameBinding),
-		},
-		Selections: make(map[SourceLocation]Selection),
-		Calls:      make(map[string][]CallSite),
+// NewSources starts a semantic graph with document identities and their
+// extracted facts. Declaration and binding passes run only after preparation.
+// +link=component://docs/ir/README.md#事实的生命周期
+func NewSources(scope AnalysisScope) *Graph {
+	if scope.Files == nil {
+		scope.Files = make(map[string]Facts)
 	}
+	x := NewIndex(scope.Files)
+	for p, f := range scope.Files {
+		x.registerDocument(p, f)
+	}
+	return &Graph{Result: Result{Index: x}, Scope: scope}
+}
+
+// AddDocument admits one validated path before dependency discovery.
+// +spec=Facts are stored once, keyed by the document reference's path.
+// +link=component://docs/engine.md#按批次执行分析
+func (g *Graph) AddDocument(f Facts) {
+	if _, ok := g.Index.Files[f.Path]; ok {
+		return
+	}
+	g.Index.Files[f.Path] = f
+	g.Scope.Names = append(g.Scope.Names, f.Path)
+	g.Index.registerDocument(f.Path, f)
+}
+
+// ForkSources gives one solve private node tables. The source map and
+// its facts remain read-only until the solve finishes.
+func (g *Graph) ForkSources() *Graph {
+	scope := g.Scope
+	scope.Names = slices.Clone(scope.Names)
+	x := NewIndex(scope.Files)
+	x.Nodes = maps.Clone(g.Index.Nodes)
+	x.Gitlinks = maps.Clone(g.Index.Gitlinks)
+	return &Graph{Result: Result{Index: x}, Scope: scope}
+}
+
+// StageSources also isolates the file table for transactional admission.
+func (g *Graph) StageSources() *Graph {
+	staged := g.ForkSources()
+	staged.Scope.Files = maps.Clone(g.Scope.Files)
+	staged.Index.Files = staged.Scope.Files
+	return staged
+}
+
+func NewGraph(scope AnalysisScope, limits Limits) *Graph {
+	g := NewSources(scope)
+	g.BeginAnalysis(limits)
+	return g
+}
+
+// BeginAnalysis initializes solve-local tables after frontend preparation.
+// The language adapter may have projected a private copy of the input facts.
+func (g *Graph) BeginAnalysis(limits Limits) {
+	x := g.Index
+	x.Files = g.Scope.Files
+	x.Resolution = g.Scope.Resolution
+	x.limits = limits
+	x.reserve("Entities", 0, len(x.Nodes), limits.Entities)
+	g.Uses = make(map[string][]Use)
+	g.Values = NewValueGraph(limits.TypeSteps)
+	g.Preparation = Preparation{
+		GuardFlows:         make(map[string]ControlFlow),
+		Conditions:         make(map[string]map[Span]FlowCondition),
+		Narrowed:           make(map[string]map[Span]Type),
+		OmittedMemberReads: make(map[string]map[int]bool),
+		MemberUses:         make(map[string][]int),
+	}
+	g.Resolution.Names = make(map[SourceLocation]NameBinding)
+	g.Selections = make(map[SourceLocation]Selection)
+	g.Calls = make(map[string][]CallSite)
 }
 
 // +spec=Resolution reads the same summaries and operands on direct and

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"sync"
 
 	"github.com/alitto/pond/v2"
@@ -183,7 +184,7 @@ func (g *batchQueue) submitExtractions(ctx context.Context, documents []Document
 			g.mu.RUnlock()
 			return nil, fmt.Errorf("%w: %s", ErrSnapshotChanged, document.Path)
 		}
-		if old, ok := g.documents[document.Path]; ok && !document.matches(old) {
+		if old, ok := g.sources.Index.Files[document.Path]; ok && !document.matches(old) {
 			g.mu.RUnlock()
 			return nil, fmt.Errorf("%w: %s", ErrSnapshotChanged, document.Path)
 		}
@@ -195,7 +196,7 @@ func (g *batchQueue) submitExtractions(ctx context.Context, documents []Document
 		}
 	}
 	for name, doc := range seen {
-		if err := checkBoundary(g.documents, name, doc.isLink()); err != nil {
+		if err := checkBoundary(g.sources.Index.Files, name, doc.isLink()); err != nil {
 			g.mu.RUnlock()
 			return nil, err
 		}
@@ -281,7 +282,7 @@ func (g *batchQueue) stageBatch(ctx context.Context, documents []Document) error
 			return err
 		}
 	}
-	return g.stageDocuments(ctx, g.pending, g.documents, g.failures, g.sourceBytes, parseFailures, prepared)
+	return g.stageDocuments(ctx, g.pending, g.sources, g.failures, g.sourceBytes, parseFailures, prepared)
 }
 
 // buildQueued continuously consumes admitted batches. Parsing remains bounded
@@ -487,7 +488,7 @@ func (g *batchQueue) extract(ctx context.Context, document Document) (ir.Facts, 
 		return entry.facts, nil
 	}
 	g.mu.RLock()
-	staged, loaded := g.documents[document.Path]
+	staged, loaded := g.sources.Index.Files[document.Path]
 	g.mu.RUnlock()
 	if loaded && document.matches(staged) {
 		return staged, nil
@@ -528,7 +529,7 @@ func (g *batchQueue) cachedFacts(document Document) (ir.Facts, bool) {
 // parsing; the file still enters the graph and the coverage gap stays visible
 // as an unsupported_language issue on that file.
 // +spec=`Workers own independent extraction results and never mutate graph maps`
-func (g *batchQueue) stageDocuments(ctx context.Context, documents []Document, staged map[string]ir.Facts, failures map[string]pkg.Diagnostic, total int64, parseFailures map[string]error, prepared map[string]ir.Facts) error {
+func (g *batchQueue) stageDocuments(ctx context.Context, documents []Document, staged *ir.Graph, failures map[string]pkg.Diagnostic, total int64, parseFailures map[string]error, prepared map[string]ir.Facts) error {
 	for next := 0; next < len(documents); {
 		batch := make([]Document, 0, min(g.opts.Resources.Concurrency, len(documents)-next))
 		var reserved int64
@@ -555,7 +556,7 @@ func (g *batchQueue) stageDocuments(ctx context.Context, documents []Document, s
 			if document.size() > g.opts.MaxDocumentBytes {
 				return fmt.Errorf("%w: file %s exceeds byte limit", ErrBuildBudget, name)
 			}
-			if old, exists := staged[name]; exists {
+			if old, exists := staged.Index.Files[name]; exists {
 				if !document.matches(old) {
 					return fmt.Errorf("%w: %s", ErrSnapshotChanged, name)
 				}
@@ -569,7 +570,7 @@ func (g *batchQueue) stageDocuments(ctx context.Context, documents []Document, s
 				continue
 			}
 			var budgetErr error
-			if len(staged)+len(batch) >= g.opts.MaxDocuments {
+			if len(staged.Index.Files)+len(batch) >= g.opts.MaxDocuments {
 				budgetErr = fmt.Errorf("%w: file limit %d", ErrBuildBudget, g.opts.MaxDocuments)
 			} else if document.size() > g.opts.MaxSourceBytes-total-reserved {
 				budgetErr = fmt.Errorf("%w: source byte limit", ErrBuildBudget)
@@ -590,7 +591,7 @@ func (g *batchQueue) stageDocuments(ctx context.Context, documents []Document, s
 				g.cachedFacts(document) // Release exploration retention after admission.
 			}
 			if ok {
-				staged[name] = facts
+				staged.AddDocument(facts)
 				total += document.size()
 				next++
 				continue
@@ -612,7 +613,7 @@ func (g *batchQueue) stageDocuments(ctx context.Context, documents []Document, s
 					Location: emission.Location(frontend.DocumentOnly(name, batch[i].Content).SourceFile(), ir.Span{End: len(batch[i].Content)})}
 				continue
 			}
-			staged[name] = result.facts
+			staged.AddDocument(result.facts)
 			total += int64(len(result.facts.Source) + len(result.facts.Gitlink) + len(result.facts.Symlink))
 			delete(failures, name)
 		}
@@ -667,29 +668,21 @@ func (g *batchQueue) addPrepared(ctx context.Context, parseFailures map[string]e
 			return g.Report(), err
 		}
 	}
-	staged := make(map[string]ir.Facts, len(g.documents))
-	var total int64
-	for p, f := range g.documents {
-		staged[p] = f
-		total += int64(len(f.Source) + len(f.Gitlink) + len(f.Symlink))
-	}
-	failures := map[string]pkg.Diagnostic{}
-	for p, d := range g.failures {
-		failures[p] = d
-	}
-	if err := g.stageDocuments(ctx, documents, staged, failures, total, parseFailures, prepared); err != nil {
+	staged := g.sources.StageSources()
+	failures := maps.Clone(g.failures)
+	if err := g.stageDocuments(ctx, documents, staged, failures, g.sourceBytes, parseFailures, prepared); err != nil {
 		return g.Report(), err
 	}
-	result, err := g.evaluate(ctx, staged, failures)
+	result, err := g.evaluate(ctx, staged.ForkSources(), failures)
 	if err != nil {
 		return g.Report(), err
 	}
 	// Publish only after the complete batch, including all edge properties, exists.
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.documents, g.failures = staged, failures
+	g.sources, g.failures = staged, failures
 	g.sourceBytes = 0
-	for _, f := range staged {
+	for _, f := range staged.Index.Files {
 		g.sourceBytes += int64(len(f.Source) + len(f.Gitlink) + len(f.Symlink))
 	}
 	g.result = result

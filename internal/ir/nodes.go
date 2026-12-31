@@ -162,8 +162,16 @@ func (x *Index) indexMembership(e *Edge) {
 // Constructors lists source implementations declared directly by the class.
 func (x *Index) Constructors(class Ref) []Ref { return x.constructors[class] }
 
-// AddSources registers source entities before any organization or membership.
-func (x *Index) AddSources(ctx context.Context, names []string) error {
+func (x *Index) registerDocument(p string, f Facts) {
+	ref := DocumentRef(p)
+	if f.Gitlink != "" {
+		x.Gitlinks[p] = ref
+	}
+	x.registerNode(Node{Node: ref.Node(), NodeKind: pkg.DocumentNodeKind, Name: path.Base(p), Language: f.Language, Location: &SourceLocation{Path: p, Span: Span{End: len(f.Source)}}})
+}
+
+// DeclareSources attaches symbols and module items to admitted documents.
+func (x *Index) DeclareSources(ctx context.Context, names []string) error {
 	for _, p := range names {
 		if err := x.Err(); err != nil {
 			return err
@@ -176,11 +184,6 @@ func (x *Index) AddSources(ctx context.Context, names []string) error {
 			return err
 		}
 		x.addModuleItems(f)
-		ref := DocumentRef(p)
-		if f.Gitlink != "" {
-			x.Gitlinks[p] = ref
-		}
-		x.registerNode(Node{Node: ref.Node(), NodeKind: "Document", Name: path.Base(p), Language: f.Language, Location: &SourceLocation{Path: p, Span: Span{End: len(f.Source)}}})
 		scopes := declarationScopes(f)
 		for i, d := range f.Declarations {
 			kind := ConcreteKind(d.Kind)

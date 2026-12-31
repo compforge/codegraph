@@ -42,7 +42,7 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 	if e.dependencies == nil {
 		return nil
 	}
-	files := e.batch.documents
+	files := e.batch.sources.Index.Files
 	paths := e.dependencies.Configure(files, added)
 	for len(paths) > 0 {
 		name := paths[0]

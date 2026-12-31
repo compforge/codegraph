@@ -50,7 +50,7 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 		}
 		files[path] = f
 	}
-	input, _ := frontend.Prepare(ir.NewAnalysisScope(files), plan)
+	input, _ := frontend.Prepare(ir.NewSources(ir.NewAnalysisScope(files)), plan)
 	c := Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(input)
 	var injection ir.SourceLocation
 	var finalized bool
@@ -233,7 +233,7 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 		}
 		files[path] = f
 	}
-	input, _ := frontend.Prepare(ir.NewAnalysisScope(files), ir.AnalysisPlan{})
+	input, _ := frontend.Prepare(ir.NewSources(ir.NewAnalysisScope(files)), ir.AnalysisPlan{})
 	c := Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(input)
 	for _, step := range c.passes() {
 		// Each compiler prepares its own export rules. All module targets must
@@ -297,7 +297,7 @@ func TestLanguagePipelines(t *testing.T) {
 		"tsx":        typed,
 		"gomod":      nil,
 	} {
-		input, _ := frontend.Prepare(ir.NewAnalysisScope(map[string]ir.Facts{"input": {Path: "input", Language: lang}}), ir.AnalysisPlan{})
+		input, _ := frontend.Prepare(ir.NewSources(ir.NewAnalysisScope(map[string]ir.Facts{"input": {Path: "input", Language: lang}})), ir.AnalysisPlan{})
 		c := Config{}.start(input)
 		pipeline := c.units[0].Pipeline
 		var got []string
@@ -787,7 +787,7 @@ func prepareProgram(t *testing.T, sources map[string]string) extension.Input {
 		}
 		files[path] = f
 	}
-	input, _ := frontend.Prepare(ir.NewAnalysisScope(files), ir.AnalysisPlan{})
+	input, _ := frontend.Prepare(ir.NewSources(ir.NewAnalysisScope(files)), ir.AnalysisPlan{})
 	return input
 }
 
@@ -1223,7 +1223,7 @@ func inferDeclarationContext(t *testing.T, src, root string, env *pkg.TypeScript
 	}
 	scope := ir.NewAnalysisScope(map[string]ir.Facts{"use.ts": f})
 	scope.Resolution.Components = map[string]pkg.Component{root: {Root: root, TypeScriptDeclarations: env}}
-	input, _ := frontend.Prepare(scope, ir.AnalysisPlan{})
+	input, _ := frontend.Prepare(ir.NewSources(scope), ir.AnalysisPlan{})
 	c := Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(input)
 	for _, step := range c.passes() {
 		if err := step.run(t.Context()); err != nil {

@@ -30,9 +30,13 @@
 较少的发布也意味着两次发布之间的间隔可能更长。例如 239 份文档的末批失败时，
 [最近一次成功发布](analysis.md#分批发布)覆盖 85 份文档，两倍策略下为 127 份。
 
+Batch 在 `ir.Graph` 中保留已接纳的 Document 节点及其 Facts。
+中间求解通过 [`ForkSources`](../internal/ir/graph.go) 复制节点表、Gitlink 索引和路径列表，借用只读的 Facts 表。
+显式追加文档时，`StageSources` 还会复制 Facts 表，保证失败时能够丢弃整批新增材料。两种操作都共享已有的源码字节。
+
 每批收齐文档并处理完新发现的导入后，[Engine](../internal/engine/evaluator.go) 判断是否还可能需要下一批。
 反向扫描尚未完成时，即使当前队列已取空，也要保留工作集。扫描已结束且所有候选已取完，或扫描已结束且本批用完文档额度时，
-[Evaluator](../internal/engine/evaluator.go) 将文档表交给最后一次编译，解除 Batch 和依赖解析器对它的引用。
+[Evaluator](../internal/engine/evaluator.go) 直接将已有的 `ir.Graph` 交给最后一次编译，解除 Batch 和依赖解析器的引用。
 达到额度时仍可能有待处理路径。调度进度照常在发布成功后提交，失败时返回上一份已发布的图。
 
 跨批复用和跨请求复用有不同的持有者。若 Session 缓存仍持有同一份 Facts，释放 Batch 中的引用无法回收这份数据。

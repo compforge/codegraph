@@ -26,7 +26,7 @@ func TestStructureWithoutAnalysis(t *testing.T) {
 	lookup := func(string) adapters.Adapter {
 		return adapters.Adapter{Pipeline: func() extension.Pipeline { t.Fatal("initialized analysis during O0"); return extension.Pipeline{} }}
 	}
-	input, _ := frontend.Registry(lookup).Prepare(scope, ir.AnalysisPlan{StructureOnly: true})
+	input, _ := frontend.Registry(lookup).Prepare(ir.NewSources(scope), ir.AnalysisPlan{StructureOnly: true})
 	g, err := config.compile(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestDiscoveryWithoutCallPasses(t *testing.T) {
 		}
 		return adapters.Adapter{}
 	}
-	input, _ := frontend.Registry(lookup).Prepare(ir.NewAnalysisScope(files), ir.AnalysisPlan{})
+	input, _ := frontend.Registry(lookup).Prepare(ir.NewSources(ir.NewAnalysisScope(files)), ir.AnalysisPlan{})
 	g, err := config.Begin(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
@@ -349,7 +349,7 @@ func TestCallPreparationOnlyAdapter(t *testing.T) {
 
 func buildFixture(ctx context.Context, scope ir.AnalysisScope, nodes, edges, evidence int, lookup frontend.Registry) (*ir.Graph, error) {
 	config := Config{Limits: ir.Limits{Entities: nodes, Relations: edges, Evidence: evidence}}
-	input, _ := lookup.Prepare(scope, ir.AnalysisPlan{})
+	input, _ := lookup.Prepare(ir.NewSources(scope), ir.AnalysisPlan{})
 	return config.compile(ctx, input)
 }
 
@@ -370,7 +370,7 @@ func TestCallOperationComposition(t *testing.T) {
 	registry := frontend.Registry(func(string) adapters.Adapter {
 		return adapters.Adapter{Pipeline: fixedPipeline(extension.Pipeline{Calls: []ir.CallOperation{ir.ResolveModule, ir.BindArguments}})}
 	})
-	input, _ := registry.Prepare(scope, ir.AnalysisPlan{})
+	input, _ := registry.Prepare(ir.NewSources(scope), ir.AnalysisPlan{})
 	g, err := config.Begin(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
@@ -384,6 +384,7 @@ func TestCallOperationComposition(t *testing.T) {
 	if !reflect.DeepEqual(g.Resolution.Inputs, ir.CallInputs{}) {
 		t.Fatal("retained call inputs")
 	}
+	input, _ = registry.Prepare(ir.NewSources(scope), ir.AnalysisPlan{})
 	input.Units[0].Pipeline.Calls = []ir.CallOperation{ir.BindArguments}
 	if _, err := config.Begin(t.Context(), input); err == nil || !strings.Contains(err.Error(), "fixture") {
 		t.Fatalf("invalid plan error=%v", err)

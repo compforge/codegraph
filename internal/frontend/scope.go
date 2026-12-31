@@ -11,14 +11,16 @@ import (
 
 type Registry func(string) adapters.Adapter
 
-func Prepare(scope ir.AnalysisScope, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
-	return Registry(Lookup).Prepare(scope, plan)
+func Prepare(g *ir.Graph, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
+	return Registry(Lookup).Prepare(g, plan)
 }
 
 // +spec=Group dialects once. Apply every project configuration before
 // preparing any binding environment, independently of unit name order.
 // +link=component://docs/frontend/README.md
-func (lookup Registry) Prepare(scope ir.AnalysisScope, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
+func (lookup Registry) Prepare(g *ir.Graph, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
+	g.Plan = plan
+	scope := &g.Scope
 	groups := map[string][]string{}
 	// Resolve each dialect and its compiler once for this snapshot.
 	adaptersByName := map[string]adapters.Adapter{}
@@ -45,7 +47,7 @@ func (lookup Registry) Prepare(scope ir.AnalysisScope, plan ir.AnalysisPlan) (ex
 		a := adapterFor(name)
 		paths := groups[name]
 		if a.Configure != nil {
-			gaps = append(gaps, a.Configure(&scope, paths)...)
+			gaps = append(gaps, a.Configure(scope, paths)...)
 		}
 		units = append(units, extension.Unit{Name: name, Paths: paths, Organizer: a.Organizer})
 	}
@@ -54,12 +56,12 @@ func (lookup Registry) Prepare(scope ir.AnalysisScope, plan ir.AnalysisPlan) (ex
 		for i, unit := range units {
 			a := adapterFor(unit.Name)
 			if a.Prepare != nil {
-				a.Prepare(&scope, unit.Paths)
+				a.Prepare(scope, unit.Paths)
 			}
 			if a.Pipeline != nil {
 				units[i].Pipeline = a.Pipeline()
 			}
 		}
 	}
-	return extension.Input{Scope: scope, Plan: plan, Units: units}, gaps
+	return extension.Input{Graph: g, Units: units}, gaps
 }

@@ -22,7 +22,7 @@ func TestDirectArgumentSources(t *testing.T) {
 	scope := ir.NewAnalysisScope(map[string]ir.Facts{"api": api, "app": app, "test": test})
 	scope.DocumentTags = map[string][]pkg.Tag{"test": {pkg.TestTag}}
 	g := ir.NewGraph(scope, ir.Limits{})
-	if err := g.Index.AddSources(t.Context(), scope.Names); err != nil {
+	if err := g.Index.DeclareSources(t.Context(), scope.Names); err != nil {
 		t.Fatal(err)
 	}
 	target := ir.DeclarationRef("api", 0)

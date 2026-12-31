@@ -250,7 +250,7 @@ func TestDefinitionLifetime(t *testing.T) {
 	}
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f, "b": f}), ir.Limits{})
 	ref := ir.DeclarationRef("a", 0)
-	if err := g.Index.AddSources(t.Context(), g.Scope.Names); err != nil {
+	if err := g.Index.DeclareSources(t.Context(), g.Scope.Names); err != nil {
 		t.Fatal(err)
 	}
 	var visited []string

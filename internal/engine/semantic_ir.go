@@ -93,7 +93,7 @@ func (b *Batch) beginDocuments(ctx context.Context, documents []Document) (*pend
 	if err := b.stageBatch(ctx, documents); err != nil {
 		return nil, err
 	}
-	e := b.newCompilation(b.documents, b.failures)
+	e := b.newCompilation(b.sources, b.failures)
 	s, err := e.begin(ctx)
 	if err != nil {
 		return nil, err
