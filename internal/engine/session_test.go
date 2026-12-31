@@ -217,10 +217,10 @@ func TestSessionWorksetLifetime(t *testing.T) {
 			return
 		}
 		stages++
-		if stages == 1 && (len(b.documents) != 1 || e.dependencies == nil) {
+		if stages == 1 && (len(b.sources.Index.Files) != 1 || e.dependencies == nil) {
 			t.Fatal("lost the importer before reading its dependency")
 		}
-		if stages == 2 && (b.documents != nil || e.dependencies != nil || e.incremental.Modules != nil) {
+		if stages == 2 && (b.sources != nil || e.dependencies != nil || e.incremental.Modules != nil) {
 			t.Fatal("retained the workset during final emission")
 		}
 	})

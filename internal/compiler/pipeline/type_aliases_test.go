@@ -34,7 +34,7 @@ func TestTypeAliasCheckpoint(t *testing.T) {
 	if err := g.EncodeCheckpoint(t.Context(), gob.NewEncoder(&data)); err != nil {
 		t.Fatal(err)
 	}
-	restored, err := ir.DecodeCheckpoint(t.Context(), gob.NewDecoder(&data), input.Plan, cfg.Limits)
+	restored, err := ir.DecodeCheckpoint(t.Context(), gob.NewDecoder(&data), input.Graph.Plan, cfg.Limits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestTypeAliasProgress(t *testing.T) {
 	var item ir.Ref
 	for i, want := range []graph.GapKind{ir.MissingTarget, "", ir.AmbiguousTarget} {
 		input := prepareProgram(t, sources)
-		input.Plan = ir.AnalysisPlan{DemandDriven: true}
+		input.Graph.Plan = ir.AnalysisPlan{DemandDriven: true}
 		g, err := cfg.Begin(t.Context(), input)
 		if err != nil {
 			t.Fatal(err)

@@ -129,7 +129,7 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 			return err
 		}
 		e.scanned = make(map[string]bool)
-		for name := range b.documents {
+		for name := range b.sources.Index.Files {
 			e.scanned[name] = true
 		}
 		for name := range b.failures {
@@ -210,7 +210,7 @@ func (e *evaluator) indexDocument(ctx context.Context, name string) (ir.Facts, e
 		return ir.Facts{}, err
 	}
 	b, c := e.batch, e.callers
-	f, staged := b.documents[name]
+	f, staged := b.sources.Index.Files[name]
 	extracted := false
 	if failure, failed := b.failures[name]; failed {
 		if failure.Code != "excluded_material" {

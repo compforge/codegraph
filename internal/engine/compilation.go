@@ -30,9 +30,8 @@ type compilation struct {
 	opts        Options
 	resolution  ir.ResolutionContext
 	tags        *TagMatcher
-	files       map[string]ir.Facts
+	sources     *ir.Graph
 	failures    map[string]pkg.Diagnostic
-	diagnostics []pkg.Diagnostic
 	incremental ir.IncrementalState
 
 	edgeCapacity     int
@@ -48,19 +47,22 @@ type pendingAnalysis struct {
 }
 
 func (e *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
-	report := analysis.GraphReport{Snapshot: e.snapshot, Documents: sortedFiles(e.files), Diagnostics: e.diagnostics}
+	sources := e.sources
+	e.sources = nil
+	scope := &sources.Scope
+	slices.Sort(scope.Names)
+	report := analysis.GraphReport{Snapshot: e.snapshot, Documents: scope.Names}
 	plan := pipeline.Plan(e.opts.Level)
 	report.Analysis.Level = e.opts.Level
 	if !plan.StructureOnly {
-		files, err := applyResourceRules(ctx, e.files, e.opts.ResourceReferences)
+		files, err := applyResourceRules(ctx, scope.Files, e.opts.ResourceReferences)
 		if err != nil {
 			return nil, err
 		}
-		e.files = files
+		scope.Files = files
 	}
-	report.Materials.Submitted = len(e.files) + len(e.failures) + len(e.diagnostics)
-	report.Materials.Accepted = len(e.files)
-	report.Materials.Excluded = len(e.diagnostics)
+	report.Materials.Submitted = len(scope.Files) + len(e.failures)
+	report.Materials.Accepted = len(scope.Files)
 	failures := map[string]pkg.Diagnostic{}
 	for name, d := range e.failures {
 		if p := e.opts.Admission; p != nil {
@@ -81,13 +83,10 @@ func (e *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 		failures[name] = d
 		report.Diagnostics = append(report.Diagnostics, d)
 	}
-	scope := ir.NewAnalysisScope(e.files)
 	scope.Resolution = e.resolution.WithGoModule(e.opts.ModulePath)
 	scope.DocumentTags = make(map[string][]Tag, len(scope.Files))
 	pipeline.ObserveStage(ctx, "extraction")
-	prepared, issues := frontend.Prepare(scope, plan)
-	scope = prepared.Scope
-	e.files = nil
+	prepared, issues := frontend.Prepare(sources, plan)
 	e.resolution = ir.ResolutionContext{}
 	var references int
 	for _, p := range report.Documents {
@@ -247,9 +246,8 @@ func (p *publicationInput) publish(ctx context.Context, view ir.EmitIndex, polic
 	return graph.New(ctx, out, report, p.queryOptions(), started)
 }
 
-func (b *Batch) newCompilation(files map[string]ir.Facts, failures map[string]pkg.Diagnostic) *compilation {
-	files, excluded := b.admittedFiles(files)
-	e := compilation{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, files: files, failures: failures, diagnostics: excluded}
+func (b *Batch) newCompilation(sources *ir.Graph, failures map[string]pkg.Diagnostic) *compilation {
+	e := compilation{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, sources: sources, failures: failures}
 	relations, nodes, edges := graph.Sizes(b.Result())
 	e.edgeCapacity = rebuildCapacity(relations, b.opts.Resources.Analysis.Relations)
 	e.nodeCapacity = rebuildCapacity(nodes, b.opts.Resources.MaxNodes)
@@ -284,8 +282,8 @@ func (e *compilation) solve(ctx context.Context) (*solution, error) {
 }
 
 // Explicit batches publish each solution immediately.
-func (b *Batch) evaluate(ctx context.Context, files map[string]ir.Facts, failures map[string]pkg.Diagnostic) (*graph.Graph, error) {
-	solved, err := b.newCompilation(files, failures).solve(ctx)
+func (b *Batch) evaluate(ctx context.Context, sources *ir.Graph, failures map[string]pkg.Diagnostic) (*graph.Graph, error) {
+	solved, err := b.newCompilation(sources, failures).solve(ctx)
 	if err != nil {
 		return nil, err
 	}

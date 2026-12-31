@@ -145,17 +145,21 @@ func (e *evaluator) advance(ctx context.Context) (*graph.Graph, error) {
 // is available. The scheduler consumes both queries synchronously.
 func (e *evaluator) solve(ctx context.Context, final bool) (*solution, error) {
 	b := e.batch
-	c := b.newCompilation(b.documents, b.failures)
-	c.incremental = e.incremental
+	sources := b.sources
+	incremental := e.incremental
 	// +spec=Transfer the last workset to compilation. The dependency
 	// resolver also borrows the document map. Keep the last publication
 	// and schedule intact until the candidate succeeds.
 	// +link=component://docs/resource.md#文档顺序与资源开销
 	if final {
-		b.documents = nil
+		b.sources = nil
 		e.dependencies = nil
 		e.incremental = ir.IncrementalState{}
+	} else {
+		sources = sources.ForkSources()
 	}
+	c := b.newCompilation(sources, b.failures)
+	c.incremental = incremental
 	solved, err := c.solve(ctx)
 	if err != nil {
 		return nil, err
@@ -189,7 +193,7 @@ func (e *evaluator) stage(ctx context.Context, names []string) error {
 		return err
 	}
 	if root := e.subject; root.IsSymbol() && slices.Contains(names, root.Path()) {
-		f, ok := b.documents[root.Path()]
+		f, ok := b.sources.Index.Files[root.Path()]
 		if !ok {
 			return fmt.Errorf("call query root %q unavailable: %s", root.Path(), b.failures[root.Path()].Message)
 		}

@@ -134,7 +134,7 @@ func TestEdgeIdentityCollision(t *testing.T) {
 // +link=component://docs/resource.md#关系存储
 func TestGrowEdges(t *testing.T) {
 	for _, limits := range []Limits{{Relations: 3}, {Evidence: 4}} {
-		x := NewBoundedIndex(nil, limits)
+		x := NewGraph(AnalysisScope{}, limits).Index
 		e := Edge{Edge: DocumentRef("a").To(DocumentRef("b")), RelationKind: "calls", Basis: "name", Confidence: Constrained}
 		x.Add(e)
 		e.Basis = "binding"

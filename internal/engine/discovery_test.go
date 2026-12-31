@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/graph"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/scheduler"
 	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/pkg/analysis"
@@ -336,7 +337,7 @@ func TestMissingImportFeedback(t *testing.T) {
 			if err := b.stageBatch(t.Context(), docs); err != nil {
 				t.Fatal(err)
 			}
-			solved, err := b.newCompilation(b.documents, b.failures).solve(t.Context())
+			solved, err := b.newCompilation(b.sources, b.failures).solve(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -369,5 +370,63 @@ func TestMissingImportFeedback(t *testing.T) {
 				t.Fatalf("missing=%v diagnostics=%+v", missing, g.Report().Gaps())
 			}
 		})
+	}
+}
+
+// +case=The document and its imports exist before discovery. Only the
+// compiler adds declarations. An intermediate solve leaves the growing
+// graph intact and the last solve takes ownership of it.
+// +link=component://docs/engine.md#按批次执行分析
+func TestDocumentBeforeDiscovery(t *testing.T) {
+	ctx := t.Context()
+	s, _ := dependencySession(t, map[string]string{
+		"main.ts": "import {run} from './lib'; export function main(){run()}",
+		"lib.ts":  "export function run(){}",
+	}, nil, Options{Level: analysis.O1})
+	b, err := s.config.newBatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := analysis.Request{Goal: analysis.Dependencies, Roots: []analysis.Root{analysis.DocumentRoot("main.ts")}}
+	e, err := s.newEvaluator(ctx, req, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := e.schedule.Next(1)
+	if err := e.stage(ctx, names); err != nil {
+		t.Fatal(err)
+	}
+	x := b.sources.Index
+	ref := ir.DocumentRef("main.ts")
+	doc := x.Nodes[ref]
+	if len(x.Nodes) != 1 || doc.NodeKind != pkg.DocumentNodeKind || doc.Location == nil || len(x.Files[ref.Path].Imports) != 1 || len(x.Edges) != 0 {
+		t.Fatalf("before discovery: nodes=%v edges=%v", x.Nodes, x.Edges)
+	}
+	if err := e.discover(ctx, names); err != nil {
+		t.Fatal(err)
+	}
+	first, err := e.solve(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.result.Index.Nodes[ref].Location != doc.Location || len(first.result.Index.Nodes) <= 1 || len(x.Nodes) != 1 || len(x.Edges) != 0 {
+		t.Fatal("intermediate solve replaced the document or leaked derived facts")
+	}
+	names = e.schedule.Next(1)
+	if !slices.Equal(names, []string{"lib.ts"}) {
+		t.Fatalf("dependencies=%v", names)
+	}
+	if err := e.stage(ctx, names); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := first.result.Index.Nodes[ir.DocumentRef("lib.ts")]; ok {
+		t.Fatal("new document leaked into earlier solution")
+	}
+	last, err := e.solve(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last.result.Index != x || x.Nodes[ref].Location != doc.Location || x.Nodes[ir.DocumentRef("lib.ts")].NodeKind != pkg.DocumentNodeKind {
+		t.Fatal("final solve lost admitted documents")
 	}
 }

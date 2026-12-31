@@ -49,13 +49,14 @@ export function use() { return choose(true) }`,
 		files[path] = f
 	}
 	cfg := Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, TypeSteps: 10000, FlowSteps: 10000}}
-	input, _ := frontend.Prepare(ir.NewAnalysisScope(files), Plan(analysis.O2))
+	input, _ := frontend.Prepare(ir.NewSources(ir.NewAnalysisScope(files)), Plan(analysis.O2))
+	prepared := input.Graph.Scope
 	g, err := cfg.Begin(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(input.Scope.Resolution.External) == 0 || g.Scope.Resolution.External != nil || g.Index.Resolution.External != nil {
-		t.Fatal("call resolution retained an adapter environment or changed the input scope")
+	if g != input.Graph || len(prepared.Resolution.External) == 0 || g.Scope.Resolution.External != nil || g.Index.Resolution.External != nil {
+		t.Fatal("expected the prepared graph with its adapter environment released")
 	}
 	checkReturnCoverage(t, g)
 	makeRef := ir.DeclarationRef("impl.ts", 2)
@@ -71,7 +72,7 @@ export function use() { return choose(true) }`,
 	}
 	restore := func(limits ir.Limits) *ir.Graph {
 		t.Helper()
-		r, err := ir.DecodeCheckpoint(ctx, gob.NewDecoder(bytes.NewReader(data.Bytes())), input.Plan, limits)
+		r, err := ir.DecodeCheckpoint(ctx, gob.NewDecoder(bytes.NewReader(data.Bytes())), input.Graph.Plan, limits)
 		if err != nil {
 			t.Fatal(err)
 		}

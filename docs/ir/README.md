@@ -225,6 +225,14 @@ Frontend 用 `FlowBody.ResultOwner` 标明函数体对应的声明。Compiler �
 
 ## 事实的生命周期
 
+文档接纳后，`DocumentRef(path)` 标识图中的节点，`Index.Files[path]` 保存该节点关联的单文件 Facts。
+同一路径只登记一次。节点记录语言、名称和源码范围，较大的 Facts 由文档表持有。
+例如，发现依赖时可以读取 `main.ts` 的导入语句，此时图中还不需要有导入目标或声明节点。
+
+[开始求解](../../internal/ir/graph.go)时，已有的 Document 节点计入本轮实体预算。
+Compiler 在这些节点上补充声明和关系。后续还要接纳文档时，
+[中间求解](../resource.md#文档顺序与资源开销)隔离可变的节点表，保留原始 Facts 供下一批使用。
+
 [普通 CFG](../resource.md#控制流图的生命周期) 在求完到达定义后释放。带守卫的基本块保留到路径条件求解完成，
 表达式缓存在进入调用解析前释放。直接构建和检查点恢复共用这个边界，释放缓存不重置已经消耗的分析步数。
 
@@ -232,7 +240,7 @@ Frontend 用 `FlowBody.ResultOwner` 标明函数体对应的声明。Compiler �
 |---|---|---|
 | [`ir.Facts`](../../internal/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
 | [`ir.ResolutionContext`](../../internal/ir/resolution.go) | 本轮模块映射、声明环境与按文档区分的仓外来源规则 | 随材料重新准备，调用解析前从工作图释放 |
-| [`ir.Graph`](../../internal/ir/graph.go) | 本轮 AnalysisScope、分析计划和正在构建的 Result | 当前编译的 Pass 共享，补料后重建 |
+| [`ir.Graph`](../../internal/ir/graph.go) | 已接纳的文档节点和 Facts，求解时补充声明与关系 | 跨批保留文档，派生关系按本轮证据重新求解 |
 | [`ir.Preparation`](../../internal/ir/graph.go) | 带守卫的 CFG、类型收窄和成员查询状态 | 依赖输入准备完成后连同表达式求值缓存释放 |
 | [`ir.Node.Signature()`](#声明签名) | 声明的形参和结果槽位 | 完成依赖输入准备后释放 |
 | [`ir.Node.Summary`](#函数返回摘要) | 可达返回表达式、异步和无值出口 | 随声明节点进入检查点，调用解析结束后释放 |
@@ -427,7 +435,7 @@ Python 从肯定测试提取接收者实例。TS / TSX 直接由 SDK 提供使�
 与 `UseSite.Ordinal` 在原始语法表中的下标含义不同。
 生成导航节点时只需遍历 `Occurrences`，用其中的边编号回查同一份证据。补料重新编译，上一轮视图保持有效。
 
-语义图以 Node 统一登记 Document、源码声明及合成实体，并使用同一条物化路径。
+语义图以 Node 统一表示 Document、源码声明及合成实体，分别在接纳文档、登记声明和语义推导时加入。
 Ref 表达身份来源，与实体是否组织成员无关。Namespace 是同一 Node 的成员组织视图，
 Package/Module、显式 Namespace 和 Class 通过相同视图按名称查找成员。源码贡献由 `declares` 边记录。跨文件接收者归属
 在绑定后补入。继承查找在直接成员之上遍历已绑定的 extends。

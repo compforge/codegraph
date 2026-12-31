@@ -134,7 +134,7 @@ func testChecker(t *testing.T, sources map[string]string) (*checker, packageView
 		t.Fatal(err)
 	}
 	c := &checker{}
-	index := ir.NewIndex(files)
+	index := ir.NewSources(ir.NewAnalysisScope(files)).Index
 	index.RegisterNodes(org)
 	for _, e := range org.Edges {
 		index.Add(e)
@@ -212,7 +212,7 @@ func TestCheckerLifetime(t *testing.T) {
 	ctx := t.Context()
 	g := ir.NewGraph(ir.NewAnalysisScope(c.index.Files), ir.Limits{TypeSteps: 100})
 	g.Index = c.index.Index
-	if err := g.Index.AddSources(ctx, g.Scope.Names); err != nil {
+	if err := g.Index.DeclareSources(ctx, g.Scope.Names); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.names(ctx, g, g.Scope.Names, 100); err != nil {

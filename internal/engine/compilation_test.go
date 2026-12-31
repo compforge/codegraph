@@ -74,8 +74,8 @@ func TestAnalysisBudgetsPreservePublication(t *testing.T) {
 			if !errors.As(err, &budget) || !errors.Is(err, ErrBuildBudget) || budget.Stage != tc.stage || budget.Resource != tc.name {
 				t.Fatalf("wrong failure: %v", err)
 			}
-			if b.Result() != old {
-				t.Fatal("failed stage replaced the previous graph")
+			if b.Result() != old || len(b.sources.Index.Nodes) != 0 || len(b.sources.Index.Files) != 0 {
+				t.Fatal("failed stage changed the admitted documents or publication")
 			}
 		})
 	}
@@ -87,7 +87,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	facts := extractTestFacts(t, extractor, "app.ts", "function run(){}\nfunction handle(){const local=run();return local;}")
 	scope := ir.NewAnalysisScope(map[string]ir.Facts{"app.ts": *facts.raw})
 	config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}}
-	input, _ := frontend.Prepare(scope, ir.AnalysisPlan{})
+	input, _ := frontend.Prepare(ir.NewSources(scope), ir.AnalysisPlan{})
 	index := compileView(t, config, input)
 	entities := map[ir.Ref]ir.Node{}
 	for ref := range index.NodeInfos() {
@@ -159,10 +159,10 @@ func TestSemanticProjectionReplay(t *testing.T) {
 			plan := pipeline.Plan(level)
 			scope := ir.NewAnalysisScope(files)
 			scope.Resolution = b.resolution.WithGoModule(b.opts.ModulePath)
-			input, _ := frontend.Prepare(scope, plan)
-			input.Scope.DocumentTags = map[string][]Tag{}
+			input, _ := frontend.Prepare(ir.NewSources(scope), plan)
+			input.Graph.Scope.DocumentTags = map[string][]Tag{}
 			for _, doc := range docs {
-				input.Scope.DocumentTags[doc.Path] = b.tagMatcher.DocumentTags(doc)
+				input.Graph.Scope.DocumentTags[doc.Path] = b.tagMatcher.DocumentTags(doc)
 			}
 			config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, FlowSteps: 10000, TypeSteps: 10000}}
 			index := compileView(t, config, input)
@@ -182,7 +182,7 @@ func TestSemanticProjectionReplay(t *testing.T) {
 				if err := selected.Analyze(ctx); err != nil {
 					t.Fatal(err)
 				}
-				out, err := emission.Emit(ctx, index.EmitIndex, selected, b.opts.emissionOptions(b.tagMatcher, input.Scope.DocumentTags), nil)
+				out, err := emission.Emit(ctx, index.EmitIndex, selected, b.opts.emissionOptions(b.tagMatcher, input.Graph.Scope.DocumentTags), nil)
 				selected.Release()
 				if err != nil {
 					t.Fatal(err)
@@ -490,7 +490,7 @@ function local(){ interface Item { other:string } }`)
 		if withLib {
 			files["lib.ts"] = *lib.raw
 		}
-		input, _ := frontend.Prepare(ir.NewAnalysisScope(files), ir.AnalysisPlan{})
+		input, _ := frontend.Prepare(ir.NewSources(ir.NewAnalysisScope(files)), ir.AnalysisPlan{})
 		config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}}
 		return compileView(t, config, input)
 	}

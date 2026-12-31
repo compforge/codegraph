@@ -17,7 +17,7 @@ func (c *compilation) linkExports(ctx context.Context) error {
 }
 
 func (c *compilation) declare(ctx context.Context) error {
-	return c.Index.AddSources(ctx, c.Scope.Names)
+	return c.Index.DeclareSources(ctx, c.Scope.Names)
 }
 
 func (c *compilation) organize(ctx context.Context) error {

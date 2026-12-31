@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -19,14 +18,14 @@ import (
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
-// Batch collects complete Facts for one source snapshot and publishes a new
+// Batch admits document nodes and facts for one snapshot and publishes a new
 // immutable Graph on each successful Analyze. Failed attempts leave Result intact.
 // Snapshot-specific binding is never cached in Facts or Extractor.
 type Batch struct {
 	analysisConfig
 	mu            sync.RWMutex
 	buildMu       sync.Mutex
-	documents     map[string]ir.Facts
+	sources       *ir.Graph
 	cacheReadOnly bool
 	sourceBytes   int64
 	failures      map[string]pkg.Diagnostic
@@ -82,7 +81,7 @@ func prepareAnalysis(snapshot string, opts Options) (analysisConfig, error) {
 }
 
 func (c analysisConfig) newBatch() (*Batch, error) {
-	b := &Batch{analysisConfig: c, documents: map[string]ir.Facts{}, failures: map[string]pkg.Diagnostic{}}
+	b := &Batch{analysisConfig: c, sources: ir.NewSources(ir.AnalysisScope{}), failures: map[string]pkg.Diagnostic{}}
 	var err error
 	input := c.opts.publicationInput(analysis.GraphReport{Snapshot: c.snapshot, Documents: []string{}})
 	b.result, err = graph.New(context.Background(), emission.Output{}, input.Report, input.queryOptions(), time.Time{})
@@ -111,7 +110,7 @@ func (b *Batch) Add(facts ...Facts) error {
 		}
 		old, ok := staged[raw.Path]
 		if !ok {
-			old, ok = b.documents[raw.Path]
+			old, ok = b.sources.Index.Files[raw.Path]
 		}
 		if ok {
 			if !doc.matches(old) {
@@ -123,23 +122,28 @@ func (b *Batch) Add(facts ...Facts) error {
 			excluded[raw.Path] = pkg.Diagnostic{Code: "excluded_material", Message: reason, Subject: pkg.DocumentSubject, Location: emission.Location(raw.SourceFile(), ir.Span{End: len(raw.Source)})}
 			continue
 		}
-		if doc.size() > b.opts.MaxDocumentBytes || len(b.documents)+len(staged) >= b.opts.MaxDocuments || doc.size() > b.opts.MaxSourceBytes-total {
+		if doc.size() > b.opts.MaxDocumentBytes || len(b.sources.Index.Files)+len(staged) >= b.opts.MaxDocuments || doc.size() > b.opts.MaxSourceBytes-total {
 			return fmt.Errorf("%w: %s", ErrBuildBudget, raw.Path)
+		}
+		// Apply material policy to externally extracted facts before they
+		// become visible to discovery. The extraction cache stays complete.
+		if !b.parsesDocument(doc) {
+			raw = documentFacts(doc)
 		}
 		staged[raw.Path] = raw
 		total += doc.size()
 	}
 	for name, f := range staged {
 		link := f.Gitlink != "" || f.Symlink != ""
-		if err := checkBoundary(b.documents, name, link); err != nil {
+		if err := checkBoundary(b.sources.Index.Files, name, link); err != nil {
 			return err
 		}
 		if err := checkBoundary(staged, name, link); err != nil {
 			return err
 		}
 	}
-	for p, f := range staged {
-		b.documents[p] = f
+	for _, f := range staged {
+		b.sources.AddDocument(f)
 	}
 	b.sourceBytes = total
 	for p := range staged {
@@ -192,7 +196,7 @@ func (b *Batch) AddFailure(doc Document, failure error) error {
 	defer b.buildMu.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, ok := b.documents[doc.Path]; ok {
+	if _, ok := b.sources.Index.Files[doc.Path]; ok {
 		return fmt.Errorf("facts already admitted for %s", doc.Path)
 	}
 	if !b.allowed(doc.Path) {
@@ -210,7 +214,7 @@ func (b *Batch) AddFailure(doc Document, failure error) error {
 func (b *Batch) Analyze(ctx context.Context) (*graph.Graph, analysis.GraphReport, error) {
 	b.buildMu.Lock()
 	defer b.buildMu.Unlock()
-	result, err := b.evaluate(ctx, b.documents, b.failures)
+	result, err := b.evaluate(ctx, b.sources.ForkSources(), b.failures)
 	if err != nil {
 		return nil, b.Report(), err
 	}
@@ -385,12 +389,3 @@ func (g *analysisConfig) allowed(p string) bool {
 }
 
 func (g *Batch) allowedDir(p string) bool { return g.allowed(p) }
-
-func sortedFiles(files map[string]ir.Facts) []string {
-	out := make([]string, 0, len(files))
-	for p := range files {
-		out = append(out, p)
-	}
-	sort.Strings(out)
-	return out
-}

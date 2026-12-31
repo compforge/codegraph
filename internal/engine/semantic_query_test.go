@@ -152,7 +152,7 @@ func compileQueryIR(t *testing.T, level analysis.Level, inputs ...Facts) ir.View
 	plan := pipeline.Plan(level)
 	scope := ir.NewAnalysisScope(files)
 	scope.Resolution = scope.Resolution.WithGoModule("example.org/app")
-	input, _ := frontend.Prepare(scope, plan)
+	input, _ := frontend.Prepare(ir.NewSources(scope), plan)
 	config := pipeline.Config{
 
 		Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, TypeSteps: 10000, FlowSteps: 10000},

@@ -22,8 +22,8 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 	files := map[string]ir.Facts{f.Path: f}
 	build := func(hints []ir.CallTarget, callee *ir.ReferenceBinding, want int) ir.Edge {
 		t.Helper()
-		x := ir.NewIndex(files)
-		if err := x.AddSources(context.Background(), []string{f.Path}); err != nil {
+		x := ir.NewSources(ir.NewAnalysisScope(files)).Index
+		if err := x.DeclareSources(context.Background(), []string{f.Path}); err != nil {
 			t.Fatal(err)
 		}
 		x.Roots[f.Path] = ir.DocumentRef(f.Path)

@@ -32,7 +32,7 @@ func (b *Batch) analyzeDocuments(ctx context.Context, documents []Document) (*gr
 	if err := b.stageBatch(ctx, documents); err != nil {
 		return nil, initial.Report(), err
 	}
-	g, err := b.evaluate(ctx, b.documents, b.failures)
+	g, err := b.evaluate(ctx, b.sources, b.failures)
 	if err != nil {
 		return nil, initial.Report(), err
 	}
