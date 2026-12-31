@@ -212,21 +212,51 @@ Go 适配器与参照侧共用标准库编译器组件，评分衡量的是图�
 `projection.matchedDirectoryPairs` 分别记录匹配的文件对数和目录对数。
 一致性只能证明这个语料上的依赖得到保留，目标正确性仍需独立参照验证。
 
-在准备好 TypeScript 参照后，以下命令用固定的 Doctor 材料比较三个分析级别的成本。
+**发布范围**。固定 `O2`，比较完整图和 `AnalysisAdmission()`，关闭两者的材料过滤差异。
+评测逐条核对跨文件语义依赖，保留目标、操作、位置、置信度和全部证据。被省略的普通局部变量或常量
+可以把初始化依赖交给直接外层声明，被捕获的绑定仍需独立保留。对 Document 和 Directory 再比较全部
+有向 `depends_on` 端点对。任一层新增、丢失或错配都会让评测失败。
+
+各仓库 `report.json` 的 `projection` 记录完整图和分析图的节点数 `fullNodes`、`nodes`。
+为便于比较使用位置的保留率，`total` 和 `retained` 单独统计 `uses`、`calls`、`reads`、`writes` 和
+`uses_type`，按使用位置、目标声明 ID、关系种类和置信度去重。逐条检查还覆盖继承和覆写等其他直接依赖。
+
+## 分析级别与增量补料基准
+
+[BenchmarkAnalysisLevels](../../tests/verifier/evaluation/level_benchmark_test.go) 使用固定的 TypeScript 工程。
+`-corpus` 可选 `doctor`、`pi` 或两者。每个项目只提取一次 Facts，各场景共用同一组文档、顺序和 workspace 解析上下文。
 
 ```sh
-go -C tests/verifier/evaluation test -run '^$' -bench '^BenchmarkAnalysisLevels$/^O[012]$' -benchtime=3x -benchmem -count=3 -corpus=doctor
+make setup-typescript-corpus
+go -C tests/verifier/evaluation test -v -run '^$' -bench '^BenchmarkAnalysisLevels$' -benchtime=3x -benchmem -count=3 -corpus=doctor,pi
 ```
 
-计时从创建 Batch、提交已提取的 Facts 到完成三层图发布。`analysis-ns/op` 只计编译器执行时间，
-`B/op` 计每次构图的累计分配字节数。材料准备、解析、独立参照和查询均在计时范围外。
+- `O0`、`O1`、`O2` 从创建 Batch 和添加全部 Facts 计时，直到三层图发布完成。
+- `SupplementO1` 在每次迭代中先用新 Batch 构建前 N−1 份文档，再计量最后一份 Facts 的 `Add` 和随后的 `Analyze`。
+  日志里的 `supplement` 给出追加路径。第二轮复用已提交的材料，仍对全部文档求解和发布。
+  这个场景测量 `Batch.Add` 补料。`Session.Stream` 的[跨批次复用](../resource.md#跨批次复用到达定义)由[资源测量工具](resources.md)单独覆盖。
 
-单独测量 O1 补料时，每次迭代先用新的 Batch 构建前 577 份文档。计时和分配统计只覆盖
-最后一份 Facts 的 `Add` 和随后的 `Analyze`，包含本轮全部 578 份文档的分析与发布。
+例如只测 Pi 补料，使用项目名和场景名筛选子基准。
 
 ```sh
-go -C tests/verifier/evaluation test -run '^$' -bench '^BenchmarkAnalysisLevels$/^SupplementO1$' -benchtime=1x -benchmem -count=1 -corpus=doctor
+go -C tests/verifier/evaluation test -v -run '^$' -bench '^BenchmarkAnalysisLevels$/^pi$/^SupplementO1$' -benchtime=1x -benchmem -corpus=pi
 ```
+
+| 指标 | 统计范围 |
+|---|---|
+| `ns/op`、`B/op`、`allocs/op` | 每轮计时区间内的平均耗时、累计分配字节和分配次数。累计分配与峰值内存含义不同 |
+| `analysis-ns/op` | 其中 Compiler 的平均执行时间，读取 `GraphReport.Analysis.Duration` |
+| `flow-steps/op`、`type-steps/op` | 平均数据流和类型求解步数，反映预算计费工作量 |
+| `nodes/op`、`relations/op`、`diagnostics/op` | 每组最后一次发布的节点、关系和诊断数量 |
+
+下载、独立参照、解析、查询与摘要计算均在计时区间外。每组结束后，日志记录语料 commit、文档数和最后一次发布的 `digest`。
+摘要与[资源测量](resources.md)共用实现，覆盖节点、关系、符号 ID、文档与目录依赖、文档清单、诊断和 Remarks，排除执行统计。
+比较版本时固定 verifier、语料和运行环境，先核对相同项目和场景的摘要，再比较工作量和多组耗时。
+同一次运行包含同一项目的 `O1` 和 `SupplementO1` 时，补料后的摘要必须与完整 O1 一致，否则基准失败。语义正确性仍由独立参照检验。
+
+[Doctor 与 Pi 的 SCC 对照](../../tests/corpus/history/typescript/flow-order.md)记录了控制流求解顺序调整前后的测量。
+
+### Doctor 历史测量
 
 1.13.13 在 Doctor `2c6dd6edaf045ce126f3ad176d5036e68407561c` 的 578 份文档上使用相同的 workspace 解析上下文，
 不设置 Admission。下表为 Apple M4 Pro、Go 1.26.0 上三组测量的中位数，每组构图三次。
@@ -244,15 +274,6 @@ TypeSteps 从 58,264 降至 58,262，说明这次主要节省了数据流传播�
 从 1.13.16 起，`TypeSteps` 也包含[联合推导](../compiler/analysis.md#固定点求解)中的成员分析任务和成员候选。
 升级时，若设置了自定义上限，应在同一批材料上重新测量 `analysis.GraphReport.Analysis.TypeSteps`。
 跨版本比较耗时请使用上面的基准命令。
-
-**发布范围**。固定 `O2`，比较完整图和 `AnalysisAdmission()`，关闭两者的材料过滤差异。
-评测逐条核对跨文件语义依赖，保留目标、操作、位置、置信度和全部证据。被省略的普通局部变量或常量
-可以把初始化依赖交给直接外层声明，被捕获的绑定仍需独立保留。对 Document 和 Directory 再比较全部
-有向 `depends_on` 端点对。任一层新增、丢失或错配都会让评测失败。
-
-各仓库 `report.json` 的 `projection` 记录完整图和分析图的节点数 `fullNodes`、`nodes`。
-为便于比较使用位置的保留率，`total` 和 `retained` 单独统计 `uses`、`calls`、`reads`、`writes` 和
-`uses_type`，按使用位置、目标声明 ID、关系种类和置信度去重。逐条检查还覆盖继承和覆写等其他直接依赖。
 
 ## 回归与语料维护
 
