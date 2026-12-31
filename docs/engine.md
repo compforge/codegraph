@@ -7,17 +7,25 @@ CodeGraph 的目标是构建有源码依据的 **Symbol Graph**，并将符号�
 [Engine](../internal/engine) 管理请求、材料和发布时机。[Scheduler](scheduler.md) 决定下一步读取哪些文档。
 [Pipeline](compiler/pipeline.md) 决定这次编译运行哪些 Pass 及其先后顺序。
 
+从一次分析请求看，Engine 围绕同一份 Semantic Graph 逐步满足 Goal。下面用 `remaining` 表示目标中还需要取证的部分。
+
 ```text
-Document → Frontend → ir.Facts
-                          ↓
-              Engine 准备快照和编译单元
-                          ↓
-             Compiler 运行共享 Pipeline
-                │                 ↕ 本轮 Extension
-                │            Frontend 的语言规则和 SDK
-                ↓
-            ir.Result → ir.EmitIndex → Backend → Symbol → Document → Directory
+graph = SemanticGraph()
+remaining = request.goal
+while remaining:
+    documents = scheduler.next(remaining, graph)
+    frontend.prepare(documents, graph)
+    compiler.run(graph)
+    remaining = evaluate(request.goal, graph, coverage)
+
+result = backend.run(graph)
 ```
+
+每轮加入一份或多份文档，Frontend 贡献事实，Compiler 结合已有事实补全关系，必要时再调用 Frontend 提供的语言能力。
+完成条件取决于目标和覆盖范围。图上仍有无法静态判定的调用，也可以完成分析。
+
+这里的 `graph` 表示请求内连续的语义进展。当前实现[按批次执行](#按批次执行分析)，
+每批基于累计材料和可复用的求解结果构建本轮语义图。Backend 也可以投影中间结果，让调用方在分析完成前读取已确认的关系。
 
 ## 围绕 Semantic Graph 协作
 
@@ -113,13 +121,21 @@ Session 由调度器逐批扩充工作集。两种入口和可继续补料的 Ba
 `analysis.ComponentRoot` 按声明顺序展开为[组件入口文档](analysis.md#组件入口)。`analysis.DocumentRoot` 指定一份文档，`analysis.SymbolRoot` 在文档内定位声明。
 Engine 保留声明位置，校验起点并把路径交给 [Scheduler](scheduler.md#按分析请求调度文档)。
 
-当前 [Evaluator](../internal/engine/evaluator.go) 根据 [Schedule.Next](../internal/scheduler/schedule.go) 返回的动作执行反向扫描、编译或结束请求。
-一批可以包含多轮读取。每轮通过 `Schedule.Wave` 取得一组路径，读取文档、提取事实，再把新发现的候选交还 Scheduler。
-批内可以继续选择新文档，此时可用的编译反馈仍来自上一次成功发布。
-批次容量随上批新增文档数增长，受剩余预算限制。全范围请求按[预计重复求解的文档数](resource.md#文档顺序与资源开销)选择增长倍率。
+[Evaluator](../internal/engine/evaluator.go) 按[批次计划](../internal/engine/batch_plan.go)决定本批还能读取多少份文档，
+[Scheduler](scheduler.md) 通过 `Next(limit)` 返回这次选择的路径。一次编译可以包含多轮选择。
 
-一批读取结束后，Engine 在累计工作集上运行 Compiler，交给 Backend 发布。发布和起点校验成功后，
-`Schedule.Commit` 提交本批路径，结合新反馈重排尚未读取的候选。空范围也发布一次。
+例如 `main.ts` 导入 `api.ts`，后者又从 `store.ts` 转导出。
+首批读取 `main.ts`。若第二批还能读两份文档，Engine 可以先取得 `api.ts`，从它的导入发现 `store.ts`，
+再调用一次 `Next(1)` 取得它。第二批只新增两份文档，`frontend.Prepare` 和 Compiler 能看到全部三份。
+批内的新候选来自刚提取的事实，此时可用的编译反馈仍来自上一次成功发布。
+
+[编译过程](../internal/engine/compilation.go)中的 `compiler.run` 对应 `pipeline.Config.Begin` 和 `pipeline.Finish`。
+在当前工作集内，Compiler 仍可[调用 Frontend 的语言能力](#为什么-frontend-在编译期间仍要参与分析)。
+若需要另一份文档，Engine 通过后续选择补充材料，下一轮编译再检验先前的结论。
+
+批次容量随上批新增文档数增长，受剩余预算限制。全范围请求按[预计重复求解的文档数](resource.md#文档顺序与资源开销)选择增长倍率。
+只有发布和起点校验都成功后，Engine 才通过 `Schedule.Commit` 提交本批路径并交付反馈。
+空范围也发布一次。`Callers` 在反向搜索结束前可能继续发现候选，单次选择为空不足以报告完成。
 
 每批都在已有材料上重新绑定名称和解析调用。输入未变时，Compiler 可以按导入位置
 [复用模块匹配](resource.md#跨批次复用模块匹配)，按导出名[复用导出绑定](resource.md#跨批次复用导出绑定)，按文档复用[到达定义](resource.md#跨批次复用到达定义)。

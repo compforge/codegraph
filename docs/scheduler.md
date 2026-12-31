@@ -5,8 +5,9 @@
 调用方指定分析目标、起点和范围，无需预先列出回答问题所需的文档。Scheduler 根据目标和当前语义证据，
 选择下一份或多份文档。Frontend 和 Compiler 提供语言相关的依赖与绑定证据。
 
-设计上，何时运行 Compiler、何时交给 Backend 发布结果，都属于 [Engine 的执行策略](engine.md#按批次执行分析)。
-当前 `Schedule.Next` 仍返回 `Compile` 等执行动作，`Schedule.Wave` 负责选出下一组路径。
+[Engine](engine.md#按批次执行分析) 决定何时运行 Compiler、何时发布结果。每次调用
+[`Schedule.Next(limit)`](../internal/scheduler/schedule.go) 时，`limit` 表示这次最多再选多少份文档。
+同一批内可以连续选择多次。已选路径在 `Commit` 前仍计入 `Pending`，后续选择不会重复返回这些路径。
 
 衡量调度策略时，先看满足同一目标需要读取多少份文档，再看预算有限时，读到第几份文档能取得有用的关系。
 
@@ -41,7 +42,7 @@ Level 决定 Compiler 需要推导哪些事实，也决定哪些反馈能用于�
 [Filter 和 Score](https://kubernetes.io/docs/concepts/scheduling-eviction/scheduling-framework/)，
 把读取资格和优先级分开。
 
-[Evaluator](../internal/engine/evaluator.go) 通过 `Schedule.Wave` 从[候选队列](../internal/scheduler/queue.go) 取得下一组路径，读取材料并提取事实。
+[Evaluator](../internal/engine/evaluator.go) 通过 `Schedule.Next(limit)` 从[候选队列](../internal/scheduler/queue.go) 取得下一组路径，读取材料并提取事实。
 [候选发现](../internal/engine/discovery.go)把 Frontend 提出的路径、导入位置、清单标记和组件归属转换为 `scheduler.Proposal`。
 Semantic Graph 记录各阶段已确认的语义事实和仍然缺失的证据。Engine 根据消费者的任务交付所需的那部分状态。
 例如 [模块解析](../internal/ir/resolution.go) 区分已解析的目标、外部依赖、动态路径和当前材料中缺少目标的静态导入。
@@ -53,7 +54,7 @@ Compiler 更新导入项共享的[模块解析状态](ir/README.md#导入完整�
 - [Backend](../internal/backend/emission/diagnostics.go) 将模块缺口、名称绑定失败和动态边界转换成诊断和分析备注。
 - [Scheduler](../internal/scheduler/score.go) 通过 [`Result.MissingModules()`](../internal/ir/resolution.go) 读取缺少静态模块目标的文档路径和字节偏移。一次导入可以对应多个候选文档，每个候选从该位置获得一票模块缺口权重。对 `Callees` 请求，若该位置也对应目标声明的[直接调用缺口](#按声明查找直接调用)，再加一票。
 
-发布成功且起点校验通过后，[Evaluator](../internal/engine/evaluator.go) 才把查询交给 `Schedule.Commit`。
+发布成功且起点校验通过后，[Evaluator](../internal/engine/evaluator.go) 才把本批的编译反馈交给 `Schedule.Commit`。
 Scheduler 在提交时按导入位置索引待选文档，记录普通模块缺口的加票数。
 `Callees` 还保留本轮关联目标缺口的导入位置，供同一批后续发现的候选计票。
 例如[这个 Go 包](../tests/cases/testdata/go/calls/package-callees/)要读完 `go.mod` 才能列出 `store` 下的文档。
@@ -124,7 +125,8 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
 2. [Frontend](../internal/frontend/references.go) 记录名称出现在哪些文件、哪些文件导入了某个模块。
    每次查询从目标声明出发，沿反向导入追踪调用候选。新导入一旦接通先前扫描过的模块，就沿已有边继续追踪，直到没有新模块可达。
    Go 按目录关联同包文件和各个导入方。JavaScript、TypeScript 和 Python 复用正向导入解析。
-3. [Scheduler](../internal/scheduler/schedule.go) 在首次发布后发现第一个新增候选时让出扫描，之后按批次容量积累候选，扫完时处理剩余队列。
+3. [Engine](../internal/engine/callers.go) 在首次发布后扫描到第一个新增候选时暂停，之后按批次容量积累候选。
+   每次暂停或完成扫描时，Scheduler 结合最近一次提交的反馈重排候选。
    显式根和清单优先。反向依赖为[排序](../internal/scheduler/score.go)提供额外依据。同名或导入关系只能选出候选，调用证据来自 Compiler 确认并发布的 `Calls` 入边。
 
 会话只保留最近一个完整索引，键为该快照中可见的兼容路径集合。路径增减会改变模块遮蔽，不能直接截取较大范围的解析结果。

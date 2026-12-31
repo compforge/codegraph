@@ -72,13 +72,13 @@ func (q *queue) Len() int { return len(q.pending) }
 // Pending returns a snapshot in scheduling order.
 func (q *queue) Pending() []string { return slices.Clone(q.pending) }
 
-// reserve reserves a wave within the batch limit, including earlier waves.
+// reserve extends the selected prefix to at most limit paths in total.
 // The returned slice is borrowed until the next queue operation.
 func (q *queue) reserve(limit int) []string {
 	end := min(len(q.pending), limit)
 	if q.staged > 0 && end > q.staged {
-		// The previous wave exhausted all known work. These candidates
-		// have not been through a compiler pass yet.
+		// New proposals can enter between selections. Preserve the
+		// reserved prefix while comparing the remaining candidates.
 		q.rank()
 	}
 	names := q.pending[q.staged:end:end]
