@@ -156,7 +156,6 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 
 	// Resolve all configuration before interpreting a single import.
 	manifests := make(map[string]ir.Facts, c.manifests)
-	c.resolver = c.scope.dependencies(manifests)
 	for _, name := range c.paths[:c.manifests] {
 		f, err := e.indexDocument(ctx, name)
 		if err != nil {
@@ -165,7 +164,13 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 		manifests[name] = f
 		c.next++
 	}
-	c.resolver.Configure(manifests, c.paths[:c.manifests])
+	// Scan-only manifests can propose callers but cannot affect the
+	// binding environment of the admitted graph.
+	scope := ir.NewAnalysisScope(manifests)
+	scope.Resolution = b.resolution.WithGoModule(b.opts.ModulePath)
+	sources := ir.NewSources(scope)
+	c.resolver = c.scope.dependencies(&sources.Scope)
+	c.resolver.Revisit(c.paths[:c.manifests])
 	return nil
 }
 

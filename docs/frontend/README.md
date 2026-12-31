@@ -42,6 +42,15 @@ go.mod 提取模块名并贡献 Module；pyproject.toml 和 package.json 提取�
 不创建同名导入命名空间。适配器使用专用清单解析器，名称和版本保留来源位置。
 支持范围、缺口与查询见 [Manifest 材料](../document.md#manifest-材料)。
 
+接纳配置文档时，Semantic Graph 增量更新[模块索引](../../internal/ir/providers.go)。
+`go.mod` 按所在目录声明模块，覆盖同一目录的调用方提示。两者分开保存，更新提示后仍可检查冲突。
+`package.json` 按包名登记，`tsconfig.json` 按输出目录登记。重复的包名或输出目录保留歧义，读取顺序不会决定绑定。
+TypeScript 的文件列表和路径匹配规则在提取配置时生成，匹配结果取决于当前可见的文件。
+
+例如 [`widget` 的入口](../../internal/engine/import_resolver_test.go) 指向 `./out/index.js`，
+配置把它映射到 `src/index.ts`。依赖发现可以在候选目录中找到这份源码，正式绑定只能查询已接纳的文档。
+两者共享配置。反向查找调用者时，扫描到的清单可能尚未接纳，因此扫描使用独立的配置索引。
+
 ## 未支持的语言
 
 Java、Rust、C/C++、Ruby 等文件保留文档身份。请求语义分析时报告 `unsupported_language`。
@@ -49,11 +58,11 @@ Java、Rust、C/C++、Ruby 等文件保留文档身份。请求语义分析时�
 
 ## 快照准备
 
-提取的 Facts 只依赖一份文档。[快照准备](../../internal/frontend/scope.go)在材料准入后执行一次，
+提取的 Facts 只依赖一份文档。[快照准备](../../internal/frontend/scope.go)在每次求解前运行，
 按照注册表的 `CompileAs` 将方言归入同一编译单元。单元的路径按文件名排序，原文档保留自己的语言标识。
 例如只有一个 `.js` 文件时，也会使用 ECMAScript 适配器，且无需创建 Go 包索引或 Python 模块索引。
 
-1. 所有单元先执行 `Configure`。例如 [go.mod](../../internal/frontend/golang/manifest.go) 声明覆盖调用方的冲突提示并保留诊断。O0 也需要这些信息来组织声明。
+1. 所有单元先执行 `Configure`。例如 [Go 模块检查](../../internal/frontend/golang/manifest.go)报告声明与调用方提示的冲突。O0 也需要这些信息来组织声明。
 2. O1 和 O2 再按单元执行 `Prepare`。适配器可读取全部已接纳材料，为本单元的文件准备绑定环境。
    [Go](../../internal/frontend/golang/scope.go) 遇到跨文件遮蔽时复制受影响的引用表，
    [Python](../../internal/frontend/python/scope.go) 判断模块来源，

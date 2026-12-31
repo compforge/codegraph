@@ -229,6 +229,13 @@ Frontend 用 `FlowBody.ResultOwner` 标明函数体对应的声明。Compiler �
 同一路径只登记一次。节点记录语言、名称和源码范围，较大的 Facts 由文档表持有。
 例如，发现依赖时可以读取 `main.ts` 的导入语句，此时图中还不需要有导入目标或声明节点。
 
+文档相关的信息按复用范围存放。
+
+- 单文件提取产生 `Facts.Manifest` 和 `Facts.ImportConfig`。同一份提取结果可以在多个批次中复用。
+- 文档接纳时，[模块索引](../../internal/ir/providers.go)登记模块根、包名和输出目录。包名与输出目录通过 `DocumentRef` 找到配置文档，
+  Frontend 再从该文档的 Facts 读取入口声明和路径匹配规则。
+- `AnalysisScope.DocumentTags` 按文档路径保存当前标签策略的分类结果。后续求解沿用这些标签，同一份 Facts 在另一个 Batch 中可以有不同标签。
+
 [开始求解](../../internal/ir/graph.go)时，已有的 Document 节点计入本轮实体预算。
 Compiler 在这些节点上补充声明和关系。后续还要接纳文档时，
 [中间求解](../resource.md#文档顺序与资源开销)隔离可变的节点表，保留原始 Facts 供下一批使用。
@@ -239,7 +246,7 @@ Compiler 在这些节点上补充声明和关系。后续还要接纳文档时�
 | 持有者 | 保存的内容 | 复用边界 |
 |---|---|---|
 | [`ir.Facts`](../../internal/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
-| [`ir.ResolutionContext`](../../internal/ir/resolution.go) | 本轮模块映射、声明环境与按文档区分的仓外来源规则 | 随材料重新准备，调用解析前从工作图释放 |
+| [`ir.ResolutionContext`](../../internal/ir/resolution.go) | 已接纳的模块配置索引、调用方提示和本轮仓外来源规则 | 跨批共享配置索引，按本轮可见文档求解绑定，调用解析前释放工作图中的上下文 |
 | [`ir.Graph`](../../internal/ir/graph.go) | 已接纳的文档节点和 Facts，求解时补充声明与关系 | 跨批保留文档，派生关系按本轮证据重新求解 |
 | [`ir.Preparation`](../../internal/ir/graph.go) | 带守卫的 CFG、类型收窄和成员查询状态 | 依赖输入准备完成后连同表达式求值缓存释放 |
 | [`ir.Node.Signature()`](#声明签名) | 声明的形参和结果槽位 | 完成依赖输入准备后释放 |

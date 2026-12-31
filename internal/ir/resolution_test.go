@@ -7,9 +7,9 @@ import (
 )
 
 func TestGoModuleContextSharedByOrganizationAndImports(t *testing.T) {
-	original := ResolutionContext{GoModules: map[string]string{"nested": "example.org/child"}}
+	original := ResolutionContext{GoModuleHints: map[string]string{"nested": "example.org/child"}}
 	normalized := original.WithGoModule("example.org/root")
-	if original.GoModules["."] != "" {
+	if original.GoModuleHints["."] != "" {
 		t.Fatal("mutated supplied context")
 	}
 	for _, tc := range []struct{ dir, imported, root, module string }{
@@ -31,7 +31,7 @@ func TestGoModuleContextSharedByOrganizationAndImports(t *testing.T) {
 	if _, ok := normalized.GoImportDir("example.org/root/nested/lib"); ok {
 		t.Fatal("parent import crossed child module boundary")
 	}
-	override := ResolutionContext{GoModules: map[string]string{".": "example.org/explicit", "a": "example.org/short"}}.WithGoModule("example.org/ignored")
+	override := ResolutionContext{GoModuleHints: map[string]string{".": "example.org/explicit", "a": "example.org/short"}}.WithGoModule("example.org/ignored")
 	if _, ok := override.GoImportDir("example.org/ignored/lib"); ok {
 		t.Fatal("explicit root ignored")
 	}

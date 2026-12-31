@@ -1,10 +1,14 @@
 package engine
 
 import (
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/graph"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=`Only admitted documents become endpoints of imports proposed during exploration.`
@@ -159,5 +163,77 @@ func TestTSConfigBoundaries(t *testing.T) {
 	}
 	if _, err := e.Extract(t.Context(), Document{Path: "app/tsconfig.json", Content: []byte(`{"compilerOptions":{`)}); err == nil {
 		t.Error("accepted truncated tsconfig")
+	}
+}
+
+// +case=Discovery can propose a source through two admitted configuration
+// documents. Only admitting the source itself permits the call to bind.
+// +link=component://docs/ir/README.md#事实的生命周期
+func TestSessionModuleProviders(t *testing.T) {
+	const target = "lib/src/index.ts"
+	s, src := dependencySession(t, map[string]string{
+		"main.ts":           "import {work} from 'widget'; export function run(){work()}",
+		"lib/package.json":  `{"name":"widget","exports":"./out/index.js"}`,
+		"lib/tsconfig.json": `{"compilerOptions":{"rootDir":"src","outDir":"out"}}`,
+		target:              "export function work(){}",
+	}, nil, Options{Level: analysis.O1})
+	req := analysis.Request{Goal: analysis.Dependencies, InitialBatchSize: 3, Roots: []analysis.Root{
+		analysis.DocumentRoot("main.ts"), analysis.DocumentRoot("lib/package.json"), analysis.DocumentRoot("lib/tsconfig.json"),
+	}}
+	var calls []int
+	_, report, err := s.Stream(t.Context(), req, func(g *graph.Graph, r analysis.Report) {
+		run := g.Find("main.ts", pkg.Function, "run")
+		if len(run) != 1 {
+			t.Fatal("missing root")
+		}
+		calls = append(calls, len(g.RelationsFrom(run[0].ID, pkg.Calls)))
+		if len(calls) == 1 && (!slices.Equal(r.Pending, []string{target}) || slices.Contains(r.Documents, target)) {
+			t.Fatalf("pending=%v documents=%v", r.Pending, r.Documents)
+		}
+	})
+	if err != nil || report.Status != analysis.Complete || !slices.Equal(calls, []int{0, 1}) || len(src.reads) != 4 {
+		t.Fatalf("reads=%v status=%v calls=%v err=%v", src.reads, report.Status, calls, err)
+	}
+}
+
+// +case=Ambiguous provider keys stay local and cannot select an arbitrary
+// target. A failed admission must leave the existing configuration intact.
+// +link=component://docs/ir/README.md#事实的生命周期
+func TestModuleProviderIsolation(t *testing.T) {
+	e := newTestExtractor(t, nil)
+	b, err := NewBatch("providers", Options{MaxDocuments: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const manifest = `{"name":"widget","main":"./index.js"}`
+	const config = `{"compilerOptions":{"rootDir":"src","outDir":"../out"}}`
+	pkgA := extractTestFacts(t, e, "a/package.json", manifest)
+	tsA := extractTestFacts(t, e, "a/tsconfig.json", config)
+	if err := b.Add(pkgA, tsA, pkgA); err != nil {
+		t.Fatal(err)
+	}
+	scope := &b.sources.Scope
+	providers := scope.Resolution.Providers
+	if providers.Packages["widget"] != ir.DocumentRef(pkgA.Path) || providers.Outputs["out"] != ir.DocumentRef(tsA.Path) {
+		t.Fatal(providers)
+	}
+	staged := b.sources.StageSources()
+	staged.AddDocument(*extractTestFacts(t, e, "b/package.json", manifest).raw)
+	staged.AddDocument(*extractTestFacts(t, e, "b/tsconfig.json", config).raw)
+	other := staged.Scope.Resolution.Providers
+	if ref, ok := other.Packages["widget"]; !ok || ref.IsDocument() {
+		t.Fatal("duplicate package lost its ambiguity")
+	}
+	if ref, ok := other.Outputs["out"]; !ok || ref.IsDocument() {
+		t.Fatal("duplicate output lost its ambiguity")
+	}
+	if providers.Packages["widget"] != ir.DocumentRef(pkgA.Path) || providers.Outputs["out"] != ir.DocumentRef(tsA.Path) {
+		t.Fatal("staging changed active providers")
+	}
+	if _, err := b.addDocumentsSync(t.Context(), Document{Path: "b/package.json", Content: []byte(manifest)}, Document{Path: "b/tsconfig.json", Content: []byte(config)}); !errors.Is(err, ErrBuildBudget) {
+		t.Fatalf("expected budget error, got %v", err)
+	}
+	if b.sources.Scope.Resolution.Providers.Packages["widget"] != ir.DocumentRef(pkgA.Path) || len(b.sources.Scope.DocumentTags) != 2 {
+		t.Fatal("failed transaction changed tags or package ownership")
 	}
 }

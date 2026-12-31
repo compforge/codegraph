@@ -145,7 +145,7 @@ func (s *ReferenceSearch) Add(ctx context.Context, d *Dependencies, f ir.Facts) 
 		// resolver enumerates each package once, which loses fan-in here.
 		add(path.Dir(f.Path))
 		for _, imp := range f.Imports {
-			if dir, ok := d.resolution.GoImportDir(imp.Path); ok {
+			if dir, ok := d.scope.Resolution.GoImportDir(imp.Path); ok {
 				add(dir)
 			}
 		}

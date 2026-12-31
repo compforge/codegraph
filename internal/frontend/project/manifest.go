@@ -39,10 +39,19 @@ func Extract(ctx context.Context, f ir.Facts, budget time.Duration) (ir.Facts, e
 	if err != nil {
 		return f, fmt.Errorf("parse %s: %w", f.Path, err)
 	}
+	if name := x.f.Manifest.Name; name != "" {
+		switch format {
+		case "gomod":
+			x.f.ImportConfig = &ir.ImportConfig{Kind: ir.GoModuleProvider, Key: name}
+		case "package_json":
+			x.f.ImportConfig = &ir.ImportConfig{Kind: ir.PackageProvider, Key: name, Data: x.pkg}
+		}
+	}
 	return x.f, nil
 }
 
 type extraction struct {
+	pkg  *PackageJSON
 	f    ir.Facts
 	seen map[string]bool
 }

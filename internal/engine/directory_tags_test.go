@@ -211,3 +211,36 @@ func TestDirectoryForGitlinkAndDeterministicAdmission(t *testing.T) {
 		t.Fatal("admission order or API changed graph", err)
 	}
 }
+
+// +case=Classification belongs to the admitted document. Later solves
+// reuse it while another batch can apply its own policy to the same facts.
+// +link=component://docs/ir/README.md#事实的生命周期
+func TestDocumentTagReuse(t *testing.T) {
+	f := extractTestFacts(t, newTestExtractor(t, nil), "app.ts", "export function run(){}")
+	for _, tag := range []Tag{"first", "second"} {
+		var seen int
+		b, err := NewBatch("snapshot", Options{TagRules: []TagRule{{Name: tag, Pattern: "app", Kind: pkg.DocumentNodeKind, Observe: func(TagMaterial) []TagEvidence {
+			seen++
+			return []TagEvidence{{Signal: Confirm, Reason: "fixture"}}
+		}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Add(f); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(b.sources.Scope.DocumentTags[f.Path], tag) {
+			t.Fatal("missing tag before compilation")
+		}
+		for range 2 {
+			g, _, err := b.Analyze(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, ok := g.Document(f.Path)
+			if !ok || !slices.Contains(d.Tags, tag) || seen != 1 {
+				t.Fatalf("document=%v classifications=%d", d, seen)
+			}
+		}
+	}
+}

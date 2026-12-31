@@ -9,16 +9,7 @@ import (
 
 func Prepare(scope *ir.AnalysisScope, paths []string) {
 	files := scope.Files
-	resolver := NewModuleResolver(func(path string) (string, bool) {
-		f, ok := files[path]
-		return f.Language, ok
-	})
-	for _, path := range scope.Names {
-		f := files[path]
-		if f.ImportConfig != nil || f.Manifest != nil {
-			resolver.AddImportConfig(f)
-		}
-	}
+	resolver := NewModuleResolver(scope, ir.AdmittedModules(files))
 	scope.Resolution.Imports = maps.Clone(scope.Resolution.Imports)
 	if scope.Resolution.Imports == nil {
 		scope.Resolution.Imports = make(map[ir.ImportKey]ir.ImportResolution)

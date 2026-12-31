@@ -160,7 +160,7 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 		e.callers = search
 	}
 	if e.schedule.DiscoverImports() {
-		e.dependencies = scope.dependencies(b.sources.Index.Files)
+		e.dependencies = scope.dependencies(&b.sources.Scope)
 	}
 	return e, nil
 }

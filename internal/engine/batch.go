@@ -81,7 +81,8 @@ func prepareAnalysis(snapshot string, opts Options) (analysisConfig, error) {
 }
 
 func (c analysisConfig) newBatch() (*Batch, error) {
-	b := &Batch{analysisConfig: c, sources: ir.NewSources(ir.AnalysisScope{}), failures: map[string]pkg.Diagnostic{}}
+	scope := ir.AnalysisScope{Resolution: c.resolution.WithGoModule(c.opts.ModulePath), DocumentTags: make(map[string][]Tag)}
+	b := &Batch{analysisConfig: c, sources: ir.NewSources(scope), failures: map[string]pkg.Diagnostic{}}
 	var err error
 	input := c.opts.publicationInput(analysis.GraphReport{Snapshot: c.snapshot, Documents: []string{}})
 	b.result, err = graph.New(context.Background(), emission.Output{}, input.Report, input.queryOptions(), time.Time{})
@@ -143,7 +144,7 @@ func (b *Batch) Add(facts ...Facts) error {
 		}
 	}
 	for _, f := range staged {
-		b.sources.AddDocument(f)
+		b.admit(b.sources, f)
 	}
 	b.sourceBytes = total
 	for p := range staged {
@@ -154,6 +155,14 @@ func (b *Batch) Add(facts ...Facts) error {
 		b.failures[p] = d
 	}
 	return nil
+}
+
+// admit associates policy-dependent tags with this graph's document.
+// The extractor may share its immutable facts across different tag policies.
+// +link=component://docs/ir/README.md#事实的生命周期
+func (b *Batch) admit(g *ir.Graph, f ir.Facts) {
+	g.AddDocument(f)
+	g.Scope.DocumentTags[f.Path] = b.tagMatcher.DocumentTags(Document{Path: f.Path, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink})
 }
 
 // Each wave may contain only one import. Check its ancestors without
@@ -376,6 +385,10 @@ func (b *Batch) SetInputs(components []pkg.Component, imports []ImportResolution
 	b.buildMu.Lock()
 	defer b.buildMu.Unlock()
 	b.resolution = resolution
+	// Replacing hints cannot erase declarations from admitted documents.
+	scope := &b.sources.Scope
+	resolution.Providers = scope.Resolution.Providers
+	scope.Resolution = resolution.WithGoModule(b.opts.ModulePath)
 	return nil
 }
 

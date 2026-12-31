@@ -11,7 +11,7 @@ import (
 
 // Discovery can consult the scoped catalog before a file is admitted.
 // Only the evaluator reads source and submits it for extraction.
-func (v *searchScope) dependencies(files map[string]ir.Facts) *frontend.Dependencies {
+func (v *searchScope) dependencies(scope *ir.AnalysisScope) *frontend.Dependencies {
 	var directories map[string][]string
 	directory := func(dir string) []string {
 		if directories == nil {
@@ -25,7 +25,7 @@ func (v *searchScope) dependencies(files map[string]ir.Facts) *frontend.Dependen
 		}
 		return directories[dir]
 	}
-	loaded := ir.AdmittedModules(files)
+	loaded := ir.AdmittedModules(scope.Files)
 	lookup := func(name string) ir.ModuleFile {
 		if f := loaded(name); f.Present {
 			return f
@@ -35,7 +35,7 @@ func (v *searchScope) dependencies(files map[string]ir.Facts) *frontend.Dependen
 		}
 		return ir.ModuleFile{Present: true, Language: frontend.Detect(name)}
 	}
-	return frontend.NewDependencies(lookup, directory, v.session.config.resolution.WithGoModule(v.session.config.opts.ModulePath))
+	return frontend.NewDependencies(scope, lookup, directory)
 }
 
 func (e *evaluator) discover(ctx context.Context, added []string) error {
@@ -43,7 +43,7 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 		return nil
 	}
 	files := e.batch.sources.Index.Files
-	paths := e.dependencies.Configure(files, added)
+	paths := e.dependencies.Revisit(added)
 	for len(paths) > 0 {
 		name := paths[0]
 		paths = paths[1:]

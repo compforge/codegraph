@@ -13,20 +13,27 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/diagnostics"
 	"github.com/buke/typescript-go-internal/v7/pkg/tsoptions"
 	"github.com/buke/typescript-go-internal/v7/pkg/tspath"
+	"github.com/buke/typescript-go-internal/v7/pkg/vfs/vfsmatch"
 	"github.com/buke/typescript-go-internal/v7/pkg/vfs/vfstest"
 
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// TSConfig contains only the detached per-file emit layout. RootDir,
-// OutDir and Files are snapshot-relative. Globs are relative to the config.
+// TSConfig retains only the output layout and immutable path matchers.
+// Both lookups apply the same patterns to their own visible documents.
 type TSConfig struct {
-	RootDir, OutDir         string
-	PreserveJSX             bool
-	Files, Include, Exclude []string
+	RootDir          string
+	JSX              core.JsxEmit
+	files            map[string]bool
+	include, exclude *vfsmatch.SpecMatcher
 }
 
 func (*TSConfig) Language() string { return "typescript" }
+
+func (l *TSConfig) Includes(src string) bool {
+	name := "/src/" + src
+	return l.files[src] || l.include != nil && l.include.MatchString(name) && (l.exclude == nil || !l.exclude.MatchString(name))
+}
 
 // +spec=The compiler sees a single configuration document. Missing project
 // files are expected in Partial Compilation. No host files are discoverable.
@@ -83,21 +90,26 @@ func ExtractTSConfig(ctx context.Context, f ir.Facts, timeout time.Duration) (ir
 	if !ok || !valid {
 		return f, nil
 	}
-	cfg := &TSConfig{RootDir: root, OutDir: out, PreserveJSX: opt.Jsx == core.JsxEmitPreserve}
+	cfg := &TSConfig{RootDir: root, files: make(map[string]bool)}
+	if opt.Jsx == core.JsxEmitPreserve {
+		cfg.JSX = core.JsxEmitPreserve
+	}
 	for _, file := range config.LiteralFileNames() {
 		if src, inside := strings.CutPrefix(file.AsString(), "/src/"); inside {
-			cfg.Files = append(cfg.Files, src)
+			cfg.files[src] = true
 		}
 	}
-	cfg.Include = configPatterns(raw.GetOrZero("include"))
-	cfg.Exclude = configPatterns(raw.GetOrZero("exclude"))
+	include, exclude := configPatterns(raw.GetOrZero("include")), configPatterns(raw.GetOrZero("exclude"))
 	if !raw.Has("include") && !raw.Has("files") {
-		cfg.Include = []string{"**/*"}
+		include = []string{"**/*"}
 	}
 	if !raw.Has("exclude") {
-		cfg.Exclude = []string{opt.OutDir.AsString()}
+		exclude = []string{opt.OutDir.AsString()}
 	}
-	f.ImportConfig = cfg
+	base := tspath.RootedDirectoryPath(path.Join("/src", path.Dir(f.Path)))
+	cfg.include = vfsmatch.NewSpecMatcher(include, base, vfsmatch.UsageFiles, tspath.CaseSensitive)
+	cfg.exclude = vfsmatch.NewSpecMatcher(exclude, base, vfsmatch.UsageExclude, tspath.CaseSensitive)
+	f.ImportConfig = &ir.ImportConfig{Kind: ir.OutputProvider, Key: out, Data: cfg}
 	return f, ctx.Err()
 }
 

@@ -85,7 +85,12 @@ flowchart TB
 
 Frontend 从文档提取声明、导入和使用位置。文档通过接纳检查后，Engine 调用
 [`Graph.AddDocument`](../internal/ir/graph.go)，在 [Semantic Graph](ir/README.md) 中登记 Document 节点及其 Facts。
-此时依赖发现就可以读取导入位置。Compiler 的声明 Pass 再添加符号节点和 `declares` 边，后续 Pass 补全绑定和调用目标。
+此时依赖发现就可以读取导入位置和[项目配置](frontend/README.md#manifest-格式)。Compiler 的声明 Pass 再添加符号节点和 `declares` 边，后续 Pass 补全绑定和调用目标。
+
+Symbol、Document 和 Directory 都可以成为 Semantic Graph 中供 Engine 各组件查询的节点。
+是否需要独立节点，取决于分析时是否需要识别它、沿关系访问它或为它补充证据。
+目前图中直接登记 Document 和 Symbol。模块根和输出目录按路径索引，Directory 节点由 [Backend](../internal/backend/emission/directory.go) 在发布时生成。
+候选路径位于某个目录，只能说明它在搜索范围内，不能证明对应的文档已经接纳。
 
 例如，`app.ts` 从 `./lib` 导入 `run` 并调用它。只读到 `app.ts` 时，调用位置已知，目标仍待确定。
 Scheduler 从本轮 Semantic Graph 查询缺少目标的导入位置，提高 `lib.ts` 的优先级。补入 `lib.ts` 后，Compiler 可以沿导出和导入绑定确定调用目标。

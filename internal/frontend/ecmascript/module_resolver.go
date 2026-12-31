@@ -5,89 +5,41 @@ import (
 	"path"
 	"strings"
 
-	"github.com/buke/typescript-go-internal/v7/pkg/core"
 	"github.com/buke/typescript-go-internal/v7/pkg/outputpaths"
 	"github.com/buke/typescript-go-internal/v7/pkg/tspath"
-	"github.com/buke/typescript-go-internal/v7/pkg/vfs/vfsmatch"
 
 	"github.com/compforge/codegraph/internal/frontend/project"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// ModuleResolver indexes declarations in one snapshot. A duplicate provider
-// keeps the name local while preventing an arbitrary choice of target.
+// ModuleResolver borrows admitted configuration. Discovery and binding
+// choose different source visibility through lookup.
+// +link=component://docs/frontend/README.md
 type ModuleResolver struct {
-	lookup   func(string) (string, bool)
-	packages map[string]*packageEntry
-	outputs  map[string]*outputLayout
+	scope  *ir.AnalysisScope
+	lookup ir.ModuleLookup
 }
 
-func NewModuleResolver(lookup func(string) (string, bool)) ModuleResolver {
-	return ModuleResolver{lookup: lookup, packages: map[string]*packageEntry{}, outputs: map[string]*outputLayout{}}
-}
-
-type packageEntry struct {
-	*project.PackageJSON
-	dir string
-}
-
-type outputLayout struct {
-	root             string
-	files            map[string]bool
-	include, exclude *vfsmatch.SpecMatcher
-	jsx              core.JsxEmit
-}
-
-func uniqueProvider[T any](index map[string]*T, key string, provider *T) {
-	if _, seen := index[key]; seen {
-		provider = nil
-	}
-	index[key] = provider
-}
-
-// AddImportConfig reports whether a mapping can affect earlier imports.
-func (s ModuleResolver) AddImportConfig(f ir.Facts) bool {
-	changed := false
-	if m := f.Manifest; m != nil && m.Format == "package_json" && m.Name != "" {
-		entry, _ := f.ImportConfig.(*project.PackageJSON)
-		uniqueProvider(s.packages, m.Name, &packageEntry{entry, path.Dir(f.Path)})
-		changed = true
-	}
-	if cfg, ok := f.ImportConfig.(*project.TSConfig); ok {
-		base := tspath.RootedDirectoryPath(path.Join("/src", path.Dir(f.Path)))
-		layout := &outputLayout{
-			root: cfg.RootDir, files: map[string]bool{},
-			include: vfsmatch.NewSpecMatcher(cfg.Include, base, vfsmatch.UsageFiles, tspath.CaseSensitive),
-			exclude: vfsmatch.NewSpecMatcher(cfg.Exclude, base, vfsmatch.UsageExclude, tspath.CaseSensitive),
-		}
-		for _, src := range cfg.Files {
-			layout.files[src] = true
-		}
-		if cfg.PreserveJSX {
-			layout.jsx = core.JsxEmitPreserve
-		}
-		uniqueProvider(s.outputs, cfg.OutDir, layout)
-		changed = true
-	}
-	return changed
+func NewModuleResolver(scope *ir.AnalysisScope, lookup ir.ModuleLookup) ModuleResolver {
+	return ModuleResolver{scope: scope, lookup: lookup}
 }
 
 // +spec=An emitted path must have one admitted source and one owning layout.
 // +link=component://docs/frontend/README.md
 func (s ModuleResolver) sourceForOutput(name string) string {
-	if _, present := s.lookup(name); present || len(s.outputs) == 0 || !fs.ValidPath(name) {
+	if s.lookup(name).Present || len(s.scope.Resolution.Providers.Outputs) == 0 || !fs.ValidPath(name) {
 		return ""
 	}
-	var layout *outputLayout
+	var layout *project.TSConfig
 	var stem string
 	for dir := path.Dir(name); ; dir = path.Dir(dir) {
-		if owner, ok := s.outputs[dir]; ok {
-			if owner == nil || layout != nil {
+		if owner, ok := s.scope.Resolution.Providers.Outputs[dir]; ok {
+			if !owner.IsDocument() || layout != nil {
 				return ""
 			}
-			layout = owner
+			layout = s.scope.Files[owner.Path].ImportConfig.Data.(*project.TSConfig)
 			relative := strings.TrimPrefix(name, dir+"/")
-			stem = path.Join(layout.root, strings.TrimSuffix(relative, path.Ext(relative)))
+			stem = path.Join(layout.RootDir, strings.TrimSuffix(relative, path.Ext(relative)))
 		}
 		if dir == "." {
 			break
@@ -99,18 +51,14 @@ func (s ModuleResolver) sourceForOutput(name string) string {
 	var candidates []string
 	for _, ext := range tspath.SupportedTSImplementationExtensions {
 		src := stem + ext
-		if tspath.IsDeclarationFileName(src) || outputpaths.GetOutputExtension(src, layout.jsx) != path.Ext(name) {
+		if tspath.IsDeclarationFileName(src) || outputpaths.GetOutputExtension(src, layout.JSX) != path.Ext(name) {
 			continue
 		}
-		if layout.files[src] || layout.matches("/src/"+src) {
+		if layout.Includes(src) {
 			candidates = append(candidates, src)
 		}
 	}
 	return s.uniqueSource(candidates)
-}
-
-func (l *outputLayout) matches(src string) bool {
-	return l.include != nil && l.include.MatchString(src) && (l.exclude == nil || !l.exclude.MatchString(src))
 }
 
 func packageName(spec string) string {
@@ -129,7 +77,7 @@ func (s ModuleResolver) IsExternal(name string, hasProject bool) bool {
 	if !hasProject || strings.HasPrefix(name, "/") || strings.HasPrefix(name, "#") || strings.HasPrefix(name, "@/") {
 		return false
 	}
-	_, local := s.packages[packageName(name)]
+	_, local := s.scope.Resolution.Providers.Packages[packageName(name)]
 	return !local
 }
 
@@ -151,8 +99,12 @@ func (s ModuleResolver) resolve(from, spec string) (string, string) {
 		return "", ""
 	}
 	pkg := packageName(spec)
-	entry := s.packages[pkg]
-	if entry == nil || entry.PackageJSON == nil {
+	owner := s.scope.Resolution.Providers.Packages[pkg]
+	if !owner.IsDocument() {
+		return "", ""
+	}
+	entry, _ := s.scope.Files[owner.Path].ImportConfig.Data.(*project.PackageJSON)
+	if entry == nil {
 		return "", ""
 	}
 	sub := "."
@@ -183,8 +135,8 @@ func (s ModuleResolver) resolve(from, spec string) (string, string) {
 	if target == "." || !fs.ValidPath(target) || strings.ContainsAny(target, "*\\:") {
 		return "", ""
 	}
-	name := path.Join(entry.dir, target)
-	_, present := s.lookup(name)
+	name := path.Join(path.Dir(owner.Path), target)
+	present := s.lookup(name).Present
 	if !present {
 		if source := s.sourceForOutput(name); source != "" {
 			return source, "typescript_output"
@@ -198,7 +150,7 @@ func (s ModuleResolver) resolve(from, spec string) (string, string) {
 func (s ModuleResolver) uniqueSource(paths []string) string {
 	var found string
 	for _, p := range paths {
-		if lang, ok := s.lookup(p); ok && (Adapter{}).Compatible(lang) {
+		if f := s.lookup(p); f.Present && (Adapter{}).Compatible(f.Language) {
 			if found != "" && found != p {
 				return ""
 			}

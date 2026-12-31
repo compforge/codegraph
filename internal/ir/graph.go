@@ -94,6 +94,7 @@ func NewSources(scope AnalysisScope) *Graph {
 	x := NewIndex(scope.Files)
 	for p, f := range scope.Files {
 		x.registerDocument(p, f)
+		scope.Resolution.Providers.register(DocumentRef(p), f.ImportConfig)
 	}
 	return &Graph{Result: Result{Index: x}, Scope: scope}
 }
@@ -108,6 +109,7 @@ func (g *Graph) AddDocument(f Facts) {
 	g.Index.Files[f.Path] = f
 	g.Scope.Names = append(g.Scope.Names, f.Path)
 	g.Index.registerDocument(f.Path, f)
+	g.Scope.Resolution.Providers.register(DocumentRef(f.Path), f.ImportConfig)
 }
 
 // ForkSources gives one solve private node tables. The source map and
@@ -124,6 +126,8 @@ func (g *Graph) ForkSources() *Graph {
 // StageSources also isolates the file table for transactional admission.
 func (g *Graph) StageSources() *Graph {
 	staged := g.ForkSources()
+	staged.Scope.Resolution.Providers = g.Scope.Resolution.Providers.clone()
+	staged.Scope.DocumentTags = maps.Clone(g.Scope.DocumentTags)
 	staged.Scope.Files = maps.Clone(g.Scope.Files)
 	staged.Index.Files = staged.Scope.Files
 	return staged
