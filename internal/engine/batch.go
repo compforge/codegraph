@@ -210,7 +210,7 @@ func (b *Batch) AddFailure(doc Document, failure error) error {
 func (b *Batch) Analyze(ctx context.Context) (*graph.Graph, analysis.GraphReport, error) {
 	b.buildMu.Lock()
 	defer b.buildMu.Unlock()
-	result, err := b.evaluate(ctx, b.documents, b.failures, nil)
+	result, err := b.evaluate(ctx, b.documents, b.failures)
 	if err != nil {
 		return nil, b.Report(), err
 	}

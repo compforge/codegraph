@@ -680,7 +680,7 @@ func (g *batchQueue) addPrepared(ctx context.Context, parseFailures map[string]e
 	if err := g.stageDocuments(ctx, documents, staged, failures, total, parseFailures, prepared); err != nil {
 		return g.Report(), err
 	}
-	result, err := g.evaluate(ctx, staged, failures, nil)
+	result, err := g.evaluate(ctx, staged, failures)
 	if err != nil {
 		return g.Report(), err
 	}

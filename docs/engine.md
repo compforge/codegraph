@@ -120,14 +120,19 @@ Engine 保留声明位置，校验起点并把路径交给 [Scheduler](scheduler
 例如 `main.ts` 导入 `api.ts`，后者又从 `store.ts` 转导出。
 首批读取 `main.ts`。若第二批还能读两份文档，Engine 可以先取得 `api.ts`，从它的导入发现 `store.ts`，
 再调用一次 `Next(1)` 取得它。第二批只新增两份文档，`frontend.Prepare` 和 Compiler 能看到全部三份。
-批内的新候选来自刚提取的事实，此时可用的编译反馈仍来自上一次成功发布。
+
+如果 `api.ts` 还从 `audit.ts` 转导出另一个符号，最后一个文档名额该留给谁？
+查询 `run()` 的直接调用时，Engine 可以在读完 `api.ts` 后先求解当前工作集。
+Scheduler 从 Semantic Graph 读到调用目标经由 `api.ts` 指向 `store.ts` 的[导入缺口](scheduler.md#按声明查找直接调用)，
+下一次 `Next(1)` 就能优先选中 `store.ts`。这次求解跳过 Backend，调用方仍只看到覆盖一份和三份文档的两次发布。
+只有 `Callees` 请求在批内还有读取名额、不同导入位置的候选争用剩余文档预算时，Engine 才考虑这次额外求解。
 
 每批的[编译过程](../internal/engine/compilation.go)由共享 [Pipeline](compiler/pipeline.md) 编排各个 Pass。
 在当前工作集内，Compiler 仍可[调用 Frontend 的语言能力](#为什么-frontend-在编译期间仍要参与分析)。
 若需要另一份文档，Engine 通过后续选择补充材料，下一轮编译再检验先前的结论。
 
 批次容量随上批新增文档数增长，受剩余预算限制。全范围请求按[预计重复求解的文档数](resource.md#文档顺序与资源开销)选择增长倍率。
-只有发布和起点校验都成功后，Engine 才通过 `Schedule.Commit` 提交本批路径并交付反馈。
+每次求解后，`Schedule.Observe` 可以读取当前缺口。只有发布和起点校验都成功后，Engine 才通过 `Schedule.Commit` 确认本批路径。
 空范围也发布一次。`Callers` 在反向搜索结束前可能继续发现候选，单次选择为空不足以报告完成。
 
 每批都在已有材料上重新绑定名称和解析调用。输入未变时，Compiler 可以按导入位置

@@ -1,12 +1,15 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/compforge/codegraph/internal/backend/graph"
+	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
@@ -257,5 +260,95 @@ func TestCalleeReexportPriority(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// +case=When re-exports compete for the last document, the current graph
+// guides the next read without publishing the intermediate workset.
+// +link=component://docs/engine.md#按批次执行分析
+func TestCalleeReexportWithinBatch(t *testing.T) {
+	const main = "import {save} from './api'; export function run(){save()}"
+	files := map[string]string{
+		"main.ts":  main,
+		"api.ts":   "export {log} from './audit'; export {persist as save} from './store'",
+		"store.ts": "export function persist(){}",
+		"audit.ts": "export function log(){}",
+	}
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
+		for _, tc := range []struct {
+			name                    string
+			budget, initial, solves int
+			published               []int
+		}{
+			{"last slot", 3, 1, 3, []int{1, 3}},
+			{"batch boundary", 3, 2, 2, []int{2, 3}},
+			{"room for both", 4, 1, 3, []int{1, 3, 4}},
+		} {
+			t.Run(tc.name+"/"+string(level), func(t *testing.T) {
+				s, src := dependencySession(t, files, nil, Options{Level: level, MaxDocuments: tc.budget})
+				req := analysis.Request{Goal: analysis.Callees, InitialBatchSize: tc.initial, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "run()"))}}
+				var published []int
+				var solves, emissions int
+				ctx := pipeline.WithStageObserver(t.Context(), func(stage string) {
+					switch stage {
+					case "preparation complete":
+						solves++
+					case "emission":
+						emissions++
+					}
+				})
+				g, r, err := s.Stream(ctx, req, func(_ *graph.Graph, report analysis.Report) {
+					published = append(published, len(report.Documents))
+				})
+				if tc.budget == 3 {
+					if !errors.Is(err, ErrBuildBudget) || r.Status != analysis.Partial || !slices.Equal(src.reads, []string{"main.ts", "api.ts", "store.ts"}) || !slices.Equal(r.Pending, []string{"audit.ts"}) {
+						t.Fatalf("reads=%v pending=%v status=%s err=%v", src.reads, r.Pending, r.Status, err)
+					}
+				} else if err != nil || r.Status != analysis.Complete || len(r.Pending) != 0 || len(src.reads) != len(files) {
+					t.Fatalf("reads=%v pending=%v status=%s err=%v", src.reads, r.Pending, r.Status, err)
+				}
+				if calls := g.RelationsFrom(r.SubjectID, pkg.Calls); len(calls) != 1 {
+					t.Fatalf("calls=%v", calls)
+				}
+				if solves != tc.solves || emissions != len(tc.published) || !slices.Equal(published, tc.published) {
+					t.Fatalf("solves=%d emissions=%d published=%v", solves, emissions, published)
+				}
+			})
+		}
+	}
+}
+
+// +case=Cancellation during a solve between reads preserves the last
+// publication. The staged importer and both of its proposals stay pending.
+// +link=component://docs/engine.md#按批次执行分析
+func TestCalleeCancelWithinBatch(t *testing.T) {
+	const main = "import * as api from './api'; export function run(){api.save()}"
+	s, src := dependencySession(t, map[string]string{
+		"main.ts":  main,
+		"api.ts":   "export {log} from './audit'; export {persist as save} from './store'",
+		"store.ts": "export function persist(){}",
+		"audit.ts": "export function log(){}",
+	}, nil, Options{Level: analysis.O1, MaxDocuments: 3})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ctx = pipeline.WithStageObserver(ctx, func(stage string) {
+		if stage == "preparation complete" && len(src.reads) == 2 {
+			cancel()
+		}
+	})
+	req := analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "run()"))}}
+	var first *graph.Graph
+	g, r, err := s.Stream(ctx, req, func(current *graph.Graph, _ analysis.Report) {
+		if first != nil {
+			t.Fatal("published an interrupted batch")
+		}
+		first = current
+	})
+	if !errors.Is(err, context.Canceled) || g == nil || g != first || r.Status != analysis.Partial || !slices.Equal(r.Documents, []string{"main.ts"}) || !slices.Equal(src.reads, []string{"main.ts", "api.ts"}) {
+		t.Fatalf("reads=%v documents=%v status=%s err=%v", src.reads, r.Documents, r.Status, err)
+	}
+	slices.Sort(r.Pending)
+	if !slices.Equal(r.Pending, []string{"api.ts", "audit.ts", "store.ts"}) {
+		t.Fatalf("pending=%v", r.Pending)
 	}
 }

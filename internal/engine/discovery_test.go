@@ -336,14 +336,17 @@ func TestMissingImportFeedback(t *testing.T) {
 			if err := b.stageBatch(t.Context(), docs); err != nil {
 				t.Fatal(err)
 			}
-			batch := scheduledBatch{discoverImports: true}
-			g, err := b.evaluate(t.Context(), b.documents, b.failures, &batch)
+			solved, err := b.newCompilation(b.documents, b.failures).solve(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
 			var missing []scheduler.Site
-			for path, start := range batch.feedback.MissingModules {
+			for path, start := range solved.result.MissingModules() {
 				missing = append(missing, scheduler.Site{Path: path, Start: start})
+			}
+			g, err := solved.publish(t.Context())
+			if err != nil {
+				t.Fatal(err)
 			}
 			var static, dynamic, binding bool
 			for _, d := range g.Report().Gaps() {

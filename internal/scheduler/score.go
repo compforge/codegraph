@@ -12,17 +12,16 @@ type Site struct {
 	Start int
 }
 
-// Feedback describes one successful compilation. CalleeImports is the
-// subset of missing module sites used by direct calls in the query root.
-// Commit takes ownership of this small set and only borrows MissingModules.
-type Feedback struct {
-	MissingModules iter.Seq2[string, int]
-	CalleeImports  map[Site]bool
+// ImportGaps is the scheduler's read-only view of the semantic graph.
+// Callees selects the missing module sites on the root's direct call paths.
+type ImportGaps struct {
+	Modules iter.Seq2[string, int]
+	Callees iter.Seq2[string, int]
 }
 
 type candidate struct {
 	imports                    map[Site]struct{}
-	missingVotes               int // Extra votes at the last successful publication.
+	missingVotes               int // Extra votes from the latest solve.
 	manifest, local, dependent bool
 	score                      int
 }
@@ -30,13 +29,21 @@ type candidate struct {
 // Reverse scans can rerank even a lone candidate. Index only outstanding
 // proposals and consume each matching site once, including package fan-out.
 // +link=component://docs/scheduler.md#根据导入事实调度
-func (q *queue) scoreImports(feedback Feedback) {
-	q.calleeImports = feedback.CalleeImports
+func (q *queue) scoreImports(gaps ImportGaps) {
+	clear(q.calleeImports)
+	if gaps.Callees != nil {
+		for path, start := range gaps.Callees {
+			if q.calleeImports == nil {
+				q.calleeImports = make(map[Site]bool)
+			}
+			q.calleeImports[Site{Path: path, Start: start}] = true
+		}
+	}
 	bySite := make(map[Site][]*candidate)
-	for _, name := range q.pending[q.roots:] {
+	for _, name := range q.pending[max(q.roots, q.staged):] {
 		c := q.candidates[name]
 		c.missingVotes = 0
-		if feedback.MissingModules == nil {
+		if gaps.Modules == nil {
 			continue
 		}
 		for site := range c.imports {
@@ -49,7 +56,7 @@ func (q *queue) scoreImports(feedback Feedback) {
 	if len(bySite) == 0 {
 		return
 	}
-	for path, start := range feedback.MissingModules {
+	for path, start := range gaps.Modules {
 		site := Site{Path: path, Start: start}
 		for _, c := range bySite[site] {
 			c.missingVotes++
@@ -61,7 +68,7 @@ func (q *queue) scoreImports(feedback Feedback) {
 	}
 }
 
-// rank refreshes priorities after publication or reverse discovery.
+// rank refreshes priorities before selection or after publication and reverse discovery.
 // +spec=Only the unreserved dependency suffix may be reordered. A score
 // changes latency, never membership or the completion condition.
 // +link=component://docs/scheduler.md#根据导入事实调度

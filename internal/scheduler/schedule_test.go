@@ -26,7 +26,7 @@ func TestScheduleNext(t *testing.T) {
 	if got := s.Pending(); !slices.Equal(got, []string{"main", "config", "manifest", "lib"}) {
 		t.Fatalf("lost reserved paths: %v", got)
 	}
-	if n := s.Commit(Feedback{}); n != 3 {
+	if n := s.Commit(); n != 3 {
 		t.Fatalf("committed %d paths", n)
 	}
 	if got := s.Next(2); !slices.Equal(got, []string{"lib"}) || len(s.Next(1)) != 0 {
@@ -41,7 +41,7 @@ func TestScheduleReverseDiscovery(t *testing.T) {
 	if !s.NeedsIndex() || !slices.Equal(s.Next(1), []string{"api.ts"}) {
 		t.Fatal("missing declaration")
 	}
-	s.Commit(Feedback{})
+	s.Commit()
 	if len(s.Next(2)) != 0 {
 		t.Fatal("unexpected caller before scan")
 	}
@@ -60,13 +60,49 @@ func TestScanUsesCommittedImportSites(t *testing.T) {
 	s.Next(1)
 	z := Proposal{Path: "z", Import: Site{Path: "entry", Start: 7}}
 	s.Propose(z)
-	s.Commit(Feedback{MissingModules: func(yield func(string, int) bool) {
+	s.Observe(ImportGaps{Modules: func(yield func(string, int) bool) {
 		yield(z.Import.Path, z.Import.Start)
 	}})
+	s.Commit()
 	s.Propose(z)
 	s.Propose(Proposal{Path: "a", Dependent: true, Local: true})
 	s.Scanned()
 	if got := s.Pending(); !slices.Equal(got, []string{"z", "a"}) {
 		t.Fatalf("rank after scan = %v", got)
+	}
+}
+
+// +case=The same import can name several files. New evidence matters
+// when a second site competes for a slot, and observing it does not commit.
+// +link=component://docs/scheduler.md#按声明查找直接调用
+func TestScheduleObserveBeforeCommit(t *testing.T) {
+	s := New(Input{Goal: analysis.Callees, Roots: []string{"main"}, Allowed: func(string) bool { return true }})
+	s.Next(1)
+	for _, name := range []string{"a", "b"} {
+		s.Propose(Proposal{Path: name, Import: Site{Path: "main", Start: 1}})
+	}
+	if s.CompetingImports(1) {
+		t.Fatal("single package fan-out")
+	}
+	s.Propose(Proposal{Path: "z", Import: Site{Path: "main", Start: 2}})
+	if !s.CompetingImports(1) || s.CompetingImports(3) {
+		t.Fatal("expected competition only under the document limit")
+	}
+	s.Propose(Proposal{Path: "config", Manifest: true})
+	if s.CompetingImports(1) || !s.CompetingImports(2) {
+		t.Fatal("manifest must keep precedence")
+	}
+	s.Observe(ImportGaps{Callees: func(yield func(string, int) bool) { yield("main", 2) }})
+	if s.CompetingImports(2) {
+		t.Fatal("known callee fills the remaining slot")
+	}
+	if got := s.Next(2); !slices.Equal(got, []string{"config", "z"}) {
+		t.Fatalf("next=%v", got)
+	}
+	if got := s.Pending(); !slices.Equal(got, []string{"main", "config", "z", "a", "b"}) {
+		t.Fatalf("pending=%v", got)
+	}
+	if n := s.Commit(); n != 3 {
+		t.Fatalf("committed=%d", n)
 	}
 }

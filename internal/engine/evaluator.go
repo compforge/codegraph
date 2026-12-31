@@ -71,13 +71,12 @@ func (e *evaluator) run(ctx context.Context, publish func(*graph.Graph, analysis
 		if e.batches.remaining == 0 {
 			return e.published, e.report(), fmt.Errorf("%w: reached document limit %d (%d pending)", ErrBuildBudget, e.batch.opts.MaxDocuments, e.schedule.Len())
 		}
-		batch := scheduledBatch{incremental: e.incremental, discoverImports: e.schedule.DiscoverImports()}
-		next, err := e.advance(ctx, &batch)
+		next, err := e.advance(ctx)
 		if err != nil {
 			return e.published, e.report(), fmt.Errorf("analyze batch (%d pending): %w", e.schedule.Len(), err)
 		}
 		e.published = next
-		added := e.schedule.Commit(batch.feedback)
+		added := e.schedule.Commit()
 		e.batches.advance(added, e.schedule.Len())
 		// Cached reverse candidates already belong in the first report.
 		if e.callers != nil && e.callers.cached {
@@ -93,7 +92,7 @@ func (e *evaluator) run(ctx context.Context, publish func(*graph.Graph, analysis
 
 // Fill a batch in waves. A chain of single imports can reveal several new
 // documents before the next full binding and publication.
-func (e *evaluator) advance(ctx context.Context, batch *scheduledBatch) (*graph.Graph, error) {
+func (e *evaluator) advance(ctx context.Context) (*graph.Graph, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -113,20 +112,22 @@ func (e *evaluator) advance(ctx context.Context, batch *scheduledBatch) (*graph.
 		if err := e.discover(ctx, names); err != nil {
 			return nil, err
 		}
+		// +spec=If the document budget forces a choice between import
+		// paths, use the current call evidence before reserving more files.
+		// This solve neither publishes nor confirms the staged prefix.
+		// +link=component://docs/engine.md#按批次执行分析
+		if staged < e.batches.size && e.calleeRoot.IsDeclaration() && e.schedule.CompetingImports(e.batches.remaining-staged) {
+			if _, err := e.solve(ctx, false); err != nil {
+				return nil, fmt.Errorf("resolve competing imports: %w", err)
+			}
+		}
 	}
-	b := e.batch
-	// +spec=Transfer the last workset to compilation. The dependency
-	// resolver also borrows the document map. Keep the last publication
-	// and schedule intact until the candidate succeeds.
-	// +link=component://docs/resource.md#文档顺序与资源开销
-	files := b.documents
-	if e.callers == nil && (staged == e.schedule.Len() || staged == e.batches.remaining) {
-		b.documents = nil
-		e.dependencies = nil
-		e.incremental = ir.IncrementalState{}
+	final := e.callers == nil && (staged == e.schedule.Len() || staged == e.batches.remaining)
+	solved, err := e.solve(ctx, final)
+	if err != nil {
+		return nil, err
 	}
-	batch.calleeRoot = e.calleeRoot
-	g, err := b.evaluate(ctx, files, b.failures, batch)
+	g, err := solved.publish(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +139,35 @@ func (e *evaluator) advance(ctx context.Context, batch *scheduledBatch) (*graph.
 		e.subjectID = id
 	}
 	return g, nil
+}
+
+// solve shares import gaps with the scheduler while the semantic graph
+// is available. The scheduler consumes both queries synchronously.
+func (e *evaluator) solve(ctx context.Context, final bool) (*solution, error) {
+	b := e.batch
+	c := b.newCompilation(b.documents, b.failures)
+	c.incremental = e.incremental
+	// +spec=Transfer the last workset to compilation. The dependency
+	// resolver also borrows the document map. Keep the last publication
+	// and schedule intact until the candidate succeeds.
+	// +link=component://docs/resource.md#文档顺序与资源开销
+	if final {
+		b.documents = nil
+		e.dependencies = nil
+		e.incremental = ir.IncrementalState{}
+	}
+	solved, err := c.solve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if e.schedule.DiscoverImports() {
+		gaps := scheduler.ImportGaps{Modules: solved.result.MissingModules()}
+		if e.calleeRoot.IsDeclaration() {
+			gaps.Callees = solved.result.MissingCalleeImports(e.calleeRoot)
+		}
+		e.schedule.Observe(gaps)
+	}
+	return solved, nil
 }
 
 func (e *evaluator) stage(ctx context.Context, names []string) error {
