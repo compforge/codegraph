@@ -19,10 +19,10 @@ func Finalize(ctx context.Context, g *ir.Graph) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := g.Index.Err(); err != nil {
+	if err := g.Err(); err != nil {
 		return err
 	}
-	if g.Plan.StructureOnly || g.Index.Occurrences != nil {
+	if g.Plan.StructureOnly || g.Occurrences != nil {
 		return nil
 	}
 	// A failed run cannot expose a partially populated navigation table.
@@ -36,7 +36,7 @@ func Finalize(ctx context.Context, g *ir.Graph) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := recordUse(g.Index, f, u, g.Plan.Navigation(u), out); err != nil {
+			if err := recordUse(g, f, u, g.Plan.Navigation(u), out); err != nil {
 				return err
 			}
 		}
@@ -44,7 +44,7 @@ func Finalize(ctx context.Context, g *ir.Graph) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	g.Index.Occurrences = out
+	g.Occurrences = out
 	return nil
 }
 
@@ -84,11 +84,11 @@ func prepareOutput(ctx context.Context, g *ir.Graph) (map[string][]ir.Occurrence
 			out[path] = make([]ir.Occurrence, 0, sites)
 		}
 	}
-	g.Index.GrowEdges(edges)
+	g.GrowEdges(edges)
 	return out, nil
 }
 
-func recordUse(x *ir.Index, f ir.Facts, u ir.Use, navigation bool, out map[string][]ir.Occurrence) error {
+func recordUse(x *ir.Graph, f ir.Facts, u ir.Use, navigation bool, out map[string][]ir.Occurrence) error {
 	occurrences := out[f.Path]
 	start := len(occurrences)
 	record := func(kind pkg.RelationKind, id int) {

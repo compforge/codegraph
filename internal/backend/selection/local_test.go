@@ -26,7 +26,7 @@ func TestLocalAdmissionSteps(t *testing.T) {
 		{Kind: "variable", Name: "nested", Parent: 3, Span: ir.Span{Start: 65, End: 70}},
 	}}
 	f.Lexical.Add(ir.Binding{Name: "anon", Target: 2, Scope: anonymous})
-	x := ir.NewSources(ir.NewAnalysisScope(map[string]ir.Facts{path: f})).Index
+	x := ir.NewSources(ir.NewAnalysisScope(map[string]ir.Facts{path: f}))
 	if err := x.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestLocalAdmissionSteps(t *testing.T) {
 		{"fold", Policy{GlobalVariablesOnly: true, IncludeDependencyBridges: true, NodeKinds: []pkg.NodeKind{pkg.Function}}, 55},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			view, err := (&ir.Result{Index: x}).EmitIndex(t.Context())
+			view, err := x.EmitIndex(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -80,7 +80,7 @@ func TestLocalAdmissionSteps(t *testing.T) {
 // +case=An empty selection is complete, reusable and safe to rebuild.
 // +link=component://docs/resource.md#计算与释放契约
 func TestPlanLifetime(t *testing.T) {
-	view, err := (&ir.Result{Index: ir.NewIndex(nil)}).EmitIndex(t.Context())
+	view, err := (&ir.Result{}).EmitIndex(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

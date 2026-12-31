@@ -71,7 +71,7 @@ func (g *Graph) AddCallUse(path string, s *CallSite) (*Use, string) {
 	} else if s.Unbound == DynamicCallee || s.Unbound == DisallowedCallee {
 		status = pkg.StatusDynamic
 	}
-	u.Resolve(g.Index, origin, status)
+	u.Resolve(g, origin, status)
 	use := g.AddUse(path, u)
 	if b := s.Callee; b != nil {
 		ref := &g.Discovery[path].References[b.Reference]

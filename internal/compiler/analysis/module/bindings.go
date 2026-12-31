@@ -215,7 +215,7 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 			if binding == nil {
 				binding = &ir.ExportBinding{}
 			}
-			if e, ok := b.namespaces.Resolution.External[f.Path].(*externalUses); !ok || !e.bindForwarded(item, binding) {
+			if e, ok := b.namespaces.Scope.Resolution.External[f.Path].(*externalUses); !ok || !e.bindForwarded(item, binding) {
 				return bound, b.exportFailure(paths[0], binding), nil
 			}
 		}

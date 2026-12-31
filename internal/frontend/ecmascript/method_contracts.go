@@ -16,10 +16,9 @@ type methodCandidate struct {
 // Start at each bound parent, not at the declaring class, where the new method
 // would shadow the very declaration we want to find.
 func methodCandidates(ctx context.Context, g *ir.Graph, paths []string, limit int) ([]methodCandidate, error) {
-	index := g.Index
 	var candidates []methodCandidate
 	for _, path := range paths {
-		f := index.Files[path]
+		f := g.Files[path]
 		if f.Language == "javascript" {
 			continue
 		}
@@ -40,12 +39,12 @@ func methodCandidates(ctx context.Context, g *ir.Graph, paths []string, limit in
 				continue
 			}
 			owner := ir.DeclarationRef(path, d.Parent)
-			if index.Nodes[owner].NodeKind != pkg.Class || len(index.Namespace(owner).Members(d.Name)) != 1 {
+			if g.Nodes[owner].NodeKind != pkg.Class || len(g.Namespace(owner).Members(d.Name)) != 1 {
 				continue
 			}
 			source := ir.DeclarationRef(path, i)
 			for _, parent := range g.Resolution.Hierarchy.Clauses(owner) {
-				if parent.Source == parent.Target || parent.RelationKind == pkg.Extends && index.Nodes[parent.Target].NodeKind != pkg.Class {
+				if parent.Source == parent.Target || parent.RelationKind == pkg.Extends && g.Nodes[parent.Target].NodeKind != pkg.Class {
 					continue
 				}
 				root := ir.BindingTarget{Ref: parent.Target, Confidence: parent.Confidence}
@@ -57,7 +56,7 @@ func methodCandidates(ctx context.Context, g *ir.Graph, paths []string, limit in
 					continue
 				}
 				target := targets[0]
-				base := index.Files[target.Path].Declarations[target.Declaration]
+				base := g.Files[target.Path].Declarations[target.Declaration]
 				if base.Accessor != "" {
 					continue
 				}
@@ -72,7 +71,7 @@ func methodCandidates(ctx context.Context, g *ir.Graph, paths []string, limit in
 				candidates = append(candidates, methodCandidate{
 					site: pkg.MemberSite{Path: path, Name: d.Name, StartByte: d.NameSpan.Start, EndByte: d.NameSpan.End,
 						ReceiverStartByte: operand.Start, ReceiverEndByte: operand.End},
-					edge: index.ContractEdge(source, target.Ref, kind, basis, target.Confidence.Weaker(ir.Constrained)),
+					edge: g.ContractEdge(source, target.Ref, kind, basis, target.Confidence.Weaker(ir.Constrained)),
 				})
 			}
 		}
@@ -93,7 +92,7 @@ func recordMethods(ctx context.Context, g *ir.Graph, candidates []methodCandidat
 			continue
 		}
 		target := m.edge.Key.Target
-		if proof.Member.Path == target.Path && sourceLocation(proof.Member).Span == g.Index.Files[target.Path].Declarations[target.Declaration].NameSpan {
+		if proof.Member.Path == target.Path && sourceLocation(proof.Member).Span == g.Files[target.Path].Declarations[target.Declaration].NameSpan {
 			edges = append(edges, m.edge)
 		}
 	}

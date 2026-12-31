@@ -19,10 +19,10 @@
 | 问题 | 读取的事实 | 推导规则 |
 |---|---|---|
 | `item` 对应哪个局部绑定 | `Facts.Lexical` | [作用域与遮蔽](../frontend/README.md#单文件作用域分析) |
-| 哪些写入可能到达这里 | `Index.Reaching` | [到达定义](#到达定义)与[控制流](#控制流与类型收窄) |
+| 哪些写入可能到达这里 | `Analysis.Reaching` | [到达定义](#到达定义)与[控制流](#控制流与类型收窄) |
 | 此次读取的值来自哪些表达式 | `Graph.ValueSources` | [局部值流](#局部值流) |
 | 此处每一条到达路径都能证明什么 | `Conditions` | [路径条件与类型收窄](#控制流与类型收窄) |
-| `Factory` 从哪个文件导入，最终指向哪个声明 | `Index.ModuleResolution`、`Index.Exports`、`Node.BoundImport()` | [模块导出表](#模块导出表)与[导入绑定](#从导入项到使用位置) |
+| `Factory` 从哪个文件导入，最终指向哪个声明 | `Result.ModuleResolution`、`Analysis.Exports`、`Node.BoundImport()` | [模块导出表](#模块导出表)与[导入绑定](#从导入项到使用位置) |
 | `await Factory.open()` 的结果是什么类型 | `Signatures`、`Values` | [表达式与类型](#表达式值类型与绑定) |
 | `save` 的定义在哪里 | `Selections`、`Bindings`、`Calls` | [成员选择与调用](#成员选择与调用) |
 | 表达式之间的依赖成环时如何收敛 | 各任务读取的事实及变化 | [固定点求解](#固定点求解) |
@@ -103,7 +103,7 @@ def choose(flag):
     f()                         # first.run 或 second.run
 ```
 
-`Index.Reaching[path].Uses` 按读取位置记录定义集合，`Exit` 按名称记录模块正常结束时的定义集合。
+`Analysis.Reaching[path].Uses` 按读取位置记录定义集合，`Exit` 按名称记录模块正常结束时的定义集合。
 上例第一次调用只读到第二个导入项，第二次调用可以读到两个。若去掉第一次导入，`flag` 为假时 `f` 尚未赋值。
 汇合结果用 `MayBeUnbound` 保留这一信息，名称解析不会据此认定 `second.run` 是确定目标。
 
@@ -251,7 +251,7 @@ export function run() { return load() }
 ECMAScript 在 [Export 节点](../ir/README.md#导出完整性)上记录本地导出的直接目标。
 登记导出规则和生成 `aliases` 边时共用这份绑定。函数表达式的私有名称不会参与模块级同名导出，直接导出的匿名函数按名称标记的源码区间匹配。
 在[重载函数经本地改名导出](../../tests/cases/testdata/typescript/imports/local-export/)的例子中，`read` 只指向 `parse` 的实现，两个签名仍各有自己的符号。
-下游的 `load` 指向本地导入项，调用方通过 `Index.Exports` 查到最终实现。
+下游的 `load` 指向本地导入项，调用方通过 `Analysis.Exports` 查到最终实现。
 
 适配器按语法区分具名项与通配项。[导出键](../../internal/ir/exports.go)用 `Wildcard` 标记通配规则，`Name` 可以是空字符串。
 例如 `export { "*" as Work } from "./lib"` 只转发名称为 `"*"` 的目标。即使 `lib` 还导出了 `Extra`，这条语句也不会公开它。
@@ -321,7 +321,7 @@ from second import run as x
 x()                         # second.run
 ```
 
-`Index.VisibleBindings` 用[到达定义](#到达定义)从词法候选中选择生效的导入项。下游的 `from bridge import x` 读取模块出口，
+`Graph.VisibleBindings` 用[到达定义](#到达定义)从词法候选中选择生效的导入项。下游的 `from bridge import x` 读取模块出口，
 因此只转发第二项。若两次导入之间定义了一个函数，函数体可能稍后才执行，不能仅凭定义位置推断它读取第一项。
 Python 适配器保留 `with` 语句体和 `match` 分支内部的求值顺序。
 离开这些区域时，`InvalidateWrites` 用 `UnknownWrites` 记录其中可能改写的名称。
@@ -350,12 +350,12 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 文档和目录的依赖汇总只采纳后者。指向外部库、缺少声明或存在多个候选时，保留已有的引用证据。
 
 [成员查询](../../internal/ir/hierarchy.go)先在当前符号的声明中沿 `contains` 查找符合条件的成员。
-找不到时，用 `Index.DirectTypeAlias` 读取当前图中的一跳绑定，沿途保留最弱的置信度。
+找不到时，用 `Result.DirectTypeAlias` 读取当前图中的一跳绑定，沿途保留最弱的置信度。
 `Record → Item → Entry` 中，`Entry.id` 对 `Record` 仍是直接成员。只有经过 `extends` 才算继承。
 如果直接路径与继承路径指向同一声明，合并候选时保留直接可达性和最强的路径证据。
 别名可以在层级索引建好之后才完成绑定，查询沿[节点上的直接绑定](../ir/README.md#直接类型别名完整性)读取本轮的边，无需重建层级或复制成员。
 
-[`Index.ResolveTypeAlias`](../../internal/ir/nodes.go) 沿直接边查询终点。只有到达一个非别名的类型声明时才返回该声明。
+[`Result.ResolveTypeAlias`](../../internal/ir/type_aliases.go) 沿直接边查询终点。只有到达一个非别名的类型声明时才返回该声明。
 如果中间缺少直接边、出现冲突或形成循环，查询无法证明终点。已绑定的直接边仍可用于导航。
 例如 `type Left = Right` 与 `type Right = Left` 互相引用时，能定位两处声明，不能据此选定一个最终类型。
 [检查点恢复](../../internal/compiler/pipeline/type_aliases_test.go)从已记录的边重建查找表，无需 SDK 参与或再次计入关系预算。

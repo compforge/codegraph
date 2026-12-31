@@ -13,7 +13,7 @@ import (
 
 func checkNoSignatures(t *testing.T, g *ir.Graph) {
 	t.Helper()
-	for ref, n := range g.Index.Nodes {
+	for ref, n := range g.Nodes {
 		if n.Signature() != nil {
 			t.Fatalf("unexpected signature on %v", ref)
 		}
@@ -24,7 +24,7 @@ func declaredSignature(t *testing.T, g *ir.Graph, path, name string) *ir.Signatu
 	t.Helper()
 	for i, d := range g.Scope.Files[path].Declarations {
 		if d.Name == name {
-			if sig := g.Index.Nodes[ir.DeclarationRef(path, i)].Signature(); sig != nil {
+			if sig := g.Nodes[ir.DeclarationRef(path, i)].Signature(); sig != nil {
 				return sig
 			}
 		}
@@ -147,10 +147,10 @@ export function handle<T extends Row>(input: T) {}`,
 		case "inference":
 			sig := declaredSignature(t, c.Graph, "api.ts", "visit")
 			queried = sig.Parameter(0).Symbol.Anchor
-			if queried.Path != "model.ts" || !queried.IsDeclaration() || c.Index.Nodes[queried].Name != "handle" || c.Index.Nodes[queried].Signature() == nil {
+			if queried.Path != "model.ts" || !queried.IsDeclaration() || c.Nodes[queried].Name != "handle" || c.Nodes[queried].Signature() == nil {
 				t.Fatalf("signature target: %+v", queried)
 			}
-			parameter = c.Index.Nodes[queried].Signature().Parameter(0)
+			parameter = c.Nodes[queried].Signature().Parameter(0)
 			if parameter.Parameter.Owner.Path != "model.ts" {
 				t.Fatalf("missing symbolic parameter: %+v", parameter)
 			}
@@ -457,7 +457,7 @@ export async function use(){ (await ` + call + `)[0].save() }`
 				t.Fatalf("expected only collect, Row and save, got %+v", calls)
 			}
 			for call, expr := range c.CandidateCalls(c.Scope.Files["app.ts"]) {
-				if expr.NameSpan == site("collect") && len(call.Targets) == 1 && call.Targets[0].Target.Path == "api.ts" && c.Index.Nodes[call.Targets[0].Target].Name == "collect" {
+				if expr.NameSpan == site("collect") && len(call.Targets) == 1 && call.Targets[0].Target.Path == "api.ts" && c.Nodes[call.Targets[0].Target].Name == "collect" {
 					return
 				}
 			}
@@ -538,7 +538,7 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 			injection = at
 			args := app.Slots
 			targets := c.Calls["use.go"][0].Targets
-			if len(args) != 2 || args[0].Slot != 0 || args[1].Slot != 1 || len(targets) != 1 || c.Index.Nodes[targets[0].Target].Name != "Pair" {
+			if len(args) != 2 || args[0].Slot != 0 || args[1].Slot != 1 || len(targets) != 1 || c.Nodes[targets[0].Target].Name != "Pair" {
 				t.Fatal(args, targets)
 			}
 			_, call := checkedApplication(t, c, "api.go", 0)
@@ -566,10 +566,10 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 			if len(calls[0].Targets) != 2 || len(calls[1].Targets) != 1 || len(calls[2].Targets) != 0 || calls[2].Unbound != ir.DisallowedCallee || calls[2].TargetGap() != "" {
 				t.Fatal(calls)
 			}
-			if p := calls[0].Targets[1]; p.Basis != "interface_argument" || p.Location == nil || *p.Location != injection || c.Index.Nodes[p.Target].QualifiedName != "B.Send" {
-				t.Fatal(p, c.Index.Nodes[p.Target])
+			if p := calls[0].Targets[1]; p.Basis != "interface_argument" || p.Location == nil || *p.Location != injection || c.Nodes[p.Target].QualifiedName != "B.Send" {
+				t.Fatal(p, c.Nodes[p.Target])
 			}
-			if p := calls[1].Targets[0]; p.Basis != "callable_argument" || p.Confidence != ir.Speculative || c.Index.Nodes[p.Target].Name != "Run" {
+			if p := calls[1].Targets[0]; p.Basis != "callable_argument" || p.Confidence != ir.Speculative || c.Nodes[p.Target].Name != "Run" {
 				t.Fatal(p)
 			}
 		case "discover uses":
@@ -675,12 +675,12 @@ func Boot(){ Accept[int](Worker{}, Run); Accept[string](Worker{}, Run); Accept[b
 		}
 		// Three callback bindings leave room for three method candidates.
 		// The second specialization would need a fourth.
-		remaining := c.Remaining(c.limits.Evidence - c.Index.EvidenceCount)
+		remaining := c.Remaining(c.limits.Evidence - c.EvidenceCount)
 		c.limits.Evidence -= remaining - 6
 		if err := step.run(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if left := c.Remaining(c.limits.Evidence - c.Index.EvidenceCount); left != 3 {
+		if left := c.Remaining(c.limits.Evidence - c.EvidenceCount); left != 3 {
 			t.Fatalf("remaining evidence = %d, want 3", left)
 		}
 	}

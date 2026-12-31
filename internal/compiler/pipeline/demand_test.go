@@ -42,7 +42,7 @@ export function run() {
 					t.Fatalf("%s demand=%v operand %q bound=%v", path, demand, text, bound)
 				}
 				if text == "count +" {
-					if _, tracked := c.Index.Reaching[path].Uses[at]; tracked != bound {
+					if _, tracked := c.Reaching[path].Uses[at]; tracked != bound {
 						t.Fatalf("scalar definition tracked=%v bound=%v", tracked, bound)
 					}
 				}
@@ -98,7 +98,7 @@ export function make() { return { remote: 1 } }`
 				}
 			}
 			calls, fields := 0, 0
-			for _, e := range c.Index.Edges {
+			for _, e := range c.Edges {
 				if e.Target.Path != "model.ts" || e.Source.Path != path {
 					continue
 				}
@@ -186,9 +186,9 @@ export function run(row: Row, other: Other) {
 		}
 		checkNoSignatures(t, c.Graph)
 		calls := map[string]int{}
-		for _, e := range c.Index.Edges {
+		for _, e := range c.Edges {
 			if e.RelationKind == pkg.Calls && e.Target.Path == "api.ts" {
-				calls[c.Index.Nodes[e.Target].Name]++
+				calls[c.Nodes[e.Target].Name]++
 			}
 		}
 		if calls["save"] != 3 || calls["store"] != 1 {
@@ -223,8 +223,8 @@ export function use(row:Row) {
 			}
 		}
 		var calls int
-		for _, e := range c.Index.Edges {
-			if e.RelationKind != pkg.Calls || e.Target.Path != "api.ts" || c.Index.Nodes[e.Target].Name != "save" {
+		for _, e := range c.Edges {
+			if e.RelationKind != pkg.Calls || e.Target.Path != "api.ts" || c.Nodes[e.Target].Name != "save" {
 				continue
 			}
 			d := c.Scope.Files[e.Target.Path].Declarations[e.Target.Declaration]

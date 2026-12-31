@@ -35,7 +35,7 @@ type NamespaceIndex struct {
 
 // A package can be qualified by a caller hint or by a newly admitted
 // go.mod. Neither the module owner nor the import path defines its identity.
-func Organize(ctx context.Context, x *ir.Index, paths []string) error {
+func Organize(ctx context.Context, x *ir.Graph, paths []string) error {
 	for _, p := range paths {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -45,7 +45,7 @@ func Organize(ctx context.Context, x *ir.Index, paths []string) error {
 			continue
 		}
 		unit := x.Nodes[ref]
-		qualified, module := x.Resolution.GoPackage(path.Dir(p), unit.Name)
+		qualified, module := x.Scope.Resolution.GoPackage(path.Dir(p), unit.Name)
 		if unit.QualifiedName != qualified {
 			unit.QualifiedName = qualified
 			x.RegisterNode(unit)
@@ -115,8 +115,7 @@ func (x *packageIndex) importedFiles(f ir.Facts) map[string][]string {
 }
 
 func (c *checker) bindReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
-	index := g.Index
-	if err := c.init(ctx, index); err != nil {
+	if err := c.init(ctx, g); err != nil {
 		return err
 	}
 	loader := c.loader()
@@ -124,13 +123,13 @@ func (c *checker) bindReceivers(ctx context.Context, g *ir.Graph, paths []string
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		loader.check(packageView{root: index.Roots[path], tests: strings.HasSuffix(path, "_test.go")})
+		loader.check(packageView{root: g.Roots[path], tests: strings.HasSuffix(path, "_test.go")})
 	}
 	for _, name := range paths {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		f := index.Files[name]
+		f := g.Files[name]
 		for i, d := range f.Declarations {
 			if d.Receiver == "" {
 				continue
@@ -144,8 +143,8 @@ func (c *checker) bindReceivers(ctx context.Context, g *ir.Graph, paths []string
 					}
 				}
 			} else {
-				for _, target := range index.Namespace(index.Roots[name]).Members(d.Receiver) {
-					if target.IsDeclaration() && index.Nodes[target].IsType() && (!strings.HasSuffix(target.Path, "_test.go") || strings.HasSuffix(name, "_test.go")) {
+				for _, target := range g.Namespace(g.Roots[name]).Members(d.Receiver) {
+					if target.IsDeclaration() && g.Nodes[target].IsType() && (!strings.HasSuffix(target.Path, "_test.go") || strings.HasSuffix(name, "_test.go")) {
 						targets = append(targets, target)
 					}
 				}
@@ -157,11 +156,11 @@ func (c *checker) bindReceivers(ctx context.Context, g *ir.Graph, paths []string
 				confidence = ir.Constrained
 			}
 			for _, owner := range targets {
-				index.AddEvidence(
+				g.AddEvidence(
 					ir.EdgeKey{Source: owner, Target: ir.SourceRef(name, i), Kind: "contains", Path: name, Span: d.Span},
 					ir.Evidence{Confidence: confidence, Basis: "receiver_declaration"},
 				)
-				if err := index.Err(); err != nil {
+				if err := g.Err(); err != nil {
 					return err
 				}
 			}

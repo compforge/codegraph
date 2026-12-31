@@ -15,7 +15,7 @@ func (n Node) Signature() *Signature { return n.signature }
 // +spec=Keep the declaration's symbolic types independent of call-site
 // substitutions. Never redirect an overload to its implementation.
 // +link=component://docs/ir/README.md#声明签名
-func (x *Index) RecordSignature(ref Ref, sig Signature) *Signature {
+func (x *Graph) RecordSignature(ref Ref, sig Signature) *Signature {
 	n, ok := x.Nodes[ref]
 	if !ok || !ref.IsDeclaration() {
 		return nil

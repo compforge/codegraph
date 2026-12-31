@@ -134,7 +134,7 @@ func TestConvergedReceiver(t *testing.T) {
 	receiver, alias, other := ir.ExpressionKey{Path: "app"}, ir.ExpressionKey{Path: "alias"}, ir.ExpressionKey{Path: "other"}
 	key := MemberKey{Receiver: receiver, Selector: ir.Span{Start: 3, End: 6}, Name: "run"}
 	seed := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("lib", 0)}, Confidence: ir.Speculative}
-	g := &ir.Graph{Values: ir.NewValueGraph(32), Selections: map[ir.SourceLocation]ir.Selection{}}
+	g := &ir.Graph{Analysis: ir.Analysis{Values: ir.NewValueGraph(32), Selections: map[ir.SourceLocation]ir.Selection{}}}
 	var lookups []ir.Confidence
 	visits := 0
 	rule := func(site ir.ExpressionKey, read ReadType) (ir.TypeSet, error) {
@@ -182,7 +182,7 @@ func TestMemberBatchAtomicity(t *testing.T) {
 	key := MemberKey{Receiver: ir.ExpressionKey{Path: "app"}, Selector: ir.Span{End: 1}, Name: "m"}
 	for _, cause := range []string{"budget", "cancel", "empty"} {
 		t.Run(cause, func(t *testing.T) {
-			g := &ir.Graph{Values: ir.NewValueGraph(4), Selections: map[ir.SourceLocation]ir.Selection{}}
+			g := &ir.Graph{Analysis: ir.Analysis{Values: ir.NewValueGraph(4), Selections: map[ir.SourceLocation]ir.Selection{}}}
 			first := MemberKey{Receiver: key.Receiver, Selector: ir.Span{Start: 2, End: 3}, Name: "first"}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -234,7 +234,7 @@ func TestCompoundInferenceBudget(t *testing.T) {
 		t.Fatal("composition identity lost")
 	}
 	run := func(budget int) (ir.ValueGraph, map[ir.SourceLocation]ir.Selection, error) {
-		g := &ir.Graph{Values: ir.NewValueGraph(budget), Selections: map[ir.SourceLocation]ir.Selection{}}
+		g := &ir.Graph{Analysis: ir.Analysis{Values: ir.NewValueGraph(budget), Selections: map[ir.SourceLocation]ir.Selection{}}}
 		rule := func(ir.ExpressionKey, ReadType) (ir.TypeSet, error) { return ir.TypeSet{receiver}, nil }
 		member := func(t ir.Type, _ string) (ir.Selection, error) {
 			return ir.Selection{Receiver: t, Known: true, Members: []ir.MethodTarget{{BindingTarget: ir.BindingTarget{Ref: t.Symbol.Anchor, Confidence: t.Confidence}}}}, nil

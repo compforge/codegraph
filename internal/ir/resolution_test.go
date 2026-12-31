@@ -48,12 +48,12 @@ func TestGoModuleContextSharedByOrganizationAndImports(t *testing.T) {
 // wording. Consumers can stop after the first relevant site.
 // +link=component://docs/scheduler.md#根据导入事实调度
 func TestMissingModules(t *testing.T) {
-	r := Result{Index: &Index{imports: map[string][]ModuleResolution{"main": {
+	r := Result{imports: map[string][]ModuleResolution{"main": {
 		{Status: ModuleDynamic},
 		{Status: ModuleUnknown},
 		{Status: ModuleMissing, Span: Span{Start: 8}},
 		{Status: ModuleMissing, Span: Span{Start: 8}},
-	}}}}
+	}}}
 	want := []ImportID{{Path: "main", Ordinal: 2}, {Path: "main", Ordinal: 3}}
 	if got := slices.Collect(r.MissingModules()); !slices.Equal(got, want) {
 		t.Fatalf("missing modules at the same offset = %v, want %v", got, want)
@@ -67,9 +67,9 @@ func TestMissingModules(t *testing.T) {
 	t.Fatal("missing module was not reported")
 }
 
-func moduleIndex(t *testing.T, files map[string]Facts) *Index {
+func moduleIndex(t *testing.T, files map[string]Facts) *Graph {
 	t.Helper()
-	x := NewSources(NewAnalysisScope(files)).Index
+	x := NewSources(NewAnalysisScope(files))
 	if err := x.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func moduleIndex(t *testing.T, files map[string]Facts) *Index {
 func TestModuleProgress(t *testing.T) {
 	f := Facts{Path: "app.ts", Imports: []Import{{Path: "./lib", Bindings: []ImportBinding{{Name: "foo"}, {Name: "bar"}}}}}
 	x := moduleIndex(t, map[string]Facts{f.Path: f})
-	r := Result{Index: x}
+	r := &x.Result
 	x.ResolveModule(f, 0, ModuleMatch{})
 	for _, item := range x.ModuleItems[f.Path] {
 		x.RecordImportBinding(item.Ref, BoundImport{}, "module_not_loaded")
@@ -129,7 +129,8 @@ func TestMissingCalleeImports(t *testing.T) {
 	direct := ImportItemRef(f.Path, 0, 0)
 	u := Use{UseSite: UseSite{Form: pkg.Calls, Owner: caller.Declaration}, Direct: &direct}
 	u.Status = pkg.StatusUnresolved
-	r := Result{Index: x, Uses: map[string][]Use{}}
+	r := &x.Result
+	r.Uses = map[string][]Use{}
 	check := func(use Use, want int) {
 		t.Helper()
 		r.Uses[f.Path] = []Use{use}
@@ -188,7 +189,8 @@ func TestReexportCalleePath(t *testing.T) {
 	caller := DeclarationRef(root.Path, 0)
 	use := Use{UseSite: UseSite{Form: pkg.Calls, Owner: 0}, Direct: &start}
 	use.Status = pkg.StatusUnresolved
-	r := Result{Index: x, Uses: map[string][]Use{root.Path: {use}}}
+	r := &x.Result
+	r.Uses = map[string][]Use{root.Path: {use}}
 	check := func(want int, edges ...Edge) {
 		t.Helper()
 		x.Edges = append([]Edge{alias(start, mid)}, edges...)

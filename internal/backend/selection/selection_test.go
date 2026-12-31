@@ -65,7 +65,7 @@ func TestAdmissionDependencyBridges(t *testing.T) {
 }
 
 func selectDependencyBridges(ctx context.Context, nodes map[string]pkg.Node, relations map[string]pkg.Relation, selected map[string]pkg.Node, local map[string]bool) error {
-	index := ir.NewIndex(nil)
+	index := ir.NewSources(ir.AnalysisScope{})
 	core := selection{}
 	for id, n := range nodes {
 		ref := ir.SyntheticRef(id)
@@ -78,7 +78,7 @@ func selectDependencyBridges(ctx context.Context, nodes map[string]pkg.Node, rel
 		index.AddEvidence(ir.EdgeKey{Source: ir.SyntheticRef(e.Source), Target: ir.SyntheticRef(e.Target), Kind: e.Kind}, ir.Evidence{})
 	}
 	// The backend reads the completed edge table.
-	emit, err := (&ir.Result{Index: index}).EmitIndex(ctx)
+	emit, err := index.EmitIndex(ctx)
 	if err != nil {
 		return err
 	}
@@ -98,7 +98,7 @@ func selectDependencyBridges(ctx context.Context, nodes map[string]pkg.Node, rel
 // sites consume traversal steps but cannot count as distinct anchors.
 // +link=component://docs/admission.md#dependency-bridge-规则
 func TestBridgeAnchorLabels(t *testing.T) {
-	x := ir.NewIndex(nil)
+	x := ir.NewSources(ir.AnalysisScope{})
 	ref := ir.SyntheticRef
 	for _, name := range []string{"a", "b", "in", "out", "self"} {
 		local := name != "a" && name != "b"
@@ -115,7 +115,7 @@ func TestBridgeAnchorLabels(t *testing.T) {
 	} {
 		x.AddEvidence(ir.EdgeKey{Source: ref(pair[0]), Target: ref(pair[1]), Kind: pkg.Reads, Span: ir.Span{Start: i, End: i + 1}}, ir.Evidence{})
 	}
-	view, err := (&ir.Result{Index: x}).EmitIndex(t.Context())
+	view, err := x.EmitIndex(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,13 +136,13 @@ func TestBridgeAnchorLabels(t *testing.T) {
 // +link=component://docs/admission.md#局部绑定与依赖归属
 func TestProjectedInitializerCalls(t *testing.T) {
 	owner, local, target := ir.SyntheticRef("caller"), ir.SyntheticRef("temporary"), ir.SyntheticRef("callee")
-	x := ir.NewIndex(nil)
+	x := ir.NewSources(ir.AnalysisScope{})
 	x.Edges = []ir.Edge{
 		{Edge: owner.To(local), RelationKind: pkg.Encloses},
 		{Edge: local.To(target), RelationKind: pkg.Calls, SourceLocation: ir.SourceLocation{Span: ir.Span{Start: 2, End: 5}}, Evidence: []ir.Evidence{{Basis: "first"}}},
 		{Edge: local.To(target), RelationKind: pkg.Calls, SourceLocation: ir.SourceLocation{Span: ir.Span{Start: 8, End: 11}}, Evidence: []ir.Evidence{{Basis: "second"}}},
 	}
-	view, err := (&ir.Result{Index: x}).EmitIndex(t.Context())
+	view, err := x.EmitIndex(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

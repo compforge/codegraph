@@ -29,7 +29,7 @@ func TestMemberDispatchStages(t *testing.T) {
 		}
 		switch step.name {
 		case "reaching definitions":
-			uses := c.Index.Reaching[app].Uses
+			uses := c.Reaching[app].Uses
 			before, after := uses[span("o.run")], uses[span("run:after")]
 			if before.MayBeUnbound || len(before.Sites) != 1 || before.Sites[0] != root || after.MayBeUnbound || len(after.Sites) != 2 || after.Sites[0] != root || after.Sites[1] != store {
 				t.Fatalf("before=%+v after=%+v", before, after)

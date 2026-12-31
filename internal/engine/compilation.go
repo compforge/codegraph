@@ -166,7 +166,7 @@ func (a *pendingAnalysis) finish(ctx context.Context) (ir.Result, error) {
 		}
 		stats := &report.Analysis
 		stats.TypeSteps, stats.FlowSteps = g.Values.Steps, g.FlowSteps
-		stats.Entities, stats.Relations, stats.Evidence = len(g.Index.Nodes), len(g.Index.Edges), g.Index.EvidenceCount
+		stats.Entities, stats.Relations, stats.Evidence = len(g.Nodes), len(g.Edges), g.EvidenceCount
 		stats.Resolutions = g.ResolutionCounts()
 		for _, count := range stats.Resolutions {
 			if count.Status == pkg.StatusResolved {
@@ -175,7 +175,7 @@ func (a *pendingAnalysis) finish(ctx context.Context) (ir.Result, error) {
 		}
 		stats.Duration += time.Since(started)
 		for finding := range g.Findings() {
-			report.RecordGap(emission.FindingDiagnostic(g.Index.Files[finding.Path], finding))
+			report.RecordGap(emission.FindingDiagnostic(g.Files[finding.Path], finding))
 		}
 	}
 	if err := ctx.Err(); err != nil {

@@ -96,11 +96,11 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 		run := func(id string) extension.Pass {
 			return extension.Pass{Name: id, Run: func(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
 				events = append(events, id+":"+name)
-				if len(paths) != 1 || g.Scope.Files[paths[0]].Language != name || len(g.Index.Roots) != 2 {
+				if len(paths) != 1 || g.Scope.Files[paths[0]].Language != name || len(g.Roots) != 2 {
 					t.Fatal("missing language scope or shared organization")
 				}
 				if id == "receivers" && name == "beta" {
-					g.Index.AddEvidence(
+					g.AddEvidence(
 						ir.EdgeKey{Source: owner, Target: member, Kind: "contains", Path: "b.probe"},
 						ir.Evidence{Confidence: "exact", Basis: "receiver_declaration"},
 					)
@@ -111,7 +111,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 					if err != nil || len(found) != 1 || found[0].Ref != member {
 						t.Fatalf("method lookup did not use shared membership: %v %v", found, err)
 					}
-					if got := g.Index.Namespace(owner).Members("run"); !reflect.DeepEqual(got, []ir.Ref{member}) {
+					if got := g.Namespace(owner).Members("run"); !reflect.DeepEqual(got, []ir.Ref{member}) {
 						t.Fatalf("receiver member unavailable: %v", got)
 					}
 				}
@@ -125,7 +125,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 			PrepareCalls: []extension.Pass{run("calls")},
 		}
 		return adapters.Adapter{
-			Organizer: func(ctx context.Context, x *ir.Index, paths []string) error {
+			Organizer: func(ctx context.Context, x *ir.Graph, paths []string) error {
 				events = append(events, "organize:"+name)
 				if len(x.Roots) != 2 || len(paths) != 1 {
 					t.Fatal("missing roots before organization")
@@ -139,7 +139,6 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	index := model.Index
 	want := []string{
 		"organize:alpha", "organize:beta", "prepare:alpha", "prepare:beta",
 		"receivers:alpha", "receivers:beta", "contracts:alpha", "custom alpha:alpha",
@@ -149,13 +148,13 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 		t.Fatalf("pass barriers: %v", events)
 	}
 	ns := ir.DeclarationRef("a.probe", 0)
-	if got := index.Namespace(index.Roots["a.probe"]).Members("N"); !reflect.DeepEqual(got, []ir.Ref{ns}) {
+	if got := model.Namespace(model.Roots["a.probe"]).Members("N"); !reflect.DeepEqual(got, []ir.Ref{ns}) {
 		t.Fatalf("declared namespace membership: %v", got)
 	}
-	if got := index.Namespace(ns).Members("C"); !reflect.DeepEqual(got, []ir.Ref{owner}) {
+	if got := model.Namespace(ns).Members("C"); !reflect.DeepEqual(got, []ir.Ref{owner}) {
 		t.Fatalf("class membership: %v", got)
 	}
-	if len(index.Namespace(ir.DocumentRef("a.probe")).Members("N")) != 0 {
+	if len(model.Namespace(ir.DocumentRef("a.probe")).Members("N")) != 0 {
 		t.Fatal("source ownership became semantic containment")
 	}
 }
@@ -198,7 +197,7 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 				}[id]
 				pipeline.State = state
 				return adapters.Adapter{
-					Organizer: func(context.Context, *ir.Index, []string) error {
+					Organizer: func(context.Context, *ir.Graph, []string) error {
 						if id == "organize" {
 							return failure
 						}
@@ -237,7 +236,7 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 	files[a.Path], files[b.Path] = a, b
 	child := b.Namespace.Root
 	lookup := func(name string) adapters.Adapter {
-		return adapters.Adapter{Organizer: func(ctx context.Context, x *ir.Index, paths []string) error {
+		return adapters.Adapter{Organizer: func(ctx context.Context, x *ir.Graph, paths []string) error {
 			if name == "alpha" {
 				x.AddEvidence(ir.EdgeKey{Source: root, Target: child, Kind: pkg.Contains, Path: a.Path}, ir.Evidence{})
 			}
@@ -248,11 +247,10 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	index := model.Index
-	if len(index.Nodes) != 6 {
-		t.Fatalf("namespace view duplicated entities: %v", index.Nodes)
+	if len(model.Nodes) != 6 {
+		t.Fatalf("namespace view duplicated entities: %v", model.Nodes)
 	}
-	ns := index.Namespace(root)
+	ns := model.Namespace(root)
 	if !reflect.DeepEqual(ns.Members("C"), []ir.Ref{ir.DeclarationRef("a.probe", 1)}) || !reflect.DeepEqual(ns.Members("B"), []ir.Ref{child}) {
 		t.Fatalf("declared and synthetic members diverged: %v %v", ns.Members("C"), ns.Members("B"))
 	}
@@ -261,7 +259,7 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 	}
 	sourceSites := func(owner ir.Ref) []ir.Edge {
 		var sites []ir.Edge
-		for _, e := range index.Edges {
+		for _, e := range model.Edges {
 			if e.RelationKind == "declares" && e.Target == owner {
 				sites = append(sites, e)
 			}
@@ -271,11 +269,11 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 	if contributions := sourceSites(root); len(contributions) != 1 || contributions[0].Path != "a.probe" {
 		t.Fatalf("lost declared namespace provenance: %v", contributions)
 	}
-	if len(sourceSites(child)) != 1 || len(index.Namespace(child).Members("C")) != 0 {
+	if len(sourceSites(child)) != 1 || len(model.Namespace(child).Members("C")) != 0 {
 		t.Fatal("empty module inherited ancestor members")
 	}
 	roots := map[ir.Ref]ir.Ref{}
-	for _, e := range index.Edges {
+	for _, e := range model.Edges {
 		if e.RelationKind == "in_namespace" {
 			roots[e.Source] = e.Target
 			if e.Target == root && e.Span != (ir.Span{End: 30}) || e.Target == child && e.Span != (ir.Span{Start: 2, End: 4}) {
@@ -320,7 +318,7 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 		}})}
 	}
 	model, err := buildFixture(context.Background(), ir.NewAnalysisScope(files), 3, 1, 2, lookup)
-	if err != nil || len(model.Index.Edges) != 1 || model.Index.EvidenceCount != 2 {
+	if err != nil || len(model.Edges) != 1 || model.EvidenceCount != 2 {
 		t.Fatal(model, err)
 	}
 	if _, err := buildFixture(context.Background(), ir.NewAnalysisScope(files), 3, 1, 1, lookup); err == nil {
@@ -343,7 +341,7 @@ func TestCallPreparationOnlyAdapter(t *testing.T) {
 	lookup := func(lang string) adapters.Adapter {
 		if lang == "producer" {
 			return adapters.Adapter{Pipeline: fixedPipeline(extension.Pipeline{Link: []extension.Pass{{Name: "imports", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
-				g.Index.AddEvidence(
+				g.AddEvidence(
 					ir.EdgeKey{Source: source, Target: target, Kind: "imports", Path: "b"},
 					ir.Evidence{Basis: "fixture", Confidence: ir.Exact},
 				)
@@ -351,7 +349,7 @@ func TestCallPreparationOnlyAdapter(t *testing.T) {
 			}}}})}
 		}
 		return adapters.Adapter{Pipeline: fixedPipeline(extension.Pipeline{PrepareCalls: []extension.Pass{{Name: "calls", Run: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
-			observed = reflect.DeepEqual(paths, []string{"a"}) && reflect.DeepEqual(importTargets(g.Index, source), []ir.Ref{target})
+			observed = reflect.DeepEqual(paths, []string{"a"}) && reflect.DeepEqual(importTargets(g, source), []ir.Ref{target})
 			return nil
 		}}}})}
 	}
@@ -423,7 +421,7 @@ func TestCallResolutionLifetime(t *testing.T) {
 		if !reflect.DeepEqual(c.Classification, ir.CallClassification{}) || len(c.Selections) == 0 || len(c.Calls[path]) != 1 || c.Calls[path][0].Callee == nil {
 			t.Fatal("expected selected member and bound call without classification indexes")
 		}
-		if values == nil || c.Scope.Files[path].Values == nil || len(c.Index.Reaching) == 0 {
+		if values == nil || c.Scope.Files[path].Values == nil || len(c.Reaching) == 0 {
 			t.Fatal("missing value flow or reaching definitions before resolution")
 		}
 		phases := c.resolutionPhases()
@@ -454,7 +452,7 @@ func TestCallResolutionLifetime(t *testing.T) {
 				t.Fatal(err)
 			}
 			calls := callUses(c.Graph, path)
-			if len(calls) != 1 || len(calls[0].Bindings) != 1 || c.Index.Nodes[calls[0].Bindings[0].Target].Name != "save" {
+			if len(calls) != 1 || len(calls[0].Bindings) != 1 || c.Nodes[calls[0].Bindings[0].Target].Name != "save" {
 				t.Fatalf("discovery lost the selected method: %+v", calls)
 			}
 		}
@@ -463,16 +461,16 @@ func TestCallResolutionLifetime(t *testing.T) {
 
 func checkResolutionReleased(t *testing.T, g *ir.Graph) {
 	t.Helper()
-	for ref, n := range g.Index.Nodes {
+	for ref, n := range g.Nodes {
 		if n.Summary != nil {
 			t.Fatalf("%v retained return evidence", ref)
 		}
 	}
-	if !reflect.DeepEqual(g.Resolution, ir.CallResolution{}) || g.Selections != nil || g.Index.Reaching != nil {
+	if !reflect.DeepEqual(g.Resolution, ir.CallResolution{}) || g.Selections != nil || g.Reaching != nil {
 		t.Fatal("retained call resolution state")
 	}
 	for path, file := range g.Scope.Files {
-		if file.Values != nil || g.Index.Files[path].Values != nil {
+		if file.Values != nil || g.Files[path].Values != nil {
 			t.Fatalf("%s retained value flow", path)
 		}
 	}

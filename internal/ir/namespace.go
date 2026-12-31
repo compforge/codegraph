@@ -49,7 +49,7 @@ func (k NamespaceKey) Declare(qualifiedName string, span Span, basis string) *Na
 // +spec=Only ownership fixed by the document survives a solve. Parent
 // packages and display qualification can change as more documents arrive.
 // +link=component://docs/ir/README.md#声明与符号身份
-func (x *Index) declareNamespace(path string, f Facts) error {
+func (x *Graph) declareNamespace(path string, f Facts) error {
 	ns := f.Namespace
 	if ns == nil {
 		return nil
@@ -70,7 +70,6 @@ func (x *Index) declareNamespace(path string, f Facts) error {
 			Evidence{Confidence: Exact, Basis: ns.Basis},
 		)
 	}
-	x.Roots[path] = root
 	x.AddEvidence(
 		EdgeKey{Source: DocumentRef(path), Target: root, Kind: pkg.InNamespace, Path: path, Span: span},
 		Evidence{Confidence: Exact, Basis: "document_namespace"},

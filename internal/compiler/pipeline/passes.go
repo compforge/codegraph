@@ -9,7 +9,7 @@ import (
 )
 
 func (c *compilation) linkExports(ctx context.Context) error {
-	if err := binding.LinkExports(ctx, c.Graph, c.limits.Evidence-c.Index.EvidenceCount); err != nil {
+	if err := binding.LinkExports(ctx, c.Graph, c.limits.Evidence-c.EvidenceCount); err != nil {
 		return c.contributionError(err)
 	}
 	return nil
@@ -18,7 +18,7 @@ func (c *compilation) linkExports(ctx context.Context) error {
 func (c *compilation) organize(ctx context.Context) error {
 	for _, u := range c.units {
 		if u.Organizer != nil {
-			if err := u.Organizer(ctx, c.Index, u.Paths); err != nil {
+			if err := u.Organizer(ctx, c.Graph, u.Paths); err != nil {
 				return fmt.Errorf("%s: %w", u.Name, err)
 			}
 		}

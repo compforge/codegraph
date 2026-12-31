@@ -13,13 +13,13 @@ import (
 func exports(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	rules := module.Rules{Policy: Adapter{}}
 	for _, path := range paths {
-		reaching := g.Index.Reaching[path]
+		reaching := g.Reaching[path]
 		if reaching.NoNormalExit {
 			continue
 		}
 		exit := reaching.Exit
 		f := g.Scope.Files[path]
-		for name, ref := range g.Index.Namespace(g.Index.Roots[path]).AllMembers {
+		for name, ref := range g.Namespace(g.Roots[path]).AllMembers {
 			if err := ctx.Err(); err != nil {
 				return err
 			}

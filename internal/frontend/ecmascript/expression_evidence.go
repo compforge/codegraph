@@ -94,7 +94,7 @@ func (targets sourceMembers) recordExpression(g *ir.Graph, site pkg.MemberSite, 
 			if !ok {
 				return ir.Type{}
 			}
-			t.Symbol = g.Index.SymbolOf(ref).ID
+			t.Symbol = g.SymbolOf(ref).ID
 			if f.MayBeUndefined {
 				return types.Compose(ir.Union, []ir.Type{t, {Intrinsic: ir.Undefined, Confidence: ir.Constrained}})
 			}
@@ -106,13 +106,13 @@ func (targets sourceMembers) recordExpression(g *ir.Graph, site pkg.MemberSite, 
 		if !ok {
 			continue
 		}
-		sig := g.Index.Nodes[ref].Signature()
+		sig := g.Nodes[ref].Signature()
 		if sig == nil {
 			s := ir.Signature{Results: []ir.Type{resolve(checked.Result)}}
 			for _, p := range checked.Parameters {
 				s.Parameters = append(s.Parameters, resolve(p))
 			}
-			sig = g.Index.RecordSignature(ref, s)
+			sig = g.RecordSignature(ref, s)
 		}
 		// A typeof parameter query reads the declaration slot. The callback
 		// and its inferred argument types remain specific to this use.

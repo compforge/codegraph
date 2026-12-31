@@ -24,7 +24,7 @@ func TestSiteID(t *testing.T) {
 	direct := ImportItemRef(path, 0, 0)
 	call.Direct = &direct
 	call.Bindings = []UseBinding{{Target: DeclarationRef("lib.ts", 0), Roles: RoleCall}}
-	call.Resolve(NewIndex(nil), pkg.OriginRepository, pkg.StatusResolved)
+	call.Resolve(NewSources(AnalysisScope{}), pkg.OriginRepository, pkg.StatusResolved)
 	if call.ID(path) != id {
 		t.Fatal("binding changed site identity")
 	}
@@ -35,7 +35,7 @@ func TestSiteID(t *testing.T) {
 }
 
 func TestUseResolution(t *testing.T) {
-	x := NewIndex(nil)
+	x := NewSources(AnalysisScope{})
 	local := UseBinding{Target: SourceRef("a", 0), Evidence: Evidence{Confidence: Constrained}}
 	u := Use{Bindings: []UseBinding{local, local}}
 	u.Resolve(x, pkg.OriginUnknown, pkg.StatusUnresolved)
@@ -72,7 +72,7 @@ func TestUseRoleGap(t *testing.T) {
 		{CallTargetUse, []UseBinding{local}, graph.O1},
 	} {
 		u := Use{UseSite: UseSite{Form: tc.form}, Bindings: tc.bindings}
-		u.Resolve(g.Index, pkg.OriginUnknown, pkg.StatusUnresolved)
+		u.Resolve(g, pkg.OriginUnknown, pkg.StatusUnresolved)
 		site := g.AddUse("a", u)
 		gaps := slices.Collect(site.Gaps(graph.GapContext{Through: graph.O2}))
 		want := graph.Gap{Kind: MissingRole, Required: tc.required}
@@ -102,7 +102,7 @@ func TestUseWithoutRepositoryTarget(t *testing.T) {
 		{pkg.OriginBuiltin, pkg.StatusResolved, ""},
 	} {
 		u := Use{UseSite: UseSite{Form: NameUse}}
-		u.Resolve(g.Index, tc.origin, tc.status)
+		u.Resolve(g, tc.origin, tc.status)
 		site := g.AddUse("a", u)
 		gaps := slices.Collect(site.Gaps(g.Plan.gapContext()))
 		if tc.want == "" {

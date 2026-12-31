@@ -111,7 +111,7 @@ func (l *memberLowering) lowerSite(ctx context.Context, g *ir.Graph, s pkg.Membe
 			if evidence := batch.Properties[s]; l.usesChecker && len(sel.Members) == 1 && !sel.Members[0].Inherited && (evidence == tsprogram.DirectProperty || evidence == tsprogram.MergedProperty) {
 				ref := sel.Members[0].Ref
 				parent := g.Scope.Files[ref.Path].Declarations[ref.Declaration].Parent
-				if merged := len(g.Index.SymbolOf(ir.DeclarationRef(ref.Path, parent)).Declarations) > 1; merged == (evidence == tsprogram.MergedProperty) {
+				if merged := len(g.SymbolOf(ir.DeclarationRef(ref.Path, parent)).Declarations) > 1; merged == (evidence == tsprogram.MergedProperty) {
 					sel.Members[0].Confidence, sel.Receiver.Confidence = ir.Exact, ir.Exact
 				}
 			}
@@ -163,7 +163,7 @@ func (l *memberLowering) lowerMissing(ctx context.Context, g *ir.Graph, s pkg.Me
 		if match {
 			sel := ir.Selection{Known: true}
 			if !missing.Composite {
-				sel.Receiver = ir.Type{Symbol: g.Index.SymbolOf(owner).ID, Confidence: ir.Constrained}
+				sel.Receiver = ir.Type{Symbol: g.SymbolOf(owner).ID, Confidence: ir.Constrained}
 			}
 			g.Selections[at] = sel
 		}
@@ -217,7 +217,7 @@ func (l *memberLowering) lowerReceiverType(g *ir.Graph, s pkg.MemberSite, at ir.
 		if !found {
 			return nil
 		}
-		t = ir.Type{Symbol: g.Index.SymbolOf(ref).ID, Confidence: ir.Constrained}
+		t = ir.Type{Symbol: g.SymbolOf(ref).ID, Confidence: ir.Constrained}
 	default:
 		return nil
 	}

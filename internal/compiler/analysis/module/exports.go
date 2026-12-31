@@ -5,7 +5,7 @@ import "github.com/compforge/codegraph/internal/ir"
 // ForwardExport uses the defining document's resolved targets and confidence.
 // A namespace export retains its own source item without flattening members.
 func (r Rules) ForwardExport(g *ir.Graph, key ir.ExportKey, site ir.ImportSite, typeOnly bool, limit int) error {
-	ns := &NamespaceIndex{g.Index, r.Policy}
+	ns := &NamespaceIndex{g, r.Policy}
 	f := ns.Files[key.Path]
 	imp := f.Imports[site.Import]
 	binding := imp.Bindings[site.Binding]
@@ -22,7 +22,7 @@ func (r Rules) ForwardExport(g *ir.Graph, key ir.ExportKey, site ir.ImportSite, 
 			rule.Boundary = ir.ExportOpaque
 		case row.Status == ir.ModuleExternal:
 			rule.Boundary = ir.ExportExternal
-			if e, ok := ns.Resolution.External[f.Path].(*externalUses); ok && e.environment.Modules != nil {
+			if e, ok := ns.Scope.Resolution.External[f.Path].(*externalUses); ok && e.environment.Modules != nil {
 				rule.External = ir.ExternalSymbol{Module: imp.Path, Name: binding.Name}
 			}
 		default:

@@ -40,11 +40,11 @@ func TestLinkExportRoutes(t *testing.T) {
 		if err := LinkExports(t.Context(), g, 50); err != nil {
 			t.Fatal(err)
 		}
-		b := g.Index.Exports[ir.ExportKey{Path: "b", Name: "load"}]
+		b := g.Exports[ir.ExportKey{Path: "b", Name: "load"}]
 		if len(b.Values) != 1 || b.Values[0].Ref != impl || b.Values[0].Confidence != ir.Exact || len(b.Items) != 1 || b.Items[0].Ref != ir.ExportItemRef("api", 0) {
 			t.Fatalf("linked: %+v", b)
 		}
-		types := g.Index.Exports[ir.ExportKey{Path: "types", Name: "load"}]
+		types := g.Exports[ir.ExportKey{Path: "types", Name: "load"}]
 		if len(types.Values) != 0 || len(types.Declarations) != 1 || types.Declarations[0].Ref != impl {
 			t.Fatalf("type boundary: %+v", types)
 		}
@@ -63,10 +63,10 @@ func TestExportBudget(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := LinkExports(ctx, g, 10); !errors.Is(err, context.Canceled) || g.Index.Exports != nil {
+	if err := LinkExports(ctx, g, 10); !errors.Is(err, context.Canceled) || g.Exports != nil {
 		t.Fatal(err)
 	}
-	if err := LinkExports(t.Context(), g, 2); !errors.Is(err, ir.ErrEvidenceLimit) || g.Index.Exports != nil {
+	if err := LinkExports(t.Context(), g, 2); !errors.Is(err, ir.ErrEvidenceLimit) || g.Exports != nil {
 		t.Fatal(err)
 	}
 }
@@ -96,14 +96,14 @@ func TestExportStrengtheningAtEvidenceLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := LinkExports(t.Context(), g, limit-1); !errors.Is(err, ir.ErrEvidenceLimit) || g.Index.Exports != nil || g.ProofCount() != len(rules) {
+	if err := LinkExports(t.Context(), g, limit-1); !errors.Is(err, ir.ErrEvidenceLimit) || g.Exports != nil || g.ProofCount() != len(rules) {
 		t.Fatal(err, g.ProofCount())
 	}
 	if err := LinkExports(t.Context(), g, limit); err != nil {
 		t.Fatal(err)
 	}
 	want := []ir.BindingTarget{{Ref: first, Confidence: ir.Constrained}, {Ref: second, Confidence: ir.Constrained}}
-	if got := g.Index.Exports[api].Types; !slices.Equal(got, want) || g.ProofCount() != limit {
+	if got := g.Exports[api].Types; !slices.Equal(got, want) || g.ProofCount() != limit {
 		t.Fatalf("types=%v proofs=%d", got, g.ProofCount())
 	}
 }
@@ -123,14 +123,14 @@ func TestExportBoundaries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := LinkExports(t.Context(), g, 7); !errors.Is(err, ir.ErrEvidenceLimit) || g.Index.Exports != nil {
+	if err := LinkExports(t.Context(), g, 7); !errors.Is(err, ir.ErrEvidenceLimit) || g.Exports != nil {
 		t.Fatal(err)
 	}
 	if err := LinkExports(t.Context(), g, 8); err != nil {
 		t.Fatal(err)
 	}
 	for _, k := range []ir.ExportKey{key, alias} {
-		b := g.Index.Exports[k]
+		b := g.Exports[k]
 		if b.Boundary != ir.ExportExternal|ir.ExportUnavailable || len(b.Declarations) != 0 || len(b.Items) != 0 {
 			t.Errorf("%+v: %+v", k, b)
 		}
@@ -158,10 +158,10 @@ func TestExternalExportPaths(t *testing.T) {
 	}
 	restricted := original
 	restricted.TypeOnly = true
-	if got := g.Index.Exports[alias]; !slices.Equal(got.External, []ir.ExternalSymbol{restricted}) || len(got.Declarations) != 0 {
+	if got := g.Exports[alias]; !slices.Equal(got.External, []ir.ExternalSymbol{restricted}) || len(got.Declarations) != 0 {
 		t.Fatal(got)
 	}
-	if got := g.Index.Exports[source].External; !slices.Equal(got, []ir.ExternalSymbol{original, restricted}) {
+	if got := g.Exports[source].External; !slices.Equal(got, []ir.ExternalSymbol{original, restricted}) {
 		t.Fatal(got)
 	}
 }

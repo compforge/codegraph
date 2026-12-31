@@ -161,7 +161,7 @@ func (f *ControlFlow) Access(at int, variable FlowVariable, site Span, kind Acce
 }
 
 func (g *Graph) ChargeFlow(n int) error {
-	if limit := g.Index.limits.FlowSteps; limit > 0 && n > limit-g.FlowSteps {
+	if limit := g.limits.FlowSteps; limit > 0 && n > limit-g.FlowSteps {
 		return &LimitError{"FlowSteps", g.FlowSteps, n, limit}
 	}
 	g.FlowSteps += n

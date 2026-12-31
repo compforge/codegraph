@@ -111,7 +111,7 @@ func (b *Batch) Add(facts ...Facts) error {
 		}
 		old, ok := staged[raw.Path]
 		if !ok {
-			old, ok = b.sources.Index.Files[raw.Path]
+			old, ok = b.sources.Files[raw.Path]
 		}
 		if ok {
 			if !doc.matches(old) {
@@ -123,7 +123,7 @@ func (b *Batch) Add(facts ...Facts) error {
 			excluded[raw.Path] = pkg.Diagnostic{Code: "excluded_material", Message: reason, Subject: pkg.DocumentSubject, Location: emission.Location(raw.SourceFile(), ir.Span{End: len(raw.Source)})}
 			continue
 		}
-		if doc.size() > b.opts.MaxDocumentBytes || len(b.sources.Index.Files)+len(staged) >= b.opts.MaxDocuments || doc.size() > b.opts.MaxSourceBytes-total {
+		if doc.size() > b.opts.MaxDocumentBytes || len(b.sources.Files)+len(staged) >= b.opts.MaxDocuments || doc.size() > b.opts.MaxSourceBytes-total {
 			return fmt.Errorf("%w: %s", ErrBuildBudget, raw.Path)
 		}
 		// Apply material policy to externally extracted facts before they
@@ -136,7 +136,7 @@ func (b *Batch) Add(facts ...Facts) error {
 	}
 	for name, f := range staged {
 		link := f.Gitlink != "" || f.Symlink != ""
-		if err := checkBoundary(b.sources.Index.Files, name, link); err != nil {
+		if err := checkBoundary(b.sources.Files, name, link); err != nil {
 			return err
 		}
 		if err := checkBoundary(staged, name, link); err != nil {
@@ -205,7 +205,7 @@ func (b *Batch) AddFailure(doc Document, failure error) error {
 	defer b.buildMu.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, ok := b.sources.Index.Files[doc.Path]; ok {
+	if _, ok := b.sources.Files[doc.Path]; ok {
 		return fmt.Errorf("facts already admitted for %s", doc.Path)
 	}
 	if !b.allowed(doc.Path) {

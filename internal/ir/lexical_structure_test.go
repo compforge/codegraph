@@ -18,7 +18,7 @@ func TestRejectInvalidLexicalParents(t *testing.T) {
 		}
 		g := NewSources(AnalysisScope{})
 		g.AddDocument(Facts{Path: "a.ts", Declarations: decls})
-		if err := g.ForkSources().Index.DeclareSources(t.Context()); err == nil || len(g.Index.Edges) != 0 {
+		if err := g.ForkSources().DeclareSources(t.Context()); err == nil || len(g.Edges) != 0 {
 			t.Fatal("accepted invalid lexical parent", decls)
 		}
 	}
@@ -29,7 +29,7 @@ func TestRejectInvalidLexicalParents(t *testing.T) {
 func TestLiteralPropertyIdentity(t *testing.T) {
 	const src = "function f(){return {x:1,y:2}}"
 	f := Facts{Path: "a.ts", Source: []byte(src), Declarations: []Declaration{{Name: "f", Parent: -1, Span: Span{End: len(src)}}}}
-	x := NewGraph(NewAnalysisScope(map[string]Facts{f.Path: f}), Limits{Entities: 3, Relations: 2}).Index
+	x := NewGraph(NewAnalysisScope(map[string]Facts{f.Path: f}), Limits{Entities: 3, Relations: 2})
 	site := PropertySite{SourceLocation: SourceLocation{Path: f.Path, Span: Span{Start: 21, End: 24}}, Key: Span{Start: 21, End: 22}}
 	key := x.LiteralProperty(site, "x")
 	if key.IsDeclaration() || key.Path != f.Path || x.LiteralProperty(site, "x") != key || x.Err() != nil {

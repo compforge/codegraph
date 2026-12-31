@@ -26,12 +26,12 @@ func (g *Result) View(ctx context.Context) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	v := View{imports: g.Index.imports, EmitIndex: index, groups: g.Index.groups, bindings: g.Bindings, uses: g.Uses, recordedFindings: g.recordedFindings}
+	v := View{imports: g.imports, EmitIndex: index, groups: g.groups, bindings: g.Bindings, uses: g.Uses, recordedFindings: g.recordedFindings}
 	if len(v.groups) == 0 {
 		return v, nil
 	}
 	v.declarationGroups = make(map[string][][]int)
-	for path, f := range g.Index.Files {
+	for path, f := range g.Files {
 		if err := ctx.Err(); err != nil {
 			return View{}, err
 		}

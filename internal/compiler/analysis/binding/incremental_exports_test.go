@@ -48,17 +48,17 @@ func TestIncrementalExports(t *testing.T) {
 		if err := LinkExports(t.Context(), g, cost); err != nil {
 			t.Fatal(err)
 		}
-		if g.Remaining(cost) != 0 || !reflect.DeepEqual(g.Index.Exports, cold.Index.Exports) {
-			t.Fatalf("different incremental exports or budget for %v: got %+v want %+v", rules, g.Index.Exports, cold.Index.Exports)
+		if g.Remaining(cost) != 0 || !reflect.DeepEqual(g.Exports, cold.Exports) {
+			t.Fatalf("different incremental exports or budget for %v: got %+v want %+v", rules, g.Exports, cold.Exports)
 		}
 		if len(rules) > 0 {
-			next := g.Index.Exports[key("stable")].Values
+			next := g.Exports[key("stable")].Values
 			if stable != nil && &stable[0] != &next[0] {
 				t.Fatal("unrelated binding rebuilt")
 			}
 			stable = next
 		}
-		if api := g.Index.Exports[key("api")]; api != nil {
+		if api := g.Exports[key("api")]; api != nil {
 			return *api
 		}
 		return ir.ExportBinding{}
@@ -192,11 +192,11 @@ func TestNamedExportInvalidation(t *testing.T) {
 		if err := LinkExports(t.Context(), g, budget); err != nil {
 			t.Fatal(err)
 		}
-		if g.Remaining(budget) != 0 || !reflect.DeepEqual(g.Index.Exports, cold.Index.Exports) {
+		if g.Remaining(budget) != 0 || !reflect.DeepEqual(g.Exports, cold.Exports) {
 			t.Fatalf("different budget or bindings for %v", sources)
 		}
 		for _, k := range []ir.ExportKey{order, purchase} {
-			if previous != nil && g.Index.Exports[k] != previous[k] {
+			if previous != nil && g.Exports[k] != previous[k] {
 				t.Fatalf("rebuilt unrelated %v when User changed", k)
 			}
 		}
@@ -222,7 +222,7 @@ func TestExportReuseBudget(t *testing.T) {
 		if err := LinkExports(t.Context(), g, cost-1); !errors.Is(err, ir.ErrEvidenceLimit) {
 			t.Fatal(err)
 		}
-		if g.Index.Exports != nil || !reflect.DeepEqual(state.Bindings, initial.Index.Exports) || len(state.Rules) != 1 {
+		if g.Exports != nil || !reflect.DeepEqual(state.Bindings, initial.Exports) || len(state.Rules) != 1 {
 			t.Fatal("failed solve committed partial results")
 		}
 		if err := LinkExports(t.Context(), g, cost); err != nil || g.Remaining(cost) != 0 {

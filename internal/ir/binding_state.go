@@ -88,7 +88,7 @@ func (r Reference) Space() BindingSpace {
 	return ValueSpace
 }
 
-func (x *Index) TargetState(targets []BindingTarget) MatchState {
+func (x *Result) TargetState(targets []BindingTarget) MatchState {
 	if len(targets) == 0 {
 		return Unresolved
 	}

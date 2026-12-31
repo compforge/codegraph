@@ -47,7 +47,7 @@ func TestReachingDefinitions(t *testing.T) {
 			} else if !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
-			result, ok := g.Index.Reaching["file"]
+			result, ok := g.Reaching["file"]
 			if tc.want != nil {
 				if ok {
 					t.Fatal("partial definitions installed")
@@ -83,7 +83,7 @@ func TestReachingFixedPoint(t *testing.T) {
 	if err := solveDefinitions(t.Context(), g, "app", flow, 2); err != nil {
 		t.Fatal(err)
 	}
-	got := g.Index.Reaching["app"]
+	got := g.Reaching["app"]
 	if !got.NoNormalExit || !slices.Equal(got.Uses[read].Sites, []ir.Span{first, second}) || g.ProofCount() != 2 {
 		t.Fatalf("unexpected loop evidence: %+v, proofs=%d", got, g.ProofCount())
 	}
@@ -140,10 +140,10 @@ func TestIndependentDefinitions(t *testing.T) {
 	if got := g.ValueSources(ir.SourceLocation{Path: path, Span: outer}); !slices.Equal(got, []ir.Span{rhs}) {
 		t.Fatalf("outer sources = %v", got)
 	}
-	if got := g.Index.Reaching[path].Uses[deferred]; !got.MayBeUnbound || len(got.Sites) != 0 {
+	if got := g.Reaching[path].Uses[deferred]; !got.MayBeUnbound || len(got.Sites) != 0 {
 		t.Fatalf("independent entry inherited an outer definition: %+v", got)
 	}
-	if got := g.Index.Reaching[path].Uses[read]; got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{local}) {
+	if got := g.Reaching[path].Uses[read]; got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{local}) {
 		t.Fatalf("local definitions = %+v", got)
 	}
 	// Exhaust the budget on the last propagation step.
@@ -151,8 +151,8 @@ func TestIndependentDefinitions(t *testing.T) {
 
 	var limit *ir.LimitError
 	err := solveDefinitions(t.Context(), bounded, path, cfg, 2)
-	if !errors.As(err, &limit) || limit.Resource != "FlowSteps" || len(bounded.Index.Reaching) != 0 {
-		t.Fatalf("partial definitions on exhaustion: %v, %v", err, bounded.Index.Reaching)
+	if !errors.As(err, &limit) || limit.Resource != "FlowSteps" || len(bounded.Reaching) != 0 {
+		t.Fatalf("partial definitions on exhaustion: %v, %v", err, bounded.Reaching)
 	}
 	exposed, err := exposedReads(g, cfg)
 	if err != nil || !exposed[x] || exposed[y] {
@@ -181,15 +181,15 @@ func TestReachingSiblingInputs(t *testing.T) {
 	if err := solveDefinitions(t.Context(), g, "file", flow, 1); err != nil {
 		t.Fatal(err)
 	}
-	got := g.Index.Reaching["file"].Uses[read]
+	got := g.Reaching["file"].Uses[read]
 	if g.FlowSteps != 15 || got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{original}) {
 		t.Fatalf("right branch: %+v, steps=%d", got, g.FlowSteps)
 	}
 	bounded := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: 14})
 	var limit *ir.LimitError
 	err := solveDefinitions(t.Context(), bounded, "file", flow, 1)
-	if !errors.As(err, &limit) || limit.Resource != "FlowSteps" || len(bounded.Index.Reaching) != 0 {
-		t.Fatalf("partial result after replay budget failure: %v, %v", err, bounded.Index.Reaching)
+	if !errors.As(err, &limit) || limit.Resource != "FlowSteps" || len(bounded.Reaching) != 0 {
+		t.Fatalf("partial result after replay budget failure: %v, %v", err, bounded.Reaching)
 	}
 }
 
@@ -210,7 +210,7 @@ func TestReadOnlyFlowJoin(t *testing.T) {
 	if err := solveDefinitions(t.Context(), g, "file", flow, 1); err != nil {
 		t.Fatal(err)
 	}
-	if got := g.Index.Reaching["file"].Uses[read]; got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{store}) {
+	if got := g.Reaching["file"].Uses[read]; got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{store}) {
 		t.Fatal(got)
 	}
 }
@@ -233,7 +233,7 @@ func TestReachingSharedJoin(t *testing.T) {
 	if err := solveDefinitions(t.Context(), g, "file", flow, 3); err != nil {
 		t.Fatal(err)
 	}
-	uses := g.Index.Reaching["file"].Uses
+	uses := g.Reaching["file"].Uses
 	if !slices.Equal(uses[before].Sites, []ir.Span{first}) || !slices.Equal(uses[after].Sites, []ir.Span{first, second}) {
 		t.Fatal(uses)
 	}
@@ -250,7 +250,7 @@ func TestDefinitionLifetime(t *testing.T) {
 	}
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f, "b": f}), ir.Limits{})
 	ref := ir.DeclarationRef("a", 0)
-	if err := g.Index.DeclareSources(t.Context()); err != nil {
+	if err := g.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	var visited []string
@@ -265,15 +265,15 @@ func TestDefinitionLifetime(t *testing.T) {
 		return nil
 	}}
 	paths := []string{"a", "b", "a"}
-	if err := pass.Run(t.Context(), g, paths, 10); !errors.Is(err, ir.ErrEvidenceLimit) || g.Index.Nodes[ref].Summary != nil || len(g.Preparation.InlineSummaries) != 0 || len(g.Index.Reaching) != 0 {
+	if err := pass.Run(t.Context(), g, paths, 10); !errors.Is(err, ir.ErrEvidenceLimit) || g.Nodes[ref].Summary != nil || len(g.Preparation.InlineSummaries) != 0 || len(g.Reaching) != 0 {
 		t.Fatalf("failed refinement leaked results: %v", err)
 	}
 	charged := g.FlowSteps
 	if err := pass.Run(t.Context(), g, paths, 10); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(visited, []string{"a", "a", "b"}) || len(g.Preparation.GuardFlows) != 0 || len(g.Index.Reaching) != 2 || !slices.Equal(g.Index.Nodes[ref].Summary.SynchronousReturns(), []ir.Span{result}) {
-		t.Fatalf("unexpected lifetime: %v %+v", visited, g.Index.Nodes[ref].Summary)
+	if !slices.Equal(visited, []string{"a", "a", "b"}) || len(g.Preparation.GuardFlows) != 0 || len(g.Reaching) != 2 || !slices.Equal(g.Nodes[ref].Summary.SynchronousReturns(), []ir.Span{result}) {
+		t.Fatalf("unexpected lifetime: %v %+v", visited, g.Nodes[ref].Summary)
 	}
 	if charged == 0 || g.FlowSteps <= charged {
 		t.Fatal("rebuilding lost the original flow charge")
@@ -302,12 +302,12 @@ func TestIncrementalDefinitions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sites := initial.Index.Reaching["a"].Uses[read].Sites
+	sites := initial.Reaching["a"].Uses[read].Sites
 	if !slices.Equal(sites, []ir.Span{first}) {
 		t.Fatalf("initial %v", sites)
 	}
 	next, err := run(false, initial.FlowSteps, 1)
-	if err != nil || next.FlowSteps != initial.FlowSteps || next.Remaining(1) != 0 || &next.Index.Reaching["a"].Uses[read].Sites[0] != &sites[0] {
+	if err != nil || next.FlowSteps != initial.FlowSteps || next.Remaining(1) != 0 || &next.Reaching["a"].Uses[read].Sites[0] != &sites[0] {
 		t.Fatal("fixed point was not shared or charged", err)
 	}
 	if _, err := run(false, initial.FlowSteps-1, 1); err == nil {
@@ -317,11 +317,11 @@ func TestIncrementalDefinitions(t *testing.T) {
 		t.Fatal("reuse bypassed evidence limit", err)
 	}
 	changed, err := run(true, 100, 1)
-	if err != nil || !slices.Equal(changed.Index.Reaching["a"].Uses[read].Sites, []ir.Span{call}) {
+	if err != nil || !slices.Equal(changed.Reaching["a"].Uses[read].Sites, []ir.Span{call}) {
 		t.Fatal("stale result after setter appeared", err)
 	}
 	restored, err := run(false, 100, 1)
-	if err != nil || !slices.Equal(restored.Index.Reaching["a"].Uses[read].Sites, []ir.Span{first}) {
+	if err != nil || !slices.Equal(restored.Reaching["a"].Uses[read].Sites, []ir.Span{first}) {
 		t.Fatal("stale result after setter disappeared", err)
 	}
 }

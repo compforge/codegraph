@@ -16,10 +16,10 @@ import (
 func moduleGraph(t testing.TB, scope ir.AnalysisScope) *ir.Graph {
 	t.Helper()
 	g := ir.NewGraph(scope, ir.Limits{})
-	if err := g.Index.DeclareSources(t.Context()); err != nil {
+	if err := g.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Index.PrepareImports(t.Context()); err != nil {
+	if err := g.PrepareImports(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	return g
@@ -53,24 +53,23 @@ func TestStatementResolutionLifetime(t *testing.T) {
 		if err := rules.ModuleTargets(t.Context(), g, []string{f.Path}, 1); err != nil {
 			t.Fatal(err)
 		}
-		x := g.Index
-		row := x.ModuleResolution(f.Path, 0)
-		dynamic := x.ModuleResolution(f.Path, 1)
+		row := g.ModuleResolution(f.Path, 0)
+		dynamic := g.ModuleResolution(f.Path, 1)
 		if policy.resolutions != 1 || !slices.Equal(row.Match().Documents, []string{"lib.ts"}) ||
 			dynamic.Status != ir.ModuleDynamic || len(dynamic.Match().Documents) != 0 {
 			t.Fatalf("lookups=%d static=%v dynamic=%v", policy.resolutions, row.Match(), dynamic.Match())
 		}
-		items := x.ModuleItems[f.Path]
+		items := g.ModuleItems[f.Path]
 		if len(row.Failures) != 0 {
 			t.Fatal("name failure leaked from the previous batch")
 		}
-		x.RecordImportBinding(items[1].Ref, ir.BoundImport{}, "export_not_bound")
+		g.RecordImportBinding(items[1].Ref, ir.BoundImport{}, "export_not_bound")
 		g.FinishPreparation()
 		if len(row.Match().Documents) != 0 || row.Failures[1].Name != "bar" || row.Status != ir.ModuleResolved {
 			t.Fatalf("unexpected retained resolution: %+v", row)
 		}
 		for _, item := range items[:2] {
-			if x.Nodes[item.Ref].Binding.ModuleStatus() != ir.ModuleResolved {
+			if g.Nodes[item.Ref].Binding.ModuleStatus() != ir.ModuleResolved {
 				t.Fatal("lost module decision", item.Ref)
 			}
 		}
@@ -92,11 +91,11 @@ func TestIncrementalModuleTargets(t *testing.T) {
 	cache := &ir.ModuleCache{MayAdmit: func(name string) bool {
 		return name == "lib.js" || name == "util.ts" || name == "dep" || name == "util.js"
 	}}
-	run := func(ctx context.Context, limit int) (*ir.Index, error) {
+	run := func(ctx context.Context, limit int) (*ir.Graph, error) {
 		g := moduleGraph(t, ir.NewAnalysisScope(files))
 		g.Preparation.Incremental.Modules = cache
 		err := rules.ModuleTargets(ctx, g, []string{source}, limit)
-		return g.Index, err
+		return g, err
 	}
 	check := func(count int, lib string, util, links []string) {
 		t.Helper()
@@ -150,7 +149,7 @@ func TestModuleLookupInputs(t *testing.T) {
 		if err := rules.ModuleTargets(t.Context(), g, []string{f.Path}, 10); err != nil {
 			t.Fatal(err)
 		}
-		if got := g.Index.ModuleResolution(f.Path, 0).Match().Documents; !slices.Equal(got, want) || policy.resolutions != lookups {
+		if got := g.ModuleResolution(f.Path, 0).Match().Documents; !slices.Equal(got, want) || policy.resolutions != lookups {
 			t.Fatalf("matched %v after %d lookups, want %v after %d", got, policy.resolutions, want, lookups)
 		}
 	}

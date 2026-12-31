@@ -15,7 +15,7 @@ import (
 // passes can append unrelated edges without moving the original edge IDs.
 // +link=component://docs/frontend/go.md#声明与组织
 type packageIndex struct {
-	*ir.Index
+	*ir.Graph
 	contributions map[Ref][]int
 	imports       map[Ref][]int
 	byFile        map[string]map[string][]string

@@ -37,7 +37,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				g.RecordUseFinding(u, ir.Finding{
 					Resolution: u.Resolution, Path: path, Span: c.Span, Code: code,
 					Reference: name, Relation: string(pkg.Calls), Reason: reason,
-					ImportFailure: importFailure(g.Index, u.Direct, reason),
+					ImportFailure: importFailure(g, u.Direct, reason),
 				})
 			}
 		}
@@ -84,20 +84,20 @@ func reference(g *ir.Graph, f ir.Facts, i int, site ir.ReferenceInput, rules ir.
 	if b != nil && b.Reason == "dynamic_receiver" {
 		status, code = pkg.StatusDynamic, "dynamic_reference"
 	}
-	u.Resolve(g.Index, origin, status)
+	u.Resolve(g, origin, status)
 	// A dispatch target cannot by itself explain an unresolved lexical binding.
 	if b != nil && b.State == ir.Unresolved && !origin.OutsideRepository() && (call == nil || call.FindingID == 0) {
 		g.RecordUseFinding(&u, ir.Finding{
 			Resolution: u.Resolution, Path: f.Path, Span: r.Span, Code: code,
 			Reference: r.Name, Relation: string(r.UseKind()), Reason: b.Reason,
-			ImportFailure: importFailure(g.Index, u.Direct, b.Reason),
+			ImportFailure: importFailure(g, u.Direct, b.Reason),
 		})
 	}
 	use := g.AddUse(f.Path, u)
 	if rules.TypeOnlyDeclarations && (use.Form == ir.NameUse || use.Form == ir.CompositeKeyUse) && g.Plan.NeedsRole(use) {
 		for i := range use.Bindings {
 			b := &use.Bindings[i]
-			if b.Roles == 0 && g.Index.Nodes[b.Target].IsType() {
+			if b.Roles == 0 && g.Nodes[b.Target].IsType() {
 				b.Roles = ir.RoleType
 			}
 		}
@@ -107,11 +107,11 @@ func reference(g *ir.Graph, f ir.Facts, i int, site ir.ReferenceInput, rules ir.
 
 // +spec=Propagate an import failure only along a unique direct source binding.
 // +why=Shadowing, member access and multiple reaching imports can change the target.
-func importFailure(index *ir.Index, direct *ir.Ref, reason string) string {
+func importFailure(g *ir.Graph, direct *ir.Ref, reason string) string {
 	if direct == nil || reason != "import_target_unknown" {
 		return ""
 	}
-	return index.Nodes[*direct].ImportFailure()
+	return g.Nodes[*direct].ImportFailure()
 }
 
 // Syntax, language binding and dispatch can already establish some roles.

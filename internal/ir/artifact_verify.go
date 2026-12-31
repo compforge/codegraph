@@ -11,14 +11,13 @@ import (
 // Loaded records have not passed through the producers that normally guarantee
 // valid source ranges and table indexes. Check them before exposing the View.
 func (g *Result) verifyArtifact(ctx context.Context) error {
-	x := g.Index
 	directories := make(map[Ref]bool)
-	for path, f := range x.Files {
+	for path, f := range g.Files {
 		for dir := range Ancestors(path) {
 			if directories[dir] {
 				break
 			}
-			if x.Nodes[dir].NodeKind != pkg.DirectoryNodeKind {
+			if g.Nodes[dir].NodeKind != pkg.DirectoryNodeKind {
 				return fmt.Errorf("%s: missing directory %q", path, dir.Path)
 			}
 			directories[dir] = true
@@ -26,11 +25,11 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if e, ok := x.Nodes[DocumentRef(path)]; !ok || e.NodeKind != pkg.DocumentNodeKind {
+		if e, ok := g.Nodes[DocumentRef(path)]; !ok || e.NodeKind != pkg.DocumentNodeKind {
 			return fmt.Errorf("%s: missing document", path)
 		}
 		for i := range f.Declarations {
-			if _, ok := x.Nodes[DeclarationRef(path, i)]; !ok {
+			if _, ok := g.Nodes[DeclarationRef(path, i)]; !ok {
 				return fmt.Errorf("%s: missing declaration %d", path, i)
 			}
 		}
@@ -70,18 +69,18 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 					(b.Roles&RoleDecorator != 0 && u.Form != pkg.Decorates) {
 					return fmt.Errorf("%s: invalid roles for use %d", path, u.Ordinal)
 				}
-				if !x.validLocation(b.Location) || !b.Confidence.Valid() {
+				if !g.validLocation(b.Location) || !b.Confidence.Valid() {
 					return fmt.Errorf("%s: invalid proof for use %d", path, u.Ordinal)
 				}
 			}
 		}
-		for _, o := range x.Occurrences[path] {
-			if err := x.verifyOccurrence(&f, o); err != nil {
+		for _, o := range g.Occurrences[path] {
+			if err := g.verifyOccurrence(&f, o); err != nil {
 				return fmt.Errorf("%s: %s occurrence %d: %w", path, o.Kind, o.Ordinal, err)
 			}
 		}
 	}
-	for _, e := range x.Nodes {
+	for _, e := range g.Nodes {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -89,7 +88,7 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 			if !directories[e.Ref] || e.NodeKind != pkg.DirectoryNodeKind || e.Location != nil || e.Name != path.Base(e.Ref.Path) {
 				return fmt.Errorf("invalid directory %+v", e.Ref)
 			}
-		} else if !x.validRef(e.Ref) || !e.NodeKind.IsPublic() || !x.validLocation(e.Location) || !x.validLocation(e.NameLocation) || !x.validLocation(e.SignatureLocation) {
+		} else if !g.validRef(e.Ref) || !e.NodeKind.IsPublic() || !g.validLocation(e.Location) || !g.validLocation(e.NameLocation) || !g.validLocation(e.SignatureLocation) {
 			return fmt.Errorf("invalid entity %+v", e.Ref)
 		}
 		if s := e.Summary; s != nil {
@@ -97,30 +96,30 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 				return fmt.Errorf("function summary without callable declaration: %+v", e.Ref)
 			}
 			for _, at := range s.Returns {
-				if at.Start >= at.End || !inSource(at, x.Files[e.Ref.Path].Source) {
+				if at.Start >= at.End || !inSource(at, g.Files[e.Ref.Path].Source) {
 					return fmt.Errorf("invalid return %v for %+v", at, e.Ref)
 				}
 			}
 		}
 		for _, c := range e.Comments {
-			if e.Location == nil || !inSource(c.Span, x.Files[e.Location.Path].Source) {
+			if e.Location == nil || !inSource(c.Span, g.Files[e.Location.Path].Source) {
 				return fmt.Errorf("invalid comment for %+v", e.Ref)
 			}
 		}
 		for _, d := range e.Documentation {
-			if e.Location == nil || !inSource(d.Span, x.Files[e.Location.Path].Source) {
+			if e.Location == nil || !inSource(d.Span, g.Files[e.Location.Path].Source) {
 				return fmt.Errorf("invalid documentation for %+v", e.Ref)
 			}
 		}
 	}
-	for i, e := range x.Edges {
+	for i, e := range g.Edges {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if e.Level != "" && e.Level.Validate() != nil {
 			return fmt.Errorf("invalid edge level %q at %d", e.Level, i)
 		}
-		if !x.validLocation(&SourceLocation{e.Path, e.Span}) || !e.RelationKind.IsPublic() && e.RelationKind != DecoratorBinding {
+		if !g.validLocation(&SourceLocation{e.Path, e.Span}) || !e.RelationKind.IsPublic() && e.RelationKind != DecoratorBinding {
 			return fmt.Errorf("invalid edge %d at %s", i, e.Path)
 		}
 		var strongest Confidence
@@ -133,7 +132,7 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 				}
 				seen[key] = true
 			}
-			if !x.validLocation(proof.Location) || !proof.Confidence.Valid() {
+			if !g.validLocation(proof.Location) || !proof.Confidence.Valid() {
 				return fmt.Errorf("invalid evidence for edge %d", i)
 			}
 			strongest = strongest.Stronger(proof.Confidence)
@@ -143,7 +142,7 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 		}
 	}
 	for i, finding := range g.recordedFindings {
-		if !x.validLocation(&SourceLocation{finding.Path, finding.Span}) {
+		if !g.validLocation(&SourceLocation{finding.Path, finding.Span}) {
 			return fmt.Errorf("invalid finding %d at %s", i+1, finding.Path)
 		}
 	}
@@ -151,7 +150,6 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 }
 
 func (g *Result) verifyReferences(ctx context.Context) error {
-	x := g.Index
 	for _, b := range g.Bindings {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -159,11 +157,11 @@ func (g *Result) verifyReferences(ctx context.Context) error {
 		if b.Origin != "" && (!b.Origin.OutsideRepository() || len(b.Targets) != 0) {
 			return fmt.Errorf("%s: inconsistent reference origin %q", b.Path, b.Origin)
 		}
-		if b.Reference < 0 || b.Reference >= len(x.Files[b.Path].References) {
+		if b.Reference < 0 || b.Reference >= len(g.Files[b.Path].References) {
 			return fmt.Errorf("%s: invalid binding ordinal %d", b.Path, b.Reference)
 		}
 		for _, t := range b.Targets {
-			if _, ok := x.Nodes[t.Ref]; !ok || !t.Confidence.Valid() {
+			if _, ok := g.Nodes[t.Ref]; !ok || !t.Confidence.Valid() {
 				return fmt.Errorf("%s: invalid binding target %+v", b.Path, t.Ref)
 			}
 		}
@@ -175,7 +173,7 @@ func inSource(span Span, source []byte) bool {
 	return span.Start >= 0 && span.End >= span.Start && span.End <= len(source)
 }
 
-func (x *Index) validLocation(loc *SourceLocation) bool {
+func (x *Result) validLocation(loc *SourceLocation) bool {
 	if loc == nil {
 		return true
 	}
@@ -183,7 +181,7 @@ func (x *Index) validLocation(loc *SourceLocation) bool {
 	return ok && inSource(loc.Span, f.Source)
 }
 
-func (x *Index) validRef(ref Ref) bool {
+func (x *Result) validRef(ref Ref) bool {
 	f, ok := x.Files[ref.Path]
 	switch ref.Provenance {
 	case documentNode:
@@ -196,7 +194,7 @@ func (x *Index) validRef(ref Ref) bool {
 	return false
 }
 
-func (x *Index) verifyOccurrence(f *Facts, o Occurrence) error {
+func (x *Result) verifyOccurrence(f *Facts, o Occurrence) error {
 	if !o.validSyntax(f) || o.Kind.OccurrenceKind() == "" || (o.Kind == pkg.UsesResource) != (o.Form == pkg.UsesResource) || o.Owner < -1 || o.Owner >= len(f.Declarations) {
 		return fmt.Errorf("invalid syntax or owner")
 	}

@@ -69,7 +69,7 @@ func completeStruct(g *ir.Graph, owner ir.Ref, obj ir.ObjectLiteral) bool {
 	if decls[owner.Declaration].Kind != "struct" {
 		return false
 	}
-	ns := g.Index.Namespace(owner)
+	ns := g.Namespace(owner)
 	for name := range obj.Fields {
 		members := ns.Members(name)
 		if len(members) != 1 || !members[0].IsDeclaration() || members[0].Path != owner.Path {

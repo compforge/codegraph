@@ -31,7 +31,7 @@ func (pass DefinitionPass) Run(ctx context.Context, g *ir.Graph, paths []string,
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, ready := g.Index.Reaching[path]; ready {
+		if _, ready := g.Reaching[path]; ready {
 			continue
 		}
 		if len(g.Scope.Files[path].StructuredFlow) == 0 {
@@ -137,7 +137,7 @@ func (f *documentFlow) solve(ctx context.Context, limit int) error {
 		return err
 	}
 	cache[path] = ir.ReachingSolution{
-		Effects: f.effects, Result: g.Index.Reaching[path],
+		Effects: f.effects, Result: g.Reaching[path],
 		Steps: g.FlowSteps - before, Proofs: remaining - g.Remaining(limit),
 	}
 	return nil

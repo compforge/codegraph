@@ -44,8 +44,7 @@ type InterfaceSlot struct {
 }
 
 func (in *CheckedCallInputs) Validate(ctx context.Context, g *Graph) error {
-	x := g.Index
-	decl := func(r Ref) bool { return r.IsDeclaration() && x.validRef(r) }
+	decl := func(r Ref) bool { return r.IsDeclaration() && g.validRef(r) }
 	for _, plan := range g.Resolution.Inputs.Plans {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -58,13 +57,13 @@ func (in *CheckedCallInputs) Validate(ctx context.Context, g *Graph) error {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
-				if site.Ordinal < 0 || site.Ordinal >= len(x.Files[path].Calls) {
+				if site.Ordinal < 0 || site.Ordinal >= len(g.Files[path].Calls) {
 					return fmt.Errorf("%s: invalid call ordinal %d at site %d", path, site.Ordinal, i)
 				}
 				if site.Excluded {
 					continue
 				}
-				call := x.Files[path].Calls[site.Ordinal]
+				call := g.Files[path].Calls[site.Ordinal]
 				at := SourceLocation{Path: path, Span: call.Span}
 				if _, ok := in.Applications[at]; !ok {
 					return fmt.Errorf("missing checked application at %v", at)
@@ -86,14 +85,14 @@ func (in *CheckedCallInputs) Validate(ctx context.Context, g *Graph) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !x.validLocation(&at) {
+		if !g.validLocation(&at) {
 			return fmt.Errorf("invalid application at %v", at)
 		}
 		for _, selector := range app.Selectors {
 			if _, ok := in.MethodScopes[at.Path]; selector.Fallback != "" && !ok {
 				return fmt.Errorf("missing method scope at %v", at)
 			}
-			if !inSource(selector.At, x.Files[at.Path].Source) {
+			if !inSource(selector.At, g.Files[at.Path].Source) {
 				return fmt.Errorf("invalid selector at %v", at)
 			}
 		}
@@ -111,7 +110,7 @@ func (in *CheckedCallInputs) Validate(ctx context.Context, g *Graph) error {
 			return err
 		}
 		for at, r := range refs {
-			if !x.validLocation(&at) || !decl(r) {
+			if !g.validLocation(&at) || !decl(r) {
 				return fmt.Errorf("invalid field or literal type at %v", at)
 			}
 		}
@@ -120,7 +119,7 @@ func (in *CheckedCallInputs) Validate(ctx context.Context, g *Graph) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, ok := x.Files[path]; !ok || scope < 0 || scope >= len(in.ScopeFiles) {
+		if _, ok := g.Files[path]; !ok || scope < 0 || scope >= len(in.ScopeFiles) {
 			return fmt.Errorf("%s: invalid method scope %d", path, scope)
 		}
 	}
@@ -129,7 +128,7 @@ func (in *CheckedCallInputs) Validate(ctx context.Context, g *Graph) error {
 			return err
 		}
 		for _, p := range paths {
-			if _, ok := x.Files[p]; !ok {
+			if _, ok := g.Files[p]; !ok {
 				return fmt.Errorf("method scope %d: unknown document %q", scope, p)
 			}
 		}

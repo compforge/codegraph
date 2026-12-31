@@ -37,10 +37,10 @@ type CallWrite struct {
 }
 
 func (g *Graph) RecordReaching(path string, result ReachingDefinitions, proofs int) {
-	if g.Index.Reaching == nil {
-		g.Index.Reaching = make(map[string]ReachingDefinitions)
+	if g.Reaching == nil {
+		g.Reaching = make(map[string]ReachingDefinitions)
 	}
-	g.Index.Reaching[path] = result
+	g.Reaching[path] = result
 	g.proofs += proofs
 }
 
@@ -57,7 +57,7 @@ func (d DefinitionSet) Contains(b Binding) bool {
 // VisibleBindings first decides lexical ownership, then selects writes
 // within that execution. A deferred body cannot read its caller's state
 // at the point where the body was defined.
-func (x *Index) VisibleBindings(f Facts, name string, at Span, space BindingSpace) []Binding {
+func (x *Graph) VisibleBindings(f Facts, name string, at Span, space BindingSpace) []Binding {
 	if f.Lexical == nil {
 		return nil
 	}
@@ -65,7 +65,7 @@ func (x *Index) VisibleBindings(f Facts, name string, at Span, space BindingSpac
 }
 
 // ReachingBindings selects visible writes from a borrowed lexical lookup.
-func (x *Index) ReachingBindings(f Facts, name string, at Span, bs []Binding) []Binding {
+func (x *Graph) ReachingBindings(f Facts, name string, at Span, bs []Binding) []Binding {
 	reaching, tracked := x.Reaching[f.Path]
 	// A single declaration keeps its storage identity across writes.
 	// Its value consumers read Uses directly.

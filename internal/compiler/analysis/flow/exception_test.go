@@ -29,7 +29,7 @@ func TestExceptionReachingDefinitions(t *testing.T) {
 	if err := FindReachingDefinitions(t.Context(), g, paths, 100); err != nil {
 		t.Fatal(err)
 	}
-	defs := g.Index.Reaching["src"]
+	defs := g.Reaching["src"]
 	for site, want := range map[ir.Span][]ir.Span{
 		handler.Span: {a.Span, b.Span, c.Span},
 		cleanup.Span: {a.Span, b.Span, c.Span, d.Span},
@@ -69,13 +69,13 @@ func TestNormalCleanupSnapshot(t *testing.T) {
 		if jump == nil {
 			want++
 		}
-		if err := FindReachingDefinitions(t.Context(), g, paths, want-1); !errors.Is(err, ir.ErrEvidenceLimit) || len(g.Index.Reaching) > 0 {
+		if err := FindReachingDefinitions(t.Context(), g, paths, want-1); !errors.Is(err, ir.ErrEvidenceLimit) || len(g.Reaching) > 0 {
 			t.Fatal(jump, err)
 		}
 		if err := FindReachingDefinitions(t.Context(), g, paths, want); err != nil {
 			t.Fatal(jump, err)
 		}
-		snapshots := g.Index.Reaching["src"].Snapshots
+		snapshots := g.Reaching["src"].Snapshots
 		got, ok := snapshots[normal]
 		if !slices.Equal(snapshots[all].Sites, []ir.Span{first.Span, second.Span}) || ok != (jump == nil) || ok && (got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{second.Span})) {
 			t.Fatalf("jump=%+v snapshots=%+v", jump, snapshots)
@@ -106,13 +106,13 @@ func TestSharedReadSnapshots(t *testing.T) {
 		g := ir.NewGraph(scope, ir.Limits{})
 		g.Plan.DemandDriven = demand
 		paths := []string{"src"}
-		if err := FindReachingDefinitions(t.Context(), g, paths, 2); !errors.Is(err, ir.ErrEvidenceLimit) || len(g.Index.Reaching) != 0 {
-			t.Fatalf("partial snapshot with low budget: %v %+v", err, g.Index.Reaching)
+		if err := FindReachingDefinitions(t.Context(), g, paths, 2); !errors.Is(err, ir.ErrEvidenceLimit) || len(g.Reaching) != 0 {
+			t.Fatalf("partial snapshot with low budget: %v %+v", err, g.Reaching)
 		}
 		if err := FindReachingDefinitions(t.Context(), g, paths, 3); err != nil {
 			t.Fatal(err)
 		}
-		got := g.Index.Reaching["src"]
+		got := g.Reaching["src"]
 		if len(got.Uses) != 1 || !slices.Equal(got.Uses[site].Sites, []ir.Span{root}) ||
 			len(got.Snapshots) != 2 || got.Snapshots[a].MayBeUnbound || !slices.Equal(got.Snapshots[a].Sites, []ir.Span{first.Span}) ||
 			!got.Snapshots[b].MayBeUnbound || !slices.Equal(got.Snapshots[b].Sites, []ir.Span{second.Span}) || g.Remaining(3) != 0 {
@@ -160,7 +160,7 @@ func TestCallEffectReaching(t *testing.T) {
 			catchSites = append(catchSites, call.Span)
 			normalSite = call.Span
 		}
-		uses := g.Index.Reaching["src"].Uses
+		uses := g.Reaching["src"].Uses
 		if calls != 1 || uses[handler.Span].MayBeUnbound || uses[after.Span].MayBeUnbound ||
 			!slices.Equal(uses[handler.Span].Sites, catchSites) || !slices.Equal(uses[after.Span].Sites, []ir.Span{normalSite}) {
 			t.Fatalf("calls=%d uses=%v", calls, uses)

@@ -10,7 +10,7 @@ import (
 )
 
 // ContractEdge anchors the relation at the implementing name and its proof at the contract.
-func (x *Index) ContractEdge(source, target Ref, kind pkg.RelationKind, basis string, confidence Confidence) EdgeProof {
+func (x *Result) ContractEdge(source, target Ref, kind pkg.RelationKind, basis string, confidence Confidence) EdgeProof {
 	return EdgeProof{
 		Key:      EdgeKey{Source: source, Target: target, Kind: kind, Path: source.Path, Span: x.Files[source.Path].Declarations[source.Declaration].NameSpan},
 		Evidence: Evidence{Basis: basis, Confidence: confidence, Location: x.Nodes[target].NameLocation},
@@ -27,9 +27,10 @@ func (site UseSite) HeritageEdge(path string, span Span, target Ref) EdgeKey {
 // added later can have the same relation kind, including after resume.
 // +link=component://docs/ir/README.md#恢复依赖分析
 type TypeHierarchy struct {
-	index *Index
-	nodes map[Ref]int
-	graph Adjacency
+	result *Result
+	index  *Index
+	nodes  map[Ref]int
+	graph  Adjacency
 }
 
 func (g *Graph) clauseIDs(ctx context.Context) ([]int, error) {
@@ -46,7 +47,7 @@ func (g *Graph) clauseIDs(ctx context.Context) ([]int, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		f := g.Index.Files[path]
+		f := g.Files[path]
 		for i := range uses {
 			u := &uses[i]
 			if !u.IsHeritage() {
@@ -63,8 +64,8 @@ func (g *Graph) clauseIDs(ctx context.Context) ([]int, error) {
 				// Verify identity even on this fast path. Reordered and shared
 				// edges still resolve through the canonical edge table.
 				edge := u.HeritageEdge(path, f.TypeRelations[u.Ordinal].Span, b.Target)
-				if next >= len(g.Index.Edges) || g.Index.Edges[next].Key() != edge {
-					id, ok := g.Index.EdgeID(edge)
+				if next >= len(g.Edges) || g.Edges[next].Key() != edge {
+					id, ok := g.EdgeID(edge)
 					if !ok {
 						return nil, fmt.Errorf("%s: missing edge for type clause %d", path, u.Ordinal)
 					}
@@ -85,7 +86,7 @@ func (g *Graph) typeHierarchy(ctx context.Context) (*TypeHierarchy, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &TypeHierarchy{index: g.Index}
+	h := &TypeHierarchy{result: &g.Result, index: &g.Index}
 	if len(ids) == 0 {
 		return h, ctx.Err()
 	}
@@ -103,7 +104,7 @@ func (g *Graph) typeHierarchy(ctx context.Context) (*TypeHierarchy, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		e := &g.Index.Edges[id]
+		e := &g.Edges[id]
 		edges[i] = ProjectedEdge{From: node(e.Source), To: node(e.Target), EdgeID: id}
 	}
 	h.graph = Adjacency{nodes: len(h.nodes), edges: edges}
@@ -134,7 +135,7 @@ func (h *TypeHierarchy) Clauses(owner Ref) iter.Seq2[int, Edge] {
 			return
 		}
 		for step := range h.graph.Outgoing(node) {
-			if !yield(step.EdgeID, h.index.Edges[step.EdgeID]) {
+			if !yield(step.EdgeID, h.result.Edges[step.EdgeID]) {
 				return
 			}
 		}
@@ -149,7 +150,7 @@ type MethodTarget struct {
 // +why=`Direct methods stop lookup on that inheritance branch; multiple base branches remain candidates without runtime MRO proof`
 func (h *TypeHierarchy) Lookup(ctx context.Context, roots []BindingTarget, name string, eligible func(Ref) bool, limit int) ([]MethodTarget, error) {
 	return h.LookupMember(ctx, roots, name, func(r Ref) bool {
-		return h.index.Files[r.Path].Declarations[r.Declaration].Kind == "method" && eligible(r)
+		return h.result.Files[r.Path].Declarations[r.Declaration].Kind == "method" && eligible(r)
 	}, limit)
 }
 
@@ -178,7 +179,7 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 			return nil, err
 		}
 		item := queue[head]
-		symbol := h.index.SymbolOf(item.owner.Ref)
+		symbol := h.result.SymbolOf(item.owner.Ref)
 		key := route{symbol.ID, item.inherited}
 		if prior, ok := seen[key]; ok && prior.AtLeast(item.owner.Confidence) {
 			continue
@@ -190,7 +191,7 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 		// of the entire symbol, including bases declared in a different part.
 		for _, part := range symbol.Declarations {
 			for _, target := range h.index.Namespace(part).Members(name) {
-				if !target.IsDeclaration() || h.index.IsOverloadSignature(target) || !eligible(target) {
+				if !target.IsDeclaration() || h.result.IsOverloadSignature(target) || !eligible(target) {
 					continue
 				}
 				found = true
@@ -214,7 +215,7 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 			// +spec=Aliases preserve the receiver's depth. Only an extends
 			// clause can turn a direct member into an inherited member.
 			// +link=component://docs/compiler/analysis.md#直接类型别名
-			if alias, ok := h.index.DirectTypeAlias(part); ok {
+			if alias, ok := h.result.DirectTypeAlias(part); ok {
 				alias.Confidence = alias.Confidence.Weaker(item.owner.Confidence)
 				queue = append(queue, visit{alias, item.inherited})
 			}
@@ -248,7 +249,7 @@ func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge fun
 			return nil, err
 		}
 		for step := range h.graph.Outgoing(queue[head]) {
-			if h.index.Edges[step.EdgeID].RelationKind != pkg.Extends {
+			if h.result.Edges[step.EdgeID].RelationKind != pkg.Extends {
 				continue
 			}
 			if err := charge(1); err != nil {
@@ -280,11 +281,11 @@ func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge fun
 			return nil, nil
 		}
 		ids = append(ids, id)
-		base = h.index.Edges[id].Source
+		base = h.result.Edges[id].Source
 	}
 	path := make([]Edge, len(ids))
 	for i, id := range ids {
-		path[i] = h.index.Edges[id]
+		path[i] = h.result.Edges[id]
 	}
 	return path, nil
 }
@@ -305,7 +306,7 @@ func (h *TypeHierarchy) inheritDeclarations(ctx context.Context, bases map[Ref]s
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if h.index.Edges[step.EdgeID].RelationKind == pkg.Extends {
+		if h.result.Edges[step.EdgeID].RelationKind == pkg.Extends {
 			counts[step.From]++
 		}
 	}
@@ -323,7 +324,7 @@ func (h *TypeHierarchy) inheritDeclarations(ctx context.Context, bases map[Ref]s
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			edge := &h.index.Edges[step.EdgeID]
+			edge := &h.result.Edges[step.EdgeID]
 			if edge.RelationKind != pkg.Extends || counts[step.From] != 1 {
 				continue
 			}

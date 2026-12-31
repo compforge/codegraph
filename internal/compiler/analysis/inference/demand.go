@@ -16,7 +16,7 @@ func PlanMemberReads(ctx context.Context, g *ir.Graph, paths []string) error {
 	if !g.Plan.DemandDriven {
 		return nil
 	}
-	docs, err := g.Index.MemberDocuments(ctx)
+	docs, err := g.MemberDocuments(ctx)
 	if err != nil {
 		return err
 	}

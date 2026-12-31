@@ -35,7 +35,7 @@ type importFailure struct {
 
 // ModuleResolution returns the same statement record as its import and
 // re-export nodes. Use the original import ordinal, even for filtered work.
-func (x *Index) ModuleResolution(path string, ordinal int) *ModuleResolution {
+func (x *Result) ModuleResolution(path string, ordinal int) *ModuleResolution {
 	return &x.imports[path][ordinal]
 }
 
@@ -50,7 +50,7 @@ func (r *ModuleResolution) Match() ModuleMatch {
 // +spec=Publish the module decision with its targets before linking exports.
 // Name binding can add failures without changing that decision.
 // +link=component://docs/ir/README.md#导入完整性
-func (x *Index) ResolveModule(f Facts, ordinal int, match ModuleMatch) {
+func (x *Graph) ResolveModule(f Facts, ordinal int, match ModuleMatch) {
 	row := x.resolveModule(f, ordinal, len(match.Documents)+len(match.Gitlinks))
 	if row.Status == ModuleResolved {
 		row.match = &match
@@ -59,13 +59,13 @@ func (x *Index) ResolveModule(f Facts, ordinal int, match ModuleMatch) {
 
 // ResolvePackage records the same decision for package roots. The package
 // linker emits their edges directly without a document matching pass.
-func (x *Index) ResolvePackage(f Facts, ordinal, targets int) ModuleStatus {
+func (x *Graph) ResolvePackage(f Facts, ordinal, targets int) ModuleStatus {
 	return x.resolveModule(f, ordinal, targets).Status
 }
 
-func (x *Index) resolveModule(f Facts, ordinal, targets int) *ModuleResolution {
+func (x *Graph) resolveModule(f Facts, ordinal, targets int) *ModuleResolution {
 	row := x.ModuleResolution(f.Path, ordinal)
-	row.Status = x.Resolution.ModuleStatus(f, ordinal, targets)
+	row.Status = x.Scope.Resolution.ModuleStatus(f, ordinal, targets)
 	row.match, row.Failures = nil, nil
 	return row
 }
@@ -187,11 +187,10 @@ func (p AnalysisPlan) gapContext() graph.GapContext {
 // +link=component://docs/ir/README.md#导入完整性
 func (g *Graph) refreshBindings() {
 	ctx := g.Plan.gapContext()
-	x := g.Index
-	for _, items := range x.ModuleItems {
+	for _, items := range g.ModuleItems {
 		for i := range items {
 			item := &items[i]
-			n := x.Nodes[item.Ref]
+			n := g.Nodes[item.Ref]
 			n.Level = graph.EvaluateLevel(n, ctx)
 			// Only the solve's copy can hold temporary targets. O0 can
 			// still be sharing an untouched local export with the source.
@@ -199,11 +198,11 @@ func (g *Graph) refreshBindings() {
 				n.Binding.bound = nil
 				n.Binding.localTargets = nil
 			}
-			x.Nodes[item.Ref] = n
+			g.Nodes[item.Ref] = n
 		}
 	}
-	for i := range x.Edges {
-		e := &x.Edges[i]
+	for i := range g.Edges {
+		e := &g.Edges[i]
 		if e.RelationKind == pkg.Imports || e.RelationKind == pkg.Aliases {
 			e.Level = graph.EvaluateLevel(e, ctx)
 		}

@@ -14,13 +14,13 @@ import (
 func TestFinalizeByBindingRole(t *testing.T) {
 	f := ir.Facts{Path: "a", References: []ir.Reference{{Name: "x", Owner: -1}}}
 	x, y := ir.DocumentRef("b"), ir.DocumentRef("c")
-	build := func(limit int) (*ir.Index, error) {
+	build := func(limit int) (*ir.Graph, error) {
 		g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f}), ir.Limits{Relations: limit, Evidence: 3})
 		g.Uses["a"] = []ir.Use{{UseSite: ir.UseSite{Form: ir.NameUse, Owner: -1}, Bindings: []ir.UseBinding{
 			{Target: x, Roles: ir.RoleRead | ir.RoleWrite, Evidence: ir.Evidence{Basis: "assignment", Confidence: ir.Constrained}},
 			{Target: y, Roles: ir.RoleType, Evidence: ir.Evidence{Basis: "annotation", Confidence: ir.Speculative}},
 		}}}
-		return g.Index, Finalize(t.Context(), g)
+		return g, Finalize(t.Context(), g)
 	}
 	index, err := build(3)
 	if err != nil || len(index.Edges) != 3 || index.EvidenceCount != 3 || len(index.Occurrences["a"]) != 3 {
@@ -71,7 +71,7 @@ func TestFinalizeOccurrencesOnce(t *testing.T) {
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	g.Index.AddEvidence(
+	g.AddEvidence(
 		ir.EdgeKey{Source: ir.DeclarationRef(f.Path, 1), Target: decorator, Path: f.Path, Kind: pkg.Implements, Span: modifier},
 		ir.Evidence{Basis: "method_contract", Confidence: ir.Constrained},
 	)
@@ -83,9 +83,9 @@ func TestFinalizeOccurrencesOnce(t *testing.T) {
 		if err := Finalize(t.Context(), g); err != nil {
 			t.Fatal(err)
 		}
-		sites := g.Index.Occurrences[f.Path]
-		if len(sites) != 2 || len(g.Index.Edges) != 3 || g.Index.EvidenceCount != 4 {
-			t.Fatalf("sites %v, edges %v", sites, g.Index.Edges)
+		sites := g.Occurrences[f.Path]
+		if len(sites) != 2 || len(g.Edges) != 3 || g.EvidenceCount != 4 {
+			t.Fatalf("sites %v, edges %v", sites, g.Edges)
 		}
 		if sites[0].Kind != pkg.Extends || !slices.Equal(sites[0].Edges, []int{0}) {
 			t.Fatal(sites[0])
@@ -94,7 +94,7 @@ func TestFinalizeOccurrencesOnce(t *testing.T) {
 		if use.Kind != pkg.Decorates || use.Decorated != 1 || !slices.Equal(use.Edges, []int{2}) {
 			t.Fatal(use)
 		}
-		e := g.Index.Edges[use.Edges[0]]
+		e := g.Edges[use.Edges[0]]
 		if e.RelationKind != ir.DecoratorBinding || e.RelationKind == pkg.Decorates || e.Source != owner || e.Target != decorator || e.Span != modifier || len(e.Evidence) != 2 || e.Confidence != ir.Exact {
 			t.Fatal(e)
 		}
@@ -111,12 +111,12 @@ func TestFinalizeFailure(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := Finalize(ctx, g); !errors.Is(err, context.Canceled) || g.Index.Occurrences != nil || len(g.Index.Edges) != 0 {
-		t.Fatal(err, g.Index.Occurrences, g.Index.Edges)
+	if err := Finalize(ctx, g); !errors.Is(err, context.Canceled) || g.Occurrences != nil || len(g.Edges) != 0 {
+		t.Fatal(err, g.Occurrences, g.Edges)
 	}
 	for range 2 {
-		if err := Finalize(t.Context(), g); !errors.Is(err, ir.ErrEvidenceLimit) || g.Index.Occurrences != nil {
-			t.Fatal(err, g.Index.Occurrences)
+		if err := Finalize(t.Context(), g); !errors.Is(err, ir.ErrEvidenceLimit) || g.Occurrences != nil {
+			t.Fatal(err, g.Occurrences)
 		}
 	}
 }
@@ -136,9 +136,9 @@ func TestMixedBoundaryUse(t *testing.T) {
 	if err := Finalize(t.Context(), g); err != nil {
 		t.Fatal(err)
 	}
-	got := g.Index.Occurrences["a"]
-	if len(got) != 1 || got[0].Kind != pkg.Reads || len(got[0].Edges) != 2 || len(g.Index.Edges) != 2 {
-		t.Fatal(got, g.Index.Edges)
+	got := g.Occurrences["a"]
+	if len(got) != 1 || got[0].Kind != pkg.Reads || len(got[0].Edges) != 2 || len(g.Edges) != 2 {
+		t.Fatal(got, g.Edges)
 	}
 }
 
@@ -168,8 +168,8 @@ func TestHeritageIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	findings := slices.Collect(g.Findings())
-	if len(findings) != 2 || len(g.ResolutionCounts()) != 0 || g.Index.Occurrences != nil {
-		t.Fatal(findings, g.ResolutionCounts(), g.Index.Occurrences)
+	if len(findings) != 2 || len(g.ResolutionCounts()) != 0 || g.Occurrences != nil {
+		t.Fatal(findings, g.ResolutionCounts(), g.Occurrences)
 	}
 	v, err := g.View(t.Context())
 	if err != nil {
@@ -188,7 +188,7 @@ func TestHeritageIdentity(t *testing.T) {
 	if err := Finalize(t.Context(), g); err != nil {
 		t.Fatal(err)
 	}
-	sites := g.Index.Occurrences[f.Path]
+	sites := g.Occurrences[f.Path]
 	if len(sites) != 3 || len(sites[0].Edges) != 0 || !slices.Equal(sites[1].Edges, []int{0, 1}) || len(sites[2].Edges) != 0 {
 		t.Fatal(sites)
 	}
@@ -197,12 +197,12 @@ func TestHeritageIdentity(t *testing.T) {
 func TestFinalizeMissingHeritageEdge(t *testing.T) {
 	f := ir.Facts{Path: "file", TypeRelations: []ir.TypeRelation{{Kind: "extends"}}}
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
-	g.Index.AddEvidence(
+	g.AddEvidence(
 		ir.EdgeKey{Kind: pkg.Declares, Path: f.Path},
 		ir.Evidence{Confidence: ir.Exact},
 	)
 	g.Uses[f.Path] = []ir.Use{{UseSite: ir.UseSite{Form: pkg.Extends}, Bindings: []ir.UseBinding{{Target: ir.DeclarationRef(f.Path, 1)}}}}
-	if err := Finalize(t.Context(), g); err == nil || g.Index.Occurrences != nil {
+	if err := Finalize(t.Context(), g); err == nil || g.Occurrences != nil {
 		t.Fatal("missing clause linked to unrelated edge zero")
 	}
 }
@@ -226,13 +226,13 @@ func TestFinalizeNavigationCapacity(t *testing.T) {
 		if err := Finalize(t.Context(), g); err != nil {
 			t.Fatal(err)
 		}
-		sites := g.Index.Occurrences["a"]
+		sites := g.Occurrences["a"]
 		want := 4
 		if demand {
 			want = 0
 		}
-		if len(sites) != want || cap(sites) != want || len(g.Index.Edges) != 2 || g.Index.EvidenceCount != 4 {
-			t.Fatalf("demand=%v sites=%v capacity=%d edges=%v", demand, sites, cap(sites), g.Index.Edges)
+		if len(sites) != want || cap(sites) != want || len(g.Edges) != 2 || g.EvidenceCount != 4 {
+			t.Fatalf("demand=%v sites=%v capacity=%d edges=%v", demand, sites, cap(sites), g.Edges)
 		}
 	}
 }
@@ -250,7 +250,7 @@ func TestCaptureWithDeferredRole(t *testing.T) {
 	g.Plan.DemandDriven = true
 	for _, owner := range []int{0, 2} {
 		u := ir.Use{UseSite: ir.UseSite{Form: ir.NameUse, Owner: owner}, Bindings: []ir.UseBinding{{Target: ir.DeclarationRef("a", 1)}}}
-		u.Resolve(g.Index, pkg.OriginUnknown, pkg.StatusUnresolved)
+		u.Resolve(g, pkg.OriginUnknown, pkg.StatusUnresolved)
 		g.AddUse("a", u)
 	}
 	if err := RefineUses(t.Context(), g); err != nil {

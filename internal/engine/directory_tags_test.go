@@ -176,7 +176,7 @@ func TestDirectoryBudgetRollback(t *testing.T) {
 		if _, err = b.addDocumentsSync(ctx, Document{Path: "a/b/new.unknown"}); !errors.Is(err, ErrBuildBudget) {
 			t.Fatal(err)
 		}
-		if _, exists := b.sources.Index.Nodes[ir.DirectoryRef("a")]; exists || len(slices.Collect(b.sources.Scope.DocumentsIn("a/b"))) != 0 {
+		if _, exists := b.sources.Nodes[ir.DirectoryRef("a")]; exists || len(slices.Collect(b.sources.Scope.DocumentsIn("a/b"))) != 0 {
 			t.Fatal("failed admission leaked a directory")
 		}
 		if b.Result() != old {

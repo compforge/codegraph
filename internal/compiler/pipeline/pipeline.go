@@ -28,7 +28,7 @@ type phase struct {
 func (p *phase) add(c *compilation, name string, paths []string, passes []extension.Pass) {
 	for _, pass := range passes {
 		p.passes = append(p.passes, step{name: pass.Name, unit: name, run: func(ctx context.Context) error {
-			if err := pass.Run(ctx, c.Graph, paths, c.limits.Evidence-c.Index.EvidenceCount); err != nil {
+			if err := pass.Run(ctx, c.Graph, paths, c.limits.Evidence-c.EvidenceCount); err != nil {
 				return fmt.Errorf("%s: %w", name, c.contributionError(err))
 			}
 			return nil
@@ -40,8 +40,8 @@ func (p *phase) add(c *compilation, name string, paths []string, passes []extens
 // +link=component://docs/compiler/pipeline.md#编译顺序
 func (c *compilation) preparationPhases() []phase {
 	phases := []phase{{name: "declaration analysis", verify: c.VerifyDeclarations, passes: []step{
-		{name: "declarations", run: c.Index.DeclareSources},
-		{name: "prepare imports", run: c.Index.PrepareImports},
+		{name: "declarations", run: c.DeclareSources},
+		{name: "prepare imports", run: c.PrepareImports},
 		{name: "organization", run: c.organize},
 	}}}
 	if c.Plan.StructureOnly {

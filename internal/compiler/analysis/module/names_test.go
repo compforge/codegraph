@@ -88,11 +88,11 @@ func TestImportOperandVisibility(t *testing.T) {
 			f.Imports = []ir.Import{imp}
 			g := importGraph(t, f, lib)
 			g.Plan.DemandDriven = true
-			for i, item := range g.Index.ModuleItems[f.Path] {
+			for i, item := range g.ModuleItems[f.Path] {
 				targets := []ir.BindingTarget{{Ref: ir.DeclarationRef(lib.Path, i), Confidence: ir.Exact}}
-				g.Index.RecordImportBinding(item.Ref, ir.BoundImport{Targets: &ir.BindingTargets{Values: targets, QueriedValues: targets}}, "")
+				g.RecordImportBinding(item.Ref, ir.BoundImport{Targets: &ir.BindingTargets{Values: targets, QueriedValues: targets}}, "")
 			}
-			g.Index.Reaching = map[string]ir.ReachingDefinitions{f.Path: {Uses: map[ir.Span]ir.DefinitionSet{site: {Sites: []ir.Span{last}, MayBeUnbound: tc.unbound}}}}
+			g.Reaching = map[string]ir.ReachingDefinitions{f.Path: {Uses: map[ir.Span]ir.DefinitionSet{site: {Sites: []ir.Span{last}, MayBeUnbound: tc.unbound}}}}
 			if err := (Rules{}).Names(t.Context(), g, g.Scope.Names, 4); err != nil {
 				t.Fatal(err)
 			}

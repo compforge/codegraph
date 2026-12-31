@@ -19,11 +19,11 @@ func (g *Graph) VerifyDeclarations(ctx context.Context) error {
 	if err := g.Verify(ctx); err != nil {
 		return err
 	}
-	for path, f := range g.Index.Files {
+	for path, f := range g.Files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, ok := g.Index.Nodes[DocumentRef(path)]; !ok {
+		if _, ok := g.Nodes[DocumentRef(path)]; !ok {
 			return fmt.Errorf("%s: missing document", path)
 		}
 		for i, call := range f.Calls {
@@ -35,7 +35,7 @@ func (g *Graph) VerifyDeclarations(ctx context.Context) error {
 			}
 		}
 		for i, d := range f.Declarations {
-			if _, ok := g.Index.Nodes[DeclarationRef(path, i)]; !ok || d.Parent < -1 || d.Parent >= len(f.Declarations) || d.Parent == i {
+			if _, ok := g.Nodes[DeclarationRef(path, i)]; !ok || d.Parent < -1 || d.Parent >= len(f.Declarations) || d.Parent == i {
 				return fmt.Errorf("%s: invalid declaration %d with parent %d", path, i, d.Parent)
 			}
 		}
@@ -44,12 +44,11 @@ func (g *Graph) VerifyDeclarations(ctx context.Context) error {
 }
 
 func (g *Graph) verifyNames(ctx context.Context) error {
-	x := g.Index
 	for site, b := range g.Resolution.Names {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !x.validLocation(&site) || b.ValueSite != (SourceLocation{}) && !x.validLocation(&b.ValueSite) || !x.validOperands(b.Targets) {
+		if !g.validLocation(&site) || b.ValueSite != (SourceLocation{}) && !g.validLocation(&b.ValueSite) || !g.validOperands(b.Targets) {
 			return fmt.Errorf("invalid name operand at %v", site)
 		}
 	}
@@ -57,14 +56,14 @@ func (g *Graph) verifyNames(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !x.validLocation(&site) || len(b.Targets) == 0 || !x.validOperands(b.Targets) {
+		if !g.validLocation(&site) || len(b.Targets) == 0 || !g.validOperands(b.Targets) {
 			return fmt.Errorf("invalid callable operand at %v", site)
 		}
 	}
 	return ctx.Err()
 }
 
-func (x *Index) verifySelection(s Selection) error {
+func (x *Result) verifySelection(s Selection) error {
 	if a := s.Receiver.Symbol.Anchor; a != (Ref{}) && !x.validRef(a) {
 		return fmt.Errorf("invalid receiver %v", a)
 	}
@@ -86,13 +85,13 @@ func (g *Graph) VerifyBindings(ctx context.Context) error {
 	if err := g.verifyReferences(ctx); err != nil {
 		return err
 	}
-	if err := g.Index.verifySelections(ctx, g.Selections, false); err != nil {
+	if err := g.verifySelections(ctx, g.Selections, false); err != nil {
 		return err
 	}
-	return g.Index.verifySelections(ctx, g.Preparation.PropertyReferences, true)
+	return g.verifySelections(ctx, g.Preparation.PropertyReferences, true)
 }
 
-func (x *Index) verifySelections(ctx context.Context, table map[SourceLocation]Selection, declarationOnly bool) error {
+func (x *Result) verifySelections(ctx context.Context, table map[SourceLocation]Selection, declarationOnly bool) error {
 	for at, selection := range table {
 		if !x.validLocation(&at) {
 			return fmt.Errorf("invalid selection site %v", at)
@@ -107,7 +106,7 @@ func (x *Index) verifySelections(ctx context.Context, table map[SourceLocation]S
 // +spec=Declaration references require a source target. Dispatch may have
 // a known empty selection, but cannot claim a checked operand without evidence.
 // +link=component://docs/compiler/pipeline.md#阶段验证与调试
-func (x *Index) verifySelectionTree(ctx context.Context, s Selection, declarationOnly bool) error {
+func (x *Result) verifySelectionTree(ctx context.Context, s Selection, declarationOnly bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -147,10 +146,9 @@ func (g *Graph) VerifyDiscovery(ctx context.Context) error {
 }
 
 func (g *Graph) VerifyCalls(ctx context.Context) error {
-	x := g.Index
 	sites := make(map[SourceLocation]*CallSite)
 	for path, calls := range g.Calls {
-		f, ok := x.Files[path]
+		f, ok := g.Files[path]
 		last := -1
 		for i := range calls {
 			if err := ctx.Err(); err != nil {
@@ -164,7 +162,7 @@ func (g *Graph) VerifyCalls(ctx context.Context) error {
 			at := SourceLocation{path, f.Calls[c.Ordinal].Span}
 			sites[at] = c
 			for _, b := range c.Targets {
-				if _, ok := x.Nodes[b.Target]; !ok || !b.Confidence.Valid() || b.Roles&RoleCall == 0 || !x.validLocation(b.Location) {
+				if _, ok := g.Nodes[b.Target]; !ok || !b.Confidence.Valid() || b.Roles&RoleCall == 0 || !g.validLocation(b.Location) {
 					return fmt.Errorf("invalid call target %v at %v", b.Target, at)
 				}
 			}
@@ -175,7 +173,7 @@ func (g *Graph) VerifyCalls(ctx context.Context) error {
 	countSlots := 0
 	for target, callers := range args.callers {
 		f := g.Scope.Files[target.Path]
-		if !target.IsDeclaration() || !x.validRef(target) || f.Values == nil || callers.callee != target || len(callers.sites) == 0 {
+		if !target.IsDeclaration() || !g.validRef(target) || f.Values == nil || callers.callee != target || len(callers.sites) == 0 {
 			return fmt.Errorf("invalid argument target %v", target)
 		}
 		for _, at := range callers.sites {

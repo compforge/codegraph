@@ -14,7 +14,7 @@ import (
 // +link=component://docs/scheduler.md#按声明查找直接调用
 func (r *Result) MissingCalleeImports(caller Ref) iter.Seq[ImportID] {
 	return func(yield func(ImportID) bool) {
-		trace := calleeTrace{index: r.Index}
+		trace := calleeTrace{result: r}
 		uses := r.Uses[caller.Path]
 		for i := range uses {
 			u := &uses[i]
@@ -31,7 +31,7 @@ func (r *Result) MissingCalleeImports(caller Ref) iter.Seq[ImportID] {
 			case u.Direct != nil:
 				site, ok = trace.missingModule(*u.Direct, "")
 			case u.Qualifier != nil:
-				name := r.Index.Files[caller.Path].Calls[u.Ordinal].Name
+				name := r.Files[caller.Path].Calls[u.Ordinal].Name
 				site, ok = trace.missingModule(*u.Qualifier, name)
 			}
 			if ok && !yield(site) {
@@ -49,24 +49,24 @@ type moduleLink struct {
 }
 
 type calleeTrace struct {
-	index *Index
-	edges map[moduleLink]int
+	result *Result
+	edges  map[moduleLink]int
 }
 
 // Index only on the first resolved hop and borrow edge ordinals for this
 // query. A conflicting target makes the lookup ambiguous in either order.
 func (t *calleeTrace) indexLinks() {
 	t.edges = make(map[moduleLink]int)
-	for i := range t.index.Edges {
-		e := &t.index.Edges[i]
+	for i := range t.result.Edges {
+		e := &t.result.Edges[i]
 		key := moduleLink{source: e.Source}
 		switch e.RelationKind {
 		case pkg.Aliases:
-			if t.index.Nodes[e.Source].Binding == nil {
+			if t.result.Nodes[e.Source].Binding == nil {
 				continue
 			}
 		case pkg.Exports:
-			b := t.index.Nodes[e.Target].Binding
+			b := t.result.Nodes[e.Target].Binding
 			if b == nil || b.ExportedName == "" {
 				continue
 			}
@@ -75,11 +75,11 @@ func (t *calleeTrace) indexLinks() {
 			continue
 		}
 		if prev, ok := t.edges[key]; ok {
-			if prev < 0 || t.index.Edges[prev].Target != e.Target {
+			if prev < 0 || t.result.Edges[prev].Target != e.Target {
 				t.edges[key] = -1
 				continue
 			}
-			if t.index.Edges[prev].Confidence.AtLeast(e.Confidence) {
+			if t.result.Edges[prev].Confidence.AtLeast(e.Confidence) {
 				continue
 			}
 		}
@@ -92,7 +92,7 @@ func (t *calleeTrace) target(source Ref, member string) Ref {
 	if !ok || id < 0 {
 		return Ref{}
 	}
-	e := &t.index.Edges[id]
+	e := &t.result.Edges[id]
 	if !e.Confidence.AtLeast(Constrained) || e.Level == graph.O0 {
 		return Ref{}
 	}
@@ -102,7 +102,7 @@ func (t *calleeTrace) target(source Ref, member string) Ref {
 func (t *calleeTrace) missingModule(item Ref, member string) (ImportID, bool) {
 	seen := make(map[Ref]bool)
 	for item != (Ref{}) && !seen[item] {
-		n := t.index.Nodes[item]
+		n := t.result.Nodes[item]
 		b := n.Binding
 		if b == nil || b.TypeOnly || b.Form == FormWildcard || n.Location == nil {
 			break

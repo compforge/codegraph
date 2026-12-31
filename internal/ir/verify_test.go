@@ -13,7 +13,7 @@ import (
 func TestInvalidDeclarationGroups(t *testing.T) {
 	for _, groups := range [][][]int{{{}}, {{0}}, {{-1, 0}}, {{0, 3}}, {{1, 1}}, {{0, 1}, {2, 1}}} {
 		f := Facts{Path: "types.ts", Declarations: make([]Declaration, 3), DeclarationGroups: groups}
-		x := NewSources(NewAnalysisScope(map[string]Facts{f.Path: f})).Index
+		x := NewSources(NewAnalysisScope(map[string]Facts{f.Path: f}))
 		if err := x.DeclareSources(t.Context()); err == nil || !strings.Contains(err.Error(), "types.ts: declaration group") {
 			t.Errorf("groups %v: %v", groups, err)
 		}
@@ -28,7 +28,7 @@ func mergedGraph(t *testing.T) *Graph {
 		References: []Reference{{Kind: pkg.UsesType, Owner: -1}},
 	}
 	g := NewGraph(NewAnalysisScope(map[string]Facts{f.Path: f}), Limits{})
-	if err := g.Index.DeclareSources(t.Context()); err != nil {
+	if err := g.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	g.Uses[f.Path] = []Use{{
@@ -42,14 +42,13 @@ func mergedGraph(t *testing.T) *Graph {
 // +case=Distinct declaration proofs keep their strength even when they share a symbol.
 func TestBindingIdentity(t *testing.T) {
 	g := mergedGraph(t)
-	x := g.Index
 	a, b, c := DeclarationRef("types.ts", 0), DeclarationRef("types.ts", 1), DeclarationRef("types.ts", 2)
-	mixed := x.UniqueBindingTargets([]BindingTarget{{a, Speculative}, {b, Constrained}, {a, Exact}})
-	if !slices.Equal(mixed, []BindingTarget{{a, Exact}, {b, Constrained}}) || x.TargetState(mixed) != Candidates {
+	mixed := g.UniqueBindingTargets([]BindingTarget{{a, Speculative}, {b, Constrained}, {a, Exact}})
+	if !slices.Equal(mixed, []BindingTarget{{a, Exact}, {b, Constrained}}) || g.TargetState(mixed) != Candidates {
 		t.Fatalf("mixed strengths: %+v", mixed)
 	}
-	exact := x.UniqueBindingTargets([]BindingTarget{{a, Exact}, {b, Exact}})
-	if len(exact) != 2 || x.TargetState(exact) != Bound {
+	exact := g.UniqueBindingTargets([]BindingTarget{{a, Exact}, {b, Exact}})
+	if len(exact) != 2 || g.TargetState(exact) != Bound {
 		t.Fatalf("one symbol: %+v", exact)
 	}
 	for _, refs := range [][]Ref{
@@ -63,9 +62,9 @@ func TestBindingIdentity(t *testing.T) {
 			targets = append(targets, BindingTarget{r, Exact})
 			u.Bindings = append(u.Bindings, UseBinding{Target: r})
 		}
-		u.Resolve(x, pkg.OriginUnknown, pkg.StatusUnresolved)
-		targets = x.UniqueBindingTargets(targets)
-		if u.Status != pkg.StatusAmbiguous || len(targets) != len(refs) || x.TargetState(targets) != Candidates {
+		u.Resolve(g, pkg.OriginUnknown, pkg.StatusUnresolved)
+		targets = g.UniqueBindingTargets(targets)
+		if u.Status != pkg.StatusAmbiguous || len(targets) != len(refs) || g.TargetState(targets) != Candidates {
 			t.Fatalf("distinct targets: %+v, %+v", targets, u)
 		}
 		for _, target := range targets {
@@ -80,14 +79,14 @@ func TestBindingIdentity(t *testing.T) {
 	}
 	for _, r := range []Ref{a, b} {
 		edge.Key.Target = r
-		x.AddEvidence(edge.Key, edge.Evidence)
+		g.AddEvidence(edge.Key, edge.Evidence)
 	}
-	if findings := x.Conflicts(); len(findings) != 0 {
+	if findings := g.Conflicts(); len(findings) != 0 {
 		t.Fatal(findings)
 	}
 	edge.Key.Target = c
-	x.AddEvidence(edge.Key, edge.Evidence)
-	if findings := x.Conflicts(); len(findings) != 1 || findings[0].Code != "conflicting_binding" {
+	g.AddEvidence(edge.Key, edge.Evidence)
+	if findings := g.Conflicts(); len(findings) != 1 || findings[0].Code != "conflicting_binding" {
 		t.Fatal(findings)
 	}
 }
@@ -105,8 +104,8 @@ func TestVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, damage := range map[string]func(*Graph, *Use){
-		"anchor":          func(g *Graph, u *Use) { g.Index.groups[u.Bindings[0].Target].ID.Anchor = u.Bindings[1].Target },
-		"backlink":        func(g *Graph, u *Use) { delete(g.Index.groups, u.Bindings[1].Target) },
+		"anchor":          func(g *Graph, u *Use) { g.groups[u.Bindings[0].Target].ID.Anchor = u.Bindings[1].Target },
+		"backlink":        func(g *Graph, u *Use) { delete(g.groups, u.Bindings[1].Target) },
 		"ordinal":         func(_ *Graph, u *Use) { u.Ordinal = 1 },
 		"table":           func(_ *Graph, u *Use) { u.Form = pkg.Calls },
 		"dangling":        func(_ *Graph, u *Use) { u.Bindings[0].Target = DeclarationRef("types.ts", 3) },
@@ -114,7 +113,7 @@ func TestVerify(t *testing.T) {
 		"lost ambiguity":  func(_ *Graph, u *Use) { u.Bindings[1].Target = DeclarationRef("types.ts", 2) },
 		"builtin":         func(_ *Graph, u *Use) { u.Origin = pkg.OriginBuiltin },
 		"empty":           func(_ *Graph, u *Use) { u.Bindings = nil },
-		"relation":        func(g *Graph, _ *Use) { g.Index.Edges[0].Target = DocumentRef("missing") },
+		"relation":        func(g *Graph, _ *Use) { g.Edges[0].Target = DocumentRef("missing") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := mergedGraph(t)

@@ -19,40 +19,39 @@ func TestIncrementalDeclarations(t *testing.T) {
 	f := Facts{Path: "z.ts", Declarations: []Declaration{d, d}, DeclarationGroups: [][]int{{1, 0}}}
 	g.AddDocument(f)
 	first := g.ForkSources()
-	if err := first.Index.DeclareSources(ctx); err != nil {
+	if err := first.DeclareSources(ctx); err != nil {
 		t.Fatal(err)
 	}
 	a, b := DeclarationRef(f.Path, 0), DeclarationRef(f.Path, 1)
-	group := first.Index.groups[a]
-	if group == nil || group.ID.Anchor != b || group != g.Index.groups[b] || len(g.Index.Edges) != 4 || len(g.Index.pendingDeclarations) != 0 {
+	group := first.groups[a]
+	if group == nil || group.ID.Anchor != b || group != g.groups[b] || len(g.Edges) != 4 || len(g.pendingDeclarations) != 0 {
 		t.Fatal("missing retained declarations")
 	}
-	loc := first.Index.Nodes[a].Location
+	loc := first.Nodes[a].Location
 	g.AddDocument(f)
 	g.AddDocument(Facts{Path: "a.ts", Declarations: []Declaration{d}})
 	second := g.ForkSources()
 	slices.Sort(second.Scope.Names)
-	if got := second.Index.pendingDeclarations; !slices.Equal(got, []string{"a.ts"}) {
+	if got := second.pendingDeclarations; !slices.Equal(got, []string{"a.ts"}) {
 		t.Fatal(got)
 	}
-	x := second.Index
 	second.BeginAnalysis(Limits{Entities: 6, Relations: 6, Evidence: 7})
-	if err := x.DeclareSources(ctx); err != nil {
+	if err := second.DeclareSources(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if x.groups[a] != group || x.Nodes[a].Location != loc || len(first.Index.Edges) != 4 || len(x.Edges) != 6 || x.EvidenceCount != 6 {
+	if second.groups[a] != group || second.Nodes[a].Location != loc || len(first.Edges) != 4 || len(second.Edges) != 6 || second.EvidenceCount != 6 {
 		t.Fatal("duplicate or replaced declaration")
 	}
-	for i, e := range x.Edges {
-		if id, ok := g.Index.EdgeID(e.Key()); !ok || id != i {
+	for i, e := range second.Edges {
+		if id, ok := g.EdgeID(e.Key()); !ok || id != i {
 			t.Fatalf("edge %d has source index %d, present=%v", i, id, ok)
 		}
 	}
-	n := x.Nodes[a]
+	n := second.Nodes[a]
 	n.QualifiedName = "scope.run"
-	x.Nodes[a] = n
-	x.AddEvidence(x.Edges[0].Key(), Evidence{Basis: "additional", Confidence: Exact})
-	if x.EvidenceCount != 7 || len(x.Edges) != 6 || g.Index.Nodes[a].QualifiedName != "" || len(g.Index.Edges[0].Evidence) != 1 || len(first.Index.Edges[0].Evidence) != 1 {
+	second.Nodes[a] = n
+	second.AddEvidence(second.Edges[0].Key(), Evidence{Basis: "additional", Confidence: Exact})
+	if second.EvidenceCount != 7 || len(second.Edges) != 6 || g.Nodes[a].QualifiedName != "" || len(g.Edges[0].Evidence) != 1 || len(first.Edges[0].Evidence) != 1 {
 		t.Fatal("solve changed shared evidence or a previous publication")
 	}
 }
@@ -78,15 +77,15 @@ func TestDeclarationRollback(t *testing.T) {
 	} {
 		work := g.ForkSources()
 		work.BeginAnalysis(tc.limits)
-		if err := work.Index.DeclareSources(tc.ctx); !errors.Is(err, tc.want) {
+		if err := work.DeclareSources(tc.ctx); !errors.Is(err, tc.want) {
 			t.Fatalf("got %v, want %v", err, tc.want)
 		}
-		if len(g.Index.Nodes) != 2 || len(g.Index.Edges) != 0 || len(g.Index.groups) != 0 || len(g.Index.pendingDeclarations) != 1 {
+		if len(g.Nodes) != 2 || len(g.Edges) != 0 || len(g.groups) != 0 || len(g.pendingDeclarations) != 1 {
 			t.Fatal("partial declaration reached the source graph")
 		}
 	}
 	work := g.ForkSources()
-	if err := work.Index.DeclareSources(t.Context()); err != nil {
+	if err := work.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -99,17 +98,17 @@ func TestDeclarationRollback(t *testing.T) {
 	} {
 		work := g.ForkSources()
 		work.BeginAnalysis(tc.limits)
-		if !errors.Is(work.Index.Err(), tc.want) {
-			t.Fatalf("retained budget: %v, want %v", work.Index.Err(), tc.want)
+		if !errors.Is(work.Err(), tc.want) {
+			t.Fatalf("retained budget: %v, want %v", work.Err(), tc.want)
 		}
 	}
 	stage := g.StageSources()
 	stage.AddDocument(Facts{Path: "b.ts", Declarations: []Declaration{d}})
-	if err := stage.ForkSources().Index.DeclareSources(t.Context()); err != nil {
+	if err := stage.ForkSources().DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	ref := DeclarationRef("b.ts", 0)
-	if stage.Index.Nodes[ref].NodeKind != pkg.Class || g.Index.Nodes[ref].Location != nil || len(g.Index.Edges) != 4 {
+	if stage.Nodes[ref].NodeKind != pkg.Class || g.Nodes[ref].Location != nil || len(g.Edges) != 4 {
 		t.Fatal("staging did not isolate the declaration delta")
 	}
 }
@@ -135,17 +134,17 @@ func TestIncrementalMembers(t *testing.T) {
 	} {
 		work := g.ForkSources()
 		work.BeginAnalysis(tc.limits)
-		if err := work.Index.DeclareSources(t.Context()); !errors.Is(err, tc.want) {
+		if err := work.DeclareSources(t.Context()); !errors.Is(err, tc.want) {
 			t.Fatalf("got %v, want %v", err, tc.want)
 		}
-		if len(g.Index.Edges) != 0 || len(g.Index.members) != 0 || len(g.Index.constructors) != 0 {
+		if len(g.Edges) != 0 || len(g.members) != 0 || len(g.constructors) != 0 {
 			t.Fatal("partial structure escaped a failed pass")
 		}
 	}
-	if err := g.ForkSources().Index.DeclareSources(t.Context()); err != nil {
+	if err := g.ForkSources().DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	check := func(x *Index) {
+	check := func(x *Graph) {
 		t.Helper()
 		if len(x.Edges) != 8 || x.EvidenceCount != 8 || !slices.Equal(x.Namespace(owner).Members("run"), []Ref{method}) || !slices.Equal(x.Constructors(owner), []Ref{ctor}) {
 			t.Fatalf("inconsistent structure: edges=%v members=%v constructors=%v", x.Edges, x.members, x.constructors)
@@ -156,22 +155,22 @@ func TestIncrementalMembers(t *testing.T) {
 			}
 		}
 	}
-	check(g.Index)
+	check(g)
 	work := g.ForkSources()
 	work.BeginAnalysis(Limits{Relations: 8, Evidence: 8})
-	if err := work.Index.DeclareSources(t.Context()); err != nil {
+	if err := work.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	check(work.Index)
+	check(work)
 	stage := g.StageSources()
 	extra := SyntheticRef("extra")
-	stage.Index.RegisterNode(Node{Node: extra.Node(), Name: "run", NodeKind: pkg.Constructor})
-	stage.Index.AddEvidence(EdgeKey{Source: owner, Target: extra, Kind: pkg.Contains}, Evidence{})
-	if len(stage.Index.Namespace(owner).Members("run")) != 2 || len(stage.Index.Constructors(owner)) != 2 {
+	stage.RegisterNode(Node{Node: extra.Node(), Name: "run", NodeKind: pkg.Constructor})
+	stage.AddEvidence(EdgeKey{Source: owner, Target: extra, Kind: pkg.Contains}, Evidence{})
+	if len(stage.Namespace(owner).Members("run")) != 2 || len(stage.Constructors(owner)) != 2 {
 		t.Fatal("missing staged member")
 	}
-	check(g.Index)
-	check(work.Index)
+	check(g)
+	check(work)
 }
 
 // +case=Imports and exports contribute stable sites without a namespace.
@@ -185,7 +184,6 @@ func TestIncrementalModuleItems(t *testing.T) {
 		{Path: "./lib", Bindings: []ImportBinding{{Name: "read", Local: "load", Form: FormNamed}, {Name: "save", Local: "store", Form: FormNamed}}},
 		{Path: "./peer", Bindings: []ImportBinding{{Name: "open", Local: "start", ReExport: true, Form: FormNamed}}},
 	}, ExportItems: []ExportItem{{Name: "run", Local: "load", Form: FormNamed}}})
-	x := g.Index
 	for _, tc := range []struct {
 		limits Limits
 		want   error
@@ -196,51 +194,51 @@ func TestIncrementalModuleItems(t *testing.T) {
 	} {
 		w := g.ForkSources()
 		w.BeginAnalysis(tc.limits)
-		if err := w.Index.DeclareSources(ctx); !errors.Is(err, tc.want) {
+		if err := w.DeclareSources(ctx); !errors.Is(err, tc.want) {
 			t.Fatalf("got %v, want %v", err, tc.want)
 		}
-		if len(x.Nodes) != 2 || len(x.Edges) != 0 || len(x.ModuleItems) != 0 || len(x.pendingDeclarations) != 1 {
+		if len(g.Nodes) != 2 || len(g.Edges) != 0 || len(g.ModuleItems) != 0 || len(g.pendingDeclarations) != 1 {
 			t.Fatal("partial module declaration reached source")
 		}
 	}
 	first := g.ForkSources()
-	if err := first.Index.DeclareSources(ctx); err != nil {
+	if err := first.DeclareSources(ctx); err != nil {
 		t.Fatal(err)
 	}
-	items := x.ModuleItems[path]
-	if len(items) != 4 || len(x.Nodes) != 6 || len(x.Edges) != 6 || x.EvidenceCount != 6 {
-		t.Fatalf("items=%d nodes=%d edges=%d evidence=%d", len(items), len(x.Nodes), len(x.Edges), x.EvidenceCount)
+	items := g.ModuleItems[path]
+	if len(items) != 4 || len(g.Nodes) != 6 || len(g.Edges) != 6 || g.EvidenceCount != 6 {
+		t.Fatalf("items=%d nodes=%d edges=%d evidence=%d", len(items), len(g.Nodes), len(g.Edges), g.EvidenceCount)
 	}
 	doc := DocumentRef(path)
 	for _, item := range items {
-		node := x.Nodes[item.Ref]
+		node := g.Nodes[item.Ref]
 		if node.Location == nil || node.Binding == nil || node.Binding.Site != item.Site {
 			t.Fatal("missing source site", item)
 		}
-		if _, ok := x.EdgeID(EdgeKey{Source: item.Ref, Target: doc, Path: path, Kind: pkg.OccursIn}); !ok {
+		if _, ok := g.EdgeID(EdgeKey{Source: item.Ref, Target: doc, Path: path, Kind: pkg.OccursIn}); !ok {
 			t.Fatal("missing owner", item)
 		}
 		if item.Kind == pkg.Export {
-			if _, ok := x.EdgeID(EdgeKey{Source: doc, Target: item.Ref, Path: path, Kind: pkg.Exports}); !ok {
+			if _, ok := g.EdgeID(EdgeKey{Source: doc, Target: item.Ref, Path: path, Kind: pkg.Exports}); !ok {
 				t.Fatal("missing export", item)
 			}
 		}
 	}
 	stage := g.StageSources()
 	stage.AddDocument(Facts{Path: "other.ts", Imports: []Import{{Path: "./extra", Form: FormSideEffect}}})
-	if err := stage.ForkSources().Index.DeclareSources(ctx); err != nil {
+	if err := stage.ForkSources().DeclareSources(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(stage.Index.ModuleItems) != 2 || len(x.ModuleItems) != 1 {
+	if len(stage.ModuleItems) != 2 || len(g.ModuleItems) != 1 {
 		t.Fatal("staged import leaked")
 	}
 	second := g.ForkSources()
 	second.BeginAnalysis(Limits{Entities: 6, Relations: 6, Evidence: 6})
-	if err := second.Index.DeclareSources(ctx); err != nil {
+	if err := second.DeclareSources(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, work := range []*Index{first.Index, second.Index} {
-		if &work.ModuleItems[path][0] != &items[0] || work.Nodes[items[0].Ref].Location != x.Nodes[items[0].Ref].Location || len(work.Edges) != 6 || work.EvidenceCount != 6 {
+	for _, work := range []*Graph{first, second} {
+		if &work.ModuleItems[path][0] != &items[0] || work.Nodes[items[0].Ref].Location != g.Nodes[items[0].Ref].Location || len(work.Edges) != 6 || work.EvidenceCount != 6 {
 			t.Fatal("rebuilt or double-charged an existing site")
 		}
 	}
@@ -256,9 +254,9 @@ func TestImportDecisionsAcrossSolves(t *testing.T) {
 		{Path: "./peer", Bindings: []ImportBinding{{Name: "save", ReExport: true}}},
 	}}
 	sources := NewSources(NewAnalysisScope(map[string]Facts{f.Path: f}))
-	solve := func() *Index {
+	solve := func() *Graph {
 		t.Helper()
-		x := sources.ForkSources().Index
+		x := sources.ForkSources()
 		if err := x.DeclareSources(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -276,14 +274,14 @@ func TestImportDecisionsAcrossSolves(t *testing.T) {
 	next := solve()
 	next.ResolveModule(f, 0, ModuleMatch{Documents: []string{"lib.ts"}})
 	next.ResolveModule(f, 1, ModuleMatch{Documents: []string{"peer.ts"}})
-	if old.Nodes[write].BoundImport() == nil || next.Nodes[write].BoundImport() != nil || sources.Index.Nodes[write].BoundImport() != nil {
+	if old.Nodes[write].BoundImport() == nil || next.Nodes[write].BoundImport() != nil || sources.Nodes[write].BoundImport() != nil {
 		t.Fatal("import targets leaked across solves")
 	}
 	row := old.Nodes[read].Binding.module
 	if row != old.Nodes[write].Binding.module || row == next.Nodes[read].Binding.module || row.Failures[1].Name != "write" || len(next.Nodes[write].Binding.module.Failures) != 0 {
 		t.Fatal("shared an import decision outside its statement or solve")
 	}
-	if old.Nodes[save].Binding.ModuleStatus() != ModuleMissing || next.Nodes[save].Binding.ModuleStatus() != ModuleResolved || sources.Index.Nodes[save].Binding.ModuleStatus() != ModuleUnknown {
+	if old.Nodes[save].Binding.ModuleStatus() != ModuleMissing || next.Nodes[save].Binding.ModuleStatus() != ModuleResolved || sources.Nodes[save].Binding.ModuleStatus() != ModuleUnknown {
 		t.Fatal("re-export lost its own resolution")
 	}
 }

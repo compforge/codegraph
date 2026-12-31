@@ -64,11 +64,11 @@ func (g *Graph) RecordFunctionSummaries(path string, summaries []*FunctionSummar
 			continue
 		}
 		ref := DeclarationRef(path, body.ResultOwner)
-		n, ok := g.Index.Nodes[ref]
+		n, ok := g.Nodes[ref]
 		if !ok {
 			continue
 		}
 		n.Summary = s
-		g.Index.Nodes[ref] = n
+		g.Nodes[ref] = n
 	}
 }

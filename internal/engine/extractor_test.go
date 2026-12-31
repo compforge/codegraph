@@ -581,7 +581,7 @@ func TestBatchExtractionLifetime(t *testing.T) {
 			t.Fatal(err)
 		}
 		e := b.newCompilation(b.sources, b.failures)
-		f := e.sources.Index.Files[doc.Path]
+		f := e.sources.Files[doc.Path]
 		if f.Statements != nil || (len(f.StructuredFlow) == 0) != (level == analysis.O0) {
 			t.Fatalf("%s: statements=%d, flow bodies=%d", level, len(f.Statements), len(f.StructuredFlow))
 		}

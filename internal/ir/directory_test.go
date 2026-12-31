@@ -17,7 +17,7 @@ func TestPhysicalParents(t *testing.T) {
 	g.AddDocument(f)
 	g.AddDocument(f)
 	g.AddDocument(Facts{Path: "a/readme"})
-	if len(g.Index.Nodes) != 5 || !slices.Equal(slices.Collect(g.Scope.DocumentsIn("a")), []string{"a/readme"}) {
+	if len(g.Nodes) != 5 || !slices.Equal(slices.Collect(g.Scope.DocumentsIn("a")), []string{"a/readme"}) {
 		t.Fatal("expected three directories and two documents")
 	}
 	stage := g.StageSources()
@@ -25,7 +25,7 @@ func TestPhysicalParents(t *testing.T) {
 	if got := slices.Collect(g.Scope.DocumentsIn("a/b")); !slices.Equal(got, []string{f.Path}) {
 		t.Fatal("staged document leaked", got)
 	}
-	if err := g.Index.DeclareSources(t.Context()); err != nil {
+	if err := g.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	v, err := g.EmitIndex(t.Context())
@@ -34,7 +34,7 @@ func TestPhysicalParents(t *testing.T) {
 	}
 	chain := []Ref{DeclarationRef(f.Path, 0), DocumentRef(f.Path), DirectoryRef("a/b"), DirectoryRef("a"), DirectoryRef(".")}
 	for i, ref := range chain {
-		n := g.Index.Nodes[ref]
+		n := g.Nodes[ref]
 		if n.Gaps(graph.GapContext{Through: graph.O2}) != nil {
 			t.Fatal("unexpected completeness rule", ref)
 		}
@@ -71,7 +71,7 @@ func TestPhysicalParents(t *testing.T) {
 
 func TestDirectoryArtifact(t *testing.T) {
 	d := graphRecord{Files: []fileRecord{{Path: "src/a"}}}
-	for _, n := range NewSources(NewAnalysisScope(map[string]Facts{"src/a": {Path: "src/a"}})).Index.Nodes {
+	for _, n := range NewSources(NewAnalysisScope(map[string]Facts{"src/a": {Path: "src/a"}})).Nodes {
 		d.Nodes = append(d.Nodes, n)
 	}
 	if _, err := d.restore(t.Context()); err != nil {

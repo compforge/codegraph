@@ -17,7 +17,7 @@ func BindResources(ctx context.Context, g *ir.Graph) error {
 				return err
 			}
 			target := ir.DocumentRef(ref.Path)
-			_, exists := g.Index.Nodes[target]
+			_, exists := g.Nodes[target]
 			if ref.Path == "" || !exists || g.Scope.Files[ref.Path].Gitlink != "" {
 				code, detail := "unresolved_resource", "resource path is not statically anchored: "+ref.Expression
 				if ref.Path != "" {
@@ -27,7 +27,7 @@ func BindResources(ctx context.Context, g *ir.Graph) error {
 			} else {
 				u.Bindings = []ir.UseBinding{{Target: target, Roles: ir.RoleResource, Evidence: ir.Evidence{Confidence: ir.Exact, Basis: ref.Basis}}}
 			}
-			u.Resolve(g.Index, pkg.OriginUnknown, pkg.StatusUnresolved)
+			u.Resolve(g, pkg.OriginUnknown, pkg.StatusUnresolved)
 			g.AddUse(name, u)
 		}
 	}

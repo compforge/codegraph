@@ -21,8 +21,8 @@ func TestRelationOccurrenceAndEvidence(t *testing.T) {
 	if edge.Key != exact.Key || edge.Key == otherKind.Key || edge.Key == otherSite.Key {
 		t.Fatal("edge key must distinguish roles and occurrences, independent of proof")
 	}
-	run := func(input []EdgeProof) *Index {
-		x := NewIndex(nil)
+	run := func(input []EdgeProof) *Graph {
+		x := NewSources(AnalysisScope{})
 		for _, e := range input {
 			x.AddEvidence(e.Key, e.Evidence)
 		}
@@ -52,7 +52,7 @@ func TestRelationOccurrenceAndEvidence(t *testing.T) {
 
 func TestConfidenceDerivedFromAllEvidence(t *testing.T) {
 	for _, best := range []Confidence{Speculative, Constrained, Exact} {
-		x := NewIndex(nil)
+		x := NewSources(AnalysisScope{})
 		key := EdgeKey{Source: DocumentRef("a"), Target: DocumentRef("b"), Kind: "calls"}
 		x.AddEvidence(key, Evidence{Basis: "same_rule", Confidence: Speculative})
 		x.AddEvidence(key, Evidence{Basis: "same_rule", Confidence: best})
@@ -72,7 +72,7 @@ func TestConfidenceDerivedFromAllEvidence(t *testing.T) {
 // proof of another relation leaves no empty edge or lookup entry behind.
 // +link=component://docs/resource.md#关系存储
 func TestAddEvidenceBudget(t *testing.T) {
-	x := NewGraph(AnalysisScope{}, Limits{Evidence: 1}).Index
+	x := NewGraph(AnalysisScope{}, Limits{Evidence: 1})
 	key := EdgeKey{Source: DocumentRef("app"), Target: DocumentRef("lib"), Kind: "calls", Path: "app", Span: Span{1, 2}}
 	at := SourceLocation{Path: "lib", Span: Span{5, 7}}
 	proof := Evidence{Basis: "binding", Confidence: Exact, Location: &at}
@@ -96,7 +96,7 @@ func TestAddEvidenceBudget(t *testing.T) {
 }
 
 func TestBindingRoutesAndAmbiguity(t *testing.T) {
-	x := NewIndex(nil)
+	x := NewSources(AnalysisScope{})
 	a, b := DocumentRef("a"), DocumentRef("b")
 	got := x.UniqueBindingTargets([]BindingTarget{{a, Speculative}, {a, Exact}})
 	if len(got) != 1 || got[0].Confidence != Exact {
@@ -131,7 +131,7 @@ func TestCallableEvidenceBudget(t *testing.T) {
 // registration and subsequent proof aggregation agree on the exact edge.
 // +link=component://docs/resource.md#关系存储
 func TestEdgeIdentityCollision(t *testing.T) {
-	x := NewIndex(nil)
+	x := NewSources(AnalysisScope{})
 	x.GrowEdges(2)
 	a := EdgeProof{
 		Key:      EdgeKey{Source: DocumentRef("a"), Target: DocumentRef("b"), Kind: "calls", Path: "a"},
@@ -160,7 +160,7 @@ func TestEdgeIdentityCollision(t *testing.T) {
 // +link=component://docs/resource.md#关系存储
 func TestGrowEdges(t *testing.T) {
 	for _, limits := range []Limits{{Relations: 3}, {Evidence: 4}} {
-		x := NewGraph(AnalysisScope{}, limits).Index
+		x := NewGraph(AnalysisScope{}, limits)
 		e := EdgeProof{
 			Key:      EdgeKey{Source: DocumentRef("a"), Target: DocumentRef("b"), Kind: "calls"},
 			Evidence: Evidence{Basis: "name", Confidence: Constrained},

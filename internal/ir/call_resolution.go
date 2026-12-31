@@ -13,23 +13,18 @@ type CallResolution struct {
 	Arguments ArgumentIndex
 
 	// Attached only after detaching the file table or decoding a checkpoint.
-	documents *documentIndex
+	documents map[string]Facts
 }
 
 var _ resource.Resource = (*CallResolution)(nil)
 
-// +spec=Resolution owns the remaining value flows and reaching definitions.
-// Remove the references from the compilation's private table. The original
-// extraction facts can still belong to a builder or another compilation.
+// Only the private file table can release its remaining flow inputs.
 // +link=component://docs/ir/README.md#事实的生命周期
 func (r *CallResolution) Release() {
-	if x := r.documents; x != nil {
-		x.Reaching = nil
-		for path, file := range x.Files {
-			if file.Values != nil {
-				file.Values = nil
-				x.Files[path] = file
-			}
+	for path, file := range r.documents {
+		if file.Values != nil {
+			file.Values = nil
+			r.documents[path] = file
 		}
 	}
 	*r = CallResolution{}

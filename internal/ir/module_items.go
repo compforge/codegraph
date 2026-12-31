@@ -133,7 +133,7 @@ func ModuleItems(f Facts) []ModuleItem {
 // +spec=Each source item has a fixed occurrence and each export has an
 // owner even when its module or local target has not been resolved.
 // +link=component://docs/ir/README.md#导入完整性
-func (x *Index) declareModuleItems(ctx context.Context, f Facts) error {
+func (x *Graph) declareModuleItems(ctx context.Context, f Facts) error {
 	items := ModuleItems(f)
 	if len(items) == 0 {
 		return nil
@@ -176,7 +176,7 @@ func (b *ModuleBinding) IsLocalExport() bool { return b.Site.Import < 0 }
 // +spec=Both export linking and alias emission use the same immediate targets.
 // Keep the source binding immutable across solves, including failed ones.
 // +link=component://docs/ir/README.md#导出完整性
-func (x *Index) RecordLocalExport(ref Ref, targets []BindingTarget) {
+func (x *Graph) RecordLocalExport(ref Ref, targets []BindingTarget) {
 	n := x.Nodes[ref]
 	b := *n.Binding
 	b.localTargets = x.UniqueBindingTargets(targets)
@@ -197,7 +197,7 @@ func (n Node) LocalExportTargets() []BindingTarget {
 // PrepareImports gives each solve a fresh decision per import statement.
 // Only imports and re-exports borrow a decision. Local exports bind in the export pass.
 // +link=component://docs/ir/README.md#导入完整性
-func (x *Index) PrepareImports(ctx context.Context) error {
+func (x *Graph) PrepareImports(ctx context.Context) error {
 	for path, items := range x.ModuleItems {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -233,7 +233,7 @@ func (x *Index) PrepareImports(ctx context.Context) error {
 
 // LocalImport identifies the source item for an inline import or a visible
 // import binding. Selecting obj.member does not bind member to the obj import.
-func (x *Index) LocalImport(f Facts, name string, span Span, space BindingSpace) (Ref, bool) {
+func (x *Graph) LocalImport(f Facts, name string, span Span, space BindingSpace) (Ref, bool) {
 	if item, ok := x.DirectImports[SourceLocation{Path: f.Path, Span: span}]; ok {
 		return item, true
 	}
@@ -251,7 +251,7 @@ func (x *Index) LocalImport(f Facts, name string, span Span, space BindingSpace)
 // +spec=Only a visible namespace binding qualifies a call. Do not promote
 // methods of imported values or infer package ownership from spelling.
 // +link=component://docs/ir/README.md#共享分析进展
-func (x *Index) CallQualifier(f Facts, call Call) *Ref {
+func (x *Graph) CallQualifier(f Facts, call Call) *Ref {
 	receiver, ok := f.ReceiverSpan(call)
 	if !ok {
 		return nil
@@ -263,7 +263,7 @@ func (x *Index) CallQualifier(f Facts, call Call) *Ref {
 	return &ref
 }
 
-func (x *Index) namespaceImport(path string, ref Ref) bool {
+func (x *Result) namespaceImport(path string, ref Ref) bool {
 	n := x.Nodes[ref]
 	return n.NodeKind == pkg.Import && n.Location != nil && n.Location.Path == path &&
 		n.Binding != nil && n.Binding.Form == FormNamespace && !n.Binding.TypeOnly
@@ -290,7 +290,7 @@ func (n Node) BoundImport() *BoundImport {
 // +spec=Only the solve-local copy of the source item may hold targets.
 // The statement retains the name failure after preparation and across checkpoints.
 // +link=component://docs/ir/README.md#导入完整性
-func (x *Index) RecordImportBinding(ref Ref, bound BoundImport, failure string) {
+func (x *Graph) RecordImportBinding(ref Ref, bound BoundImport, failure string) {
 	n := x.Nodes[ref]
 	b := n.Binding
 	b.bound = &bound

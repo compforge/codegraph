@@ -88,8 +88,8 @@ type packageView struct {
 
 // Receiver binding is the first pass that needs SDK data.
 // +link=component://docs/resource.md#计算与释放契约
-func (c *checker) init(ctx context.Context, index *ir.Index) error {
-	packages := &packageIndex{Index: index}
+func (c *checker) init(ctx context.Context, g *ir.Graph) error {
+	packages := &packageIndex{Graph: g}
 	if err := packages.Analyze(ctx); err != nil {
 		return err
 	}

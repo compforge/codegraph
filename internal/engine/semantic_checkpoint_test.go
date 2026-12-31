@@ -167,7 +167,7 @@ func decodeDiscovery(t *testing.T, data []byte) (checkpointHeader, *ir.Graph) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Metadata.checkInput(ctx, reader, g.Index); err != nil {
+	if err := h.Metadata.checkInput(ctx, reader, g); err != nil {
 		t.Fatal(err)
 	}
 	return h, g
@@ -183,7 +183,7 @@ func TestCheckpointRefinement(t *testing.T) {
 	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		data := writeCheckpoint(t, "snapshot", docs, Options{Level: level})
 		_, g := decodeDiscovery(t, data)
-		if len(g.Uses["a.go"]) != 0 || len(g.Bindings) == 0 || len(g.Index.Occurrences) != 0 {
+		if len(g.Uses["a.go"]) != 0 || len(g.Bindings) == 0 || len(g.Occurrences) != 0 {
 			t.Fatalf("expected bindings before discovery, got %+v", g.Uses)
 		}
 		if err := dependency.DiscoverUses(t.Context(), g); err != nil {
@@ -278,7 +278,7 @@ export function run(s:string) {
 		if !read {
 			t.Fatalf("%s: missing standalone read", level)
 		}
-		node := g.Index.Nodes[missing]
+		node := g.Nodes[missing]
 		if node.BoundImport() != nil || node.ImportFailure() != "export_not_bound" {
 			t.Fatal("checkpoint must retain the failure without temporary import targets")
 		}
