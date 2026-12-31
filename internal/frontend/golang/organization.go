@@ -5,7 +5,6 @@ import (
 	"go/token"
 	"go/types"
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -75,43 +74,6 @@ func Organize(ctx context.Context, x *ir.Graph, paths []string) error {
 		}
 	}
 	return nil
-}
-
-func (x *packageIndex) ScopeFiles(f ir.Facts) []string {
-	root, ok := x.Roots[f.Path]
-	if !ok {
-		return []string{f.Path}
-	}
-	return slices.Collect(x.packageFiles(packageView{root: root, tests: strings.HasSuffix(f.Path, "_test.go")}))
-}
-
-// +spec=Only the imports pass resolves directories. Later passes follow bound package identities.
-// +link=component://docs/compiler/README.md
-func (x *packageIndex) importedFiles(f ir.Facts) map[string][]string {
-	if imports, ok := x.byFile[f.Path]; ok {
-		return imports
-	}
-	if x.byFile == nil {
-		x.byFile = make(map[string]map[string][]string)
-	}
-	imports := map[string][]string{}
-	x.byFile[f.Path] = imports
-	for i, imp := range f.Imports {
-		for _, id := range x.imports[ir.ImportItemRef(f.Path, i, -1)] {
-			target := x.Edges[id].Target
-			if x.Nodes[target].NodeKind != "Package" {
-				continue
-			}
-			alias := imp.Alias
-			if alias == "" {
-				alias = x.Nodes[target].Name
-			}
-			for path := range x.packageFiles(packageView{root: target}) {
-				imports[alias] = append(imports[alias], path)
-			}
-		}
-	}
-	return imports
 }
 
 func (c *checker) bindReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
