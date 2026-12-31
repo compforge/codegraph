@@ -3,19 +3,17 @@
 CodeGraph 的目标是构建有源码依据的 **Symbol Graph**，并将符号依赖聚合到 [Document Graph 和 Directory Graph](backend/graph.md)。
 当前主要采用编译器的方式理解源码。通过名称绑定、类型推导和调用解析，确定图中的符号及其关系。
 
-[Engine](../internal/engine) 围绕一个 Analysis Goal 组织增量分析。各组件通过 Semantic Graph 共享已知事实和分析进展。
+[Engine](../internal/engine) 围绕一个 Analysis Goal 组织增量分析。下面的伪代码用 `graph` 表示各组件共享的语义事实和分析进展。
 
-```text
-Engine 接收分析目标、范围和起点
+```python
+graph = SemanticGraph()
+scheduler = Scheduler(goal, scope, roots)
 
-只要目标尚未满足且仍可继续取证
-    Scheduler  根据目标和图中的缺口选择下一份或多份文档
-    Engine     读取文档，组织本轮分析
-    Frontend   提取源码事实，补充 Semantic Graph
-    Compiler   推导并验证关系，按需调用 Frontend 的语言能力
-    Engine     根据最新证据和覆盖范围判断是否继续
+while documents := scheduler.next(graph):
+    frontend.prepare(graph, documents)
+    compiler.run(graph)
 
-Backend 将 Semantic Graph 投影为 Symbol Graph 及其衍生图
+result = backend.run(graph)
 ```
 
 目标决定了需要哪些证据。例如查找调用者时，找到一条调用边后还要继续检查范围内的其他候选。
