@@ -84,35 +84,13 @@ func (a *Adjacency) incident(node int, incoming bool) iter.Seq[ProjectedEdge] {
 // positions are indexed, so parallel sites keep their own original evidence.
 // +link=component://docs/resource.md#图视图与邻接索引
 func (a *Adjacency) Analyze(ctx context.Context) error {
-	return a.analyze(ctx, true)
-}
-
-func (a *Adjacency) analyzeOutgoing(ctx context.Context) error {
-	return a.analyze(ctx, false)
-}
-
-// A fresh bidirectional view counts and fills both directions together.
-// A temporary reverse lookup can still borrow existing outgoing rows.
-func (a *Adjacency) analyze(ctx context.Context, both bool) error {
-	needOut := a.out.offsets == nil
-	needIn := both && a.in.offsets == nil
-	if err := ctx.Err(); err != nil || !needOut && !needIn {
+	if err := ctx.Err(); err != nil || a.out.offsets != nil {
 		return err
 	}
 	size := a.nodes + 1 + len(a.edges)
-	total := size
-	if needOut && needIn {
-		total += size
-	}
-	storage := make([]int, total)
-	var out, in adjacencyRows
-	if needOut {
-		out = adjacencyRows{storage[:a.nodes+1], storage[a.nodes+1 : size]}
-		storage = storage[size:]
-	}
-	if needIn {
-		in = adjacencyRows{storage[:a.nodes+1], storage[a.nodes+1:]}
-	}
+	storage := make([]int, 2*size)
+	out := adjacencyRows{storage[:a.nodes+1], storage[a.nodes+1 : size]}
+	in := adjacencyRows{storage[size : size+a.nodes+1], storage[size+a.nodes+1:]}
 	for _, e := range a.edges {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -120,8 +98,8 @@ func (a *Adjacency) analyze(ctx context.Context, both bool) error {
 		if e.From < 0 || e.From >= a.nodes || e.To < 0 || e.To >= a.nodes {
 			return fmt.Errorf("semantic edge %d projects to %d -> %d outside %d nodes", e.EdgeID, e.From, e.To, a.nodes)
 		}
-		out.count(e.From)
-		in.count(e.To)
+		out.offsets[e.From]++
+		in.offsets[e.To]++
 	}
 	for _, offsets := range [][]int{out.offsets, in.offsets} {
 		for i := 1; i < len(offsets); i++ {
@@ -143,27 +121,13 @@ func (a *Adjacency) analyze(ctx context.Context, both bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if needOut {
-		a.out = out
-	}
-	if needIn {
-		a.in = in
-	}
+	a.out, a.in = out, in
 	return nil
 }
 
-// A zero row set denotes a direction that needs no work this time.
-func (r adjacencyRows) count(node int) {
-	if r.offsets != nil {
-		r.offsets[node]++
-	}
-}
-
 func (r adjacencyRows) insert(node, pos int) {
-	if r.offsets != nil {
-		r.offsets[node]--
-		r.positions[r.offsets[node]] = pos
-	}
+	r.offsets[node]--
+	r.positions[r.offsets[node]] = pos
 }
 
 func (e ProjectedEdge) endpoint(incoming bool) int {

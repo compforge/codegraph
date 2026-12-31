@@ -13,6 +13,7 @@ import (
 // are built on demand and invalidated by new membership edges.
 // +link=component://docs/ir/README.md#事实的生命周期
 type Index struct {
+	topology        *topologyIndex
 	Roots           map[string]Ref
 	Gitlinks        map[string]Ref
 	edgeIDs         map[uint64]int
@@ -31,8 +32,8 @@ func newIndex(edges int) Index {
 	}
 }
 
-// A new batch reuses the existing lookups and computes member documents
-// lazily after its own namespace contributions are known.
+// Forks rebuild traversal rows and member documents on demand. Sharing
+// a mutable row would let a new edge change an earlier batch.
 func (x *Index) clone() Index {
 	members := make(map[Ref]map[string][]Ref, len(x.members))
 	for owner, byName := range x.members {
@@ -91,6 +92,9 @@ func (x *Index) indexDocument(path, gitlink string) {
 func (x *Index) indexEdge(r *Result, slot uint64, id int) {
 	e := &r.Edges[id]
 	x.edgeIDs[slot] = id
+	if x.topology != nil {
+		x.topology.add(e, id)
+	}
 	x.EvidenceCount += len(e.Evidence)
 	switch e.RelationKind {
 	case pkg.InNamespace:

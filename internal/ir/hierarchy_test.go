@@ -236,7 +236,7 @@ func TestDeclarationEnvironmentHierarchy(t *testing.T) {
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if g.Resolution.Hierarchy.graph.in.offsets != nil {
+	if g.Index.topology.in != nil {
 		t.Fatal("retained reverse index")
 	}
 	want := map[Ref]string{base: "tool", mid: "tool", child: "tool"}

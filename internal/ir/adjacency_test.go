@@ -45,17 +45,6 @@ func TestAdjacencyLifetime(t *testing.T) {
 	if err := g.Analyze(ctx); !errors.Is(err, context.Canceled) || g.out.offsets != nil || g.in.offsets != nil {
 		t.Fatal("canceled analysis", err)
 	}
-	if err := g.analyzeOutgoing(t.Context()); err != nil || g.in.offsets != nil || g.out.offsets == nil {
-		t.Fatal("outgoing index", err)
-	}
-	check()
-	forward := &g.out.positions[0]
-	if err := g.Analyze(ctx); !errors.Is(err, context.Canceled) || g.in.offsets != nil || forward != &g.out.positions[0] {
-		t.Fatal("canceled reverse analysis", err)
-	}
-	if err := g.Analyze(t.Context()); err != nil || forward != &g.out.positions[0] {
-		t.Fatal("rebuilt existing outgoing rows", err)
-	}
 	for range 2 {
 		if err := g.Analyze(t.Context()); err != nil {
 			t.Fatal(err)
