@@ -23,7 +23,7 @@ func TestAtNestedUses(t *testing.T) {
 		Calls:      []ir.Call{{Name: "π", Span: outer}, {Name: "fn", Span: inner}},
 		References: []ir.Reference{{Name: "fn", Span: name}},
 	}
-	v, err := (&ir.Result{Index: ir.NewIndex(map[string]ir.Facts{path: f}), Uses: map[string][]ir.Use{path: {
+	v, err := (&ir.Result{Files: map[string]ir.Facts{path: f}, Uses: map[string][]ir.Use{path: {
 		{UseSite: ir.UseSite{Form: pkg.Calls, Owner: -1}},
 		{UseSite: ir.UseSite{Form: pkg.Calls, Ordinal: 1, Owner: -1}},
 		{UseSite: ir.UseSite{Form: ir.CallTargetUse, Owner: -1}},

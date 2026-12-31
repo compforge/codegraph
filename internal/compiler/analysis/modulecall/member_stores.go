@@ -28,7 +28,7 @@ func (r *Resolver) classWrite(path string, store ir.MemberStore, expr ir.ValueEx
 		return classWrite{}, false
 	}
 	owner := binding.Targets[0].Ref
-	if g.Index.Files[owner.Path].Declarations[owner.Declaration].Kind != "class" {
+	if g.Files[owner.Path].Declarations[owner.Declaration].Kind != "class" {
 		return classWrite{}, false
 	}
 	w := classWrite{class: owner}
@@ -88,7 +88,7 @@ func (r *Resolver) indexClassChanges(sets map[string]map[classWrite]bool) error 
 		}
 		for _, match := range sel.Members {
 			member := match.Ref
-			f := g.Index.Files[member.Path]
+			f := g.Files[member.Path]
 			d := f.Declarations[member.Declaration]
 			if d.Parent < 0 || d.Accessor != "" || len(writes[d.Name])+len(writes[""]) == 0 || f.Values != nil && f.Values.Static[d.NameSpan] {
 				continue
@@ -344,7 +344,7 @@ func (r *Resolver) replay(path string, detached map[Span]bool) error {
 	if r.prior == nil {
 		r.prior = map[ir.SourceLocation]ir.DefinitionSet{}
 	}
-	uses := r.graph.Index.Reaching[path].Uses
+	uses := r.graph.Reaching[path].Uses
 	for site, defs := range uses {
 		if err := r.ctx.Err(); err != nil {
 			return err
@@ -385,7 +385,7 @@ func (r *Resolver) Definitions(at ir.SourceLocation) ir.DefinitionSet {
 	if defs, ok := r.prior[at]; ok {
 		return defs
 	}
-	return r.graph.Index.Reaching[at.Path].Uses[at.Span]
+	return r.graph.Reaching[at.Path].Uses[at.Span]
 }
 
 // A receiver passed via an earlier alias must itself have a stable origin.

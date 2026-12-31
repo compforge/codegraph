@@ -9,13 +9,13 @@ import (
 func addClause(g *Graph, p EdgeProof) {
 	key := p.Key
 	path := key.Source.Path
-	f := g.Index.Files[path]
+	f := g.Files[path]
 	ordinal := len(f.TypeRelations)
 	key.Path = path
 	key.Span = Span{Start: ordinal, End: ordinal + 1}
 	f.TypeRelations = append(f.TypeRelations, TypeRelation{Owner: key.Source.Declaration, Kind: string(key.Kind), Span: key.Span})
-	g.Index.Files[path] = f
-	g.Index.AddEvidence(key, p.Evidence)
+	g.Files[path] = f
+	g.AddEvidence(key, p.Evidence)
 	g.Uses[path] = append(g.Uses[path], Use{UseSite: UseSite{Owner: key.Source.Declaration, Ordinal: ordinal, Form: key.Kind},
 		Bindings: []UseBinding{{Target: key.Target, Roles: RoleType, Evidence: p.Evidence}}})
 }
@@ -31,9 +31,9 @@ func TestAliasMemberLookup(t *testing.T) {
 		{Node: owner.Node(), NodeKind: "TypeAlias"}, {Node: account.Node(), NodeKind: "TypeAlias"},
 		{Node: user.Node(), NodeKind: "Class"}, {Node: field.Node(), Name: "id", NodeKind: "Field"},
 	} {
-		g.Index.RegisterNode(node)
+		g.RegisterNode(node)
 	}
-	g.Index.AddEvidence(EdgeKey{Source: user, Target: field, Kind: "contains"}, Evidence{Confidence: Exact})
+	g.AddEvidence(EdgeKey{Source: user, Target: field, Kind: "contains"}, Evidence{Confidence: Exact})
 	addClause(g, EdgeProof{Key: EdgeKey{Source: child, Target: user, Kind: "extends"}, Evidence: Evidence{Confidence: Exact}})
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
@@ -50,18 +50,18 @@ func TestAliasMemberLookup(t *testing.T) {
 		}
 		return got
 	}
-	g.Index.AddEvidence(EdgeKey{Source: owner, Target: account, Kind: "aliases"}, Evidence{Confidence: Exact})
+	g.AddEvidence(EdgeKey{Source: owner, Target: account, Kind: "aliases"}, Evidence{Confidence: Exact})
 	if got := lookup(owner); len(got) != 0 {
 		t.Fatalf("incomplete alias yielded %v", got)
 	}
-	g.Index.AddEvidence(EdgeKey{Source: account, Target: user, Kind: "aliases"}, Evidence{Confidence: Constrained})
+	g.AddEvidence(EdgeKey{Source: account, Target: user, Kind: "aliases"}, Evidence{Confidence: Constrained})
 	if got := lookup(owner); len(got) != 1 || got[0].Ref != field || got[0].Inherited || got[0].Confidence != Constrained {
 		t.Fatalf("direct alias member: %v", got)
 	}
 	if got := lookup(child, owner); len(got) != 1 || got[0].Inherited || got[0].Confidence != Exact {
 		t.Fatalf("stronger inherited route hid direct route: %v", got)
 	}
-	g.Index.AddEvidence(EdgeKey{Source: account, Target: child, Kind: "aliases"}, Evidence{Confidence: Exact})
+	g.AddEvidence(EdgeKey{Source: account, Target: child, Kind: "aliases"}, Evidence{Confidence: Exact})
 	if got := lookup(owner); len(got) != 0 {
 		t.Fatalf("conflicting aliases yielded %v", got)
 	}
@@ -81,8 +81,8 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 	}
 	build := func() *TypeHierarchy {
 		g := NewGraph(NewAnalysisScope(map[string]Facts{"a": f}), Limits{})
-		g.Index.RegisterNode(Node{Node: method.Node(), Name: "run"})
-		g.Index.AddEvidence(EdgeKey{Source: d, Target: method, Kind: "contains"}, Evidence{Confidence: Exact, Basis: "member"})
+		g.RegisterNode(Node{Node: method.Node(), Name: "run"})
+		g.AddEvidence(EdgeKey{Source: d, Target: method, Kind: "contains"}, Evidence{Confidence: Exact, Basis: "member"})
 		for _, e := range edges {
 			addClause(g, e)
 		}
@@ -118,13 +118,13 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 func TestHierarchySeparatesClausesFromMethodContracts(t *testing.T) {
 	g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
 	class, contract, method := DeclarationRef("types", 0), DeclarationRef("types", 1), DeclarationRef("types", 2)
-	g.Index.RegisterNode(Node{Node: method.Node(), Name: "send"})
-	g.Index.AddEvidence(EdgeKey{Source: contract, Target: method, Kind: "contains"}, Evidence{Confidence: Exact})
+	g.RegisterNode(Node{Node: method.Node(), Name: "send"})
+	g.AddEvidence(EdgeKey{Source: contract, Target: method, Kind: "contains"}, Evidence{Confidence: Exact})
 	addClause(g, EdgeProof{Key: EdgeKey{Source: class, Target: contract, Kind: "implements"}, Evidence: Evidence{Confidence: Exact}})
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	g.Index.AddEvidence(EdgeKey{Source: method, Target: contract, Kind: "implements"}, Evidence{Confidence: Constrained})
+	g.AddEvidence(EdgeKey{Source: method, Target: contract, Kind: "implements"}, Evidence{Confidence: Constrained})
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestGenericBasePath(t *testing.T) {
 			got, err := g.Resolution.Hierarchy.BasePath(t.Context(), child, base, budget.Charge)
 			var want []Edge
 			if tc.unique {
-				want = []Edge{g.Index.Edges[1], g.Index.Edges[0]}
+				want = []Edge{g.Edges[1], g.Edges[0]}
 			}
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatal(got, err)

@@ -52,8 +52,8 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 						c.Scope.Files[path] = f
 					}
 
-					c.Scope.Resolution.External, c.Index.Resolution.External = nil, nil
-					c.Index.DirectImports = nil
+					c.Scope.Resolution.External = nil
+					c.DirectImports = nil
 					c.FinishPreparation()
 				}
 			}
@@ -169,8 +169,8 @@ func TestDiscoveryTypeRoles(t *testing.T) {
 		g.DiscoveryFor(f.Path).Rules.TypeOnlyDeclarations = true
 		local := ir.BindingTarget{Ref: ir.DeclarationRef(f.Path, 0), Confidence: ir.Constrained}
 		remote := ir.BindingTarget{Ref: ir.DeclarationRef("b.go", 0), Confidence: ir.Speculative}
-		g.Index.Nodes[local.Ref] = ir.Node{Node: local.Ref.Node(), NodeKind: pkg.Struct}
-		g.Index.Nodes[remote.Ref] = ir.Node{Node: remote.Ref.Node(), NodeKind: pkg.Variable}
+		g.Nodes[local.Ref] = ir.Node{Node: local.Ref.Node(), NodeKind: pkg.Struct}
+		g.Nodes[remote.Ref] = ir.Node{Node: remote.Ref.Node(), NodeKind: pkg.Variable}
 		for i, b := range []ir.ReferenceBinding{
 			{Targets: []ir.BindingTarget{local}},
 			{Targets: []ir.BindingTarget{local, remote}, Basis: "lexical_name"},
@@ -310,7 +310,7 @@ func TestDirectImportWithoutCalleeBinding(t *testing.T) {
 				f.RecordLocal(at, 0)
 			}
 			g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{path: f}), ir.Limits{})
-			g.Index.DirectImports = map[ir.SourceLocation]ir.Ref{{Path: path, Span: at}: item}
+			g.DirectImports = map[ir.SourceLocation]ir.Ref{{Path: path, Span: at}: item}
 			if tc.skip {
 				g.DiscoveryFor(path).References[0].NonSymbol = true
 			}
@@ -356,8 +356,8 @@ func TestReceiverQualifier(t *testing.T) {
 				f.RecordLocal(recv, 0)
 			}
 			g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{path: f}), ir.Limits{})
-			g.Index.Nodes[item] = ir.Node{NodeKind: pkg.Import, Location: &ir.SourceLocation{Path: path}, Binding: &ir.ModuleBinding{Form: ir.FormNamespace}}
-			g.Index.DirectImports = map[ir.SourceLocation]ir.Ref{{Path: path, Span: recv}: item}
+			g.Nodes[item] = ir.Node{NodeKind: pkg.Import, Location: &ir.SourceLocation{Path: path}, Binding: &ir.ModuleBinding{Form: ir.FormNamespace}}
+			g.DirectImports = map[ir.SourceLocation]ir.Ref{{Path: path, Span: recv}: item}
 			if tc.omit {
 				g.DiscoveryFor(path).References[0].NonSymbol = true
 			}

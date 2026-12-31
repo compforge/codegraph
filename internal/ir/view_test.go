@@ -15,7 +15,7 @@ import (
 func TestRetainedView(t *testing.T) {
 	g := mergedGraph(t)
 	const path = "types.ts"
-	f := g.Index.Files[path]
+	f := g.Files[path]
 	f.Source = []byte("run()")
 	f.LineStarts = LineStarts(f.Source)
 	f.Language = "typescript"
@@ -24,8 +24,8 @@ func TestRetainedView(t *testing.T) {
 	f.Calls = []Call{{Name: "run", Span: Span{End: 5}, Targets: []CallTarget{{Name: "run"}}}}
 	f.TypeRelations = []TypeRelation{{Name: "Item", Module: "lib", Kind: "extends", Basis: "syntax"}}
 	f.ResourceReferences = []ResourceReference{{Name: "page"}}
-	g.Index.Files[path] = f
-	g.Index.Reaching = map[string]ReachingDefinitions{path: {}}
+	g.Files[path] = f
+	g.Reaching = map[string]ReachingDefinitions{path: {}}
 	index, err := g.EmitIndex(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestRetainedView(t *testing.T) {
 	if !reflect.DeepEqual(index.files[path], want.emitFile()) {
 		t.Fatal("retained view and artifact disagree")
 	}
-	if !reflect.DeepEqual(g.Index.Files[path], f) || len(f.Calls[0].Targets) != 1 || f.Declarations[0].Name != "Item" {
+	if !reflect.DeepEqual(g.Files[path], f) || len(f.Calls[0].Targets) != 1 || f.Declarations[0].Name != "Item" {
 		t.Fatal("projecting a view changed cached facts")
 	}
 	f.Calls[0].Name = "changed"
@@ -69,7 +69,7 @@ func TestViewIsolatesConsumers(t *testing.T) {
 	at := SourceLocation{Path: path, Span: Span{End: 3}}
 	file := Facts{Path: path, Source: []byte("run()"), LineStarts: []int{0}, Manifest: &Manifest{Name: "app"},
 		Calls: []Call{{Name: "run", Span: at.Span}}, Declarations: make([]Declaration, 2), DeclarationGroups: [][]int{{0, 1}}}
-	x := NewIndex(map[string]Facts{path: file})
+	x := NewSources(NewAnalysisScope(map[string]Facts{path: file}))
 	if err := x.declareSymbols(file); err != nil {
 		t.Fatal(err)
 	}
@@ -77,8 +77,10 @@ func TestViewIsolatesConsumers(t *testing.T) {
 	x.AddEvidence(EdgeKey{Source: DocumentRef(path), Target: ref, Kind: pkg.Calls, Path: path, Span: at.Span}, Evidence{Location: &at, Basis: "test", Confidence: Exact})
 	site := UseSite{Form: pkg.Calls, Owner: -1}
 	x.Occurrences = map[string][]Occurrence{path: {{UseSite: site, Direct: &ref, Kind: pkg.Calls, Edges: []int{0}}}}
-	g := Result{Index: x, Uses: map[string][]Use{path: {{UseSite: site, Direct: &ref, Bindings: []UseBinding{{Target: ref, Evidence: Evidence{Location: &at}}}}}},
-		Bindings: []ReferenceBinding{{Targets: []BindingTarget{{Ref: ref}}}}, recordedFindings: []Finding{{Path: path}}}
+	g := &x.Result
+	g.Uses = map[string][]Use{path: {{UseSite: site, Direct: &ref, Bindings: []UseBinding{{Target: ref, Evidence: Evidence{Location: &at}}}}}}
+	g.Bindings = []ReferenceBinding{{Targets: []BindingTarget{{Ref: ref}}}}
+	g.recordedFindings = []Finding{{Path: path}}
 	v, err := g.View(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +131,7 @@ func TestViewIsolatesConsumers(t *testing.T) {
 // +link=component://docs/resource.md#图视图与邻接索引
 func TestSemanticGraphTraversal(t *testing.T) {
 	from, to, isolated := DeclarationRef("a.go", 0), DeclarationRef("b.go", 0), DocumentRef("empty.go")
-	x := NewIndex(nil)
+	x := NewSources(AnalysisScope{})
 	for _, key := range []Ref{from, to, isolated} {
 		x.Nodes[key] = Node{Node: key.Node()}
 	}
@@ -138,7 +140,7 @@ func TestSemanticGraphTraversal(t *testing.T) {
 		proof := Evidence{Basis: "binding", Confidence: Exact, Location: &SourceLocation{Path: from.Path, Span: span}}
 		x.AddEvidence(EdgeKey{Source: from, Target: to, Kind: kind, Path: from.Path, Span: span}, proof)
 	}
-	result := Result{Index: x}
+	result := &x.Result
 	v, err := result.EmitIndex(t.Context())
 	if err != nil {
 		t.Fatal(err)

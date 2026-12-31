@@ -41,9 +41,8 @@ type syntaxRecord struct {
 }
 
 func (g *Result) EmitIndex(ctx context.Context) (EmitIndex, error) {
-	x := g.Index
-	index := EmitIndex{files: make(map[string]emitFile, len(x.Files)), nodes: x.Nodes, edges: x.Edges, occurrences: x.Occurrences}
-	for path, f := range x.Files {
+	index := EmitIndex{files: make(map[string]emitFile, len(g.Files)), nodes: g.Nodes, edges: g.Edges, occurrences: g.Occurrences}
+	for path, f := range g.Files {
 		if err := ctx.Err(); err != nil {
 			return EmitIndex{}, err
 		}

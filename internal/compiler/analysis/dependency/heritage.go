@@ -25,9 +25,9 @@ func BindHeritage(ctx context.Context, g *ir.Graph, paths []string, limit int, l
 			origin := g.Scope.Resolution.TypeRelationOrigin(path, h)
 			switch {
 			case h.Blocked:
-				u.Resolve(g.Index, pkg.OriginUnknown, pkg.StatusUnsupported)
+				u.Resolve(g, pkg.OriginUnknown, pkg.StatusUnsupported)
 			case origin.OutsideRepository():
-				u.Resolve(g.Index, origin, pkg.StatusResolved)
+				u.Resolve(g, origin, pkg.StatusResolved)
 			default:
 				targets, err := lookup(f, h, limit)
 				if err != nil {
@@ -39,13 +39,13 @@ func BindHeritage(ctx context.Context, g *ir.Graph, paths []string, limit int, l
 				limit -= len(targets)
 				for _, target := range targets {
 					b := ir.UseBinding{Target: target.Ref, Roles: ir.RoleType, Evidence: ir.Evidence{Confidence: target.Confidence, Basis: h.Basis}}
-					g.Index.AddEvidence(u.HeritageEdge(path, h.Span, b.Target), b.Evidence)
-					if err := g.Index.Err(); err != nil {
+					g.AddEvidence(u.HeritageEdge(path, h.Span, b.Target), b.Evidence)
+					if err := g.Err(); err != nil {
 						return err
 					}
 					u.Bindings = append(u.Bindings, b)
 				}
-				u.Resolve(g.Index, origin, pkg.StatusUnresolved)
+				u.Resolve(g, origin, pkg.StatusUnresolved)
 				if len(targets) == 0 {
 					g.RecordUseFinding(&u, ir.Finding{Resolution: u.Resolution, Path: path, Code: "unresolved_type_relation", Reference: h.Name, Relation: h.Kind, Span: h.Span})
 				}

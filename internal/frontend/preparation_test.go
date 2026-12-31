@@ -125,7 +125,7 @@ func TestManifestOnlyScope(t *testing.T) {
 	if len(findings) != 1 || findings[0].Code != "conflicting_module_context" || module != "example.org/actual" || scope.Resolution.GoModuleHints["."] != "example.org/hint" {
 		t.Fatalf("configuration=%v original=%v findings=%v", module, scope.Resolution.GoModuleHints, findings)
 	}
-	x := input.Graph.Index
+	x := input.Graph
 	if err := x.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -151,33 +151,32 @@ func TestSourceNamespaces(t *testing.T) {
 	add("lib/z.go", "package lib\nfunc Run() {}")
 	add("empty.ts", "")
 	add("p/__init__.py", "")
-	if err := g.ForkSources().Index.DeclareSources(ctx); err != nil {
+	if err := g.ForkSources().DeclareSources(ctx); err != nil {
 		t.Fatal(err)
 	}
-	x := g.Index
-	root := x.Roots["lib/z.go"]
-	if len(x.Roots) != 3 || x.Nodes[root].Name != "lib" || x.Nodes[x.Roots["empty.ts"]].NodeKind != "Module" || x.Nodes[x.Roots["p/__init__.py"]].NodeKind != "Package" || !slices.Equal(x.Namespace(root).Members("Run"), []ir.Ref{ir.DeclarationRef("lib/z.go", 0)}) {
-		t.Fatalf("missing document namespaces or members: %v", x.Roots)
+	root := g.Roots["lib/z.go"]
+	if len(g.Roots) != 3 || g.Nodes[root].Name != "lib" || g.Nodes[g.Roots["empty.ts"]].NodeKind != "Module" || g.Nodes[g.Roots["p/__init__.py"]].NodeKind != "Package" || !slices.Equal(g.Namespace(root).Members("Run"), []ir.Ref{ir.DeclarationRef("lib/z.go", 0)}) {
+		t.Fatalf("missing document namespaces or members: %v", g.Roots)
 	}
-	if len(x.Edges) != 9 || x.EvidenceCount != 9 {
-		t.Fatal(x.Edges)
+	if len(g.Edges) != 9 || g.EvidenceCount != 9 {
+		t.Fatal(g.Edges)
 	}
 	add("lib/a.go", "// comment\npackage lib")
 	failed := g.ForkSources()
 	failed.BeginAnalysis(ir.Limits{Relations: 10})
-	if err := failed.Index.DeclareSources(ctx); !errors.Is(err, ir.ErrEdgeLimit) || len(x.Edges) != 9 || len(x.Roots) != 3 {
+	if err := failed.DeclareSources(ctx); !errors.Is(err, ir.ErrEdgeLimit) || len(g.Edges) != 9 || len(g.Roots) != 3 {
 		t.Fatal("partial root after budget failure", err)
 	}
 	work := g.ForkSources()
-	work.BeginAnalysis(ir.Limits{Entities: len(x.Nodes), Relations: 11, Evidence: 11})
-	if err := work.Index.DeclareSources(ctx); err != nil {
+	work.BeginAnalysis(ir.Limits{Entities: len(g.Nodes), Relations: 11, Evidence: 11})
+	if err := work.DeclareSources(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if x.Roots["lib/a.go"] != root || len(x.Edges) != 11 || x.EvidenceCount != 11 {
-		t.Fatal("package not shared", x.Roots)
+	if g.Roots["lib/a.go"] != root || len(g.Edges) != 11 || g.EvidenceCount != 11 {
+		t.Fatal("package not shared", g.Roots)
 	}
 	for _, kind := range []pkg.RelationKind{pkg.Declares, pkg.InNamespace} {
-		if _, ok := x.EdgeID(ir.EdgeKey{Source: ir.DocumentRef("lib/a.go"), Target: root, Kind: kind, Path: "lib/a.go", Span: ir.Span{Start: 11, End: 22}}); !ok {
+		if _, ok := g.EdgeID(ir.EdgeKey{Source: ir.DocumentRef("lib/a.go"), Target: root, Kind: kind, Path: "lib/a.go", Span: ir.Span{Start: 11, End: 22}}); !ok {
 			t.Fatalf("missing second site for %s", kind)
 		}
 	}

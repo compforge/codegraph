@@ -57,103 +57,30 @@ func NewAnalysisScope(files map[string]Facts) AnalysisScope {
 	return AnalysisScope{Files: files, Names: names}
 }
 
-// Index owns all entities and relation evidence for one build. Namespace views
-// and source contributions are projections of these same relations.
-type Index struct {
-	*documentIndex
-	source              *Index // retained only until the declaration pass
-	pendingDeclarations []string
-
-	groups        map[Ref]*Symbol
-	limits        Limits
-	err           error
-	Resolution    ResolutionContext
-	imports       map[string][]ModuleResolution
-	ModuleItems   map[string][]ModuleItem
-	DirectImports map[SourceLocation]Ref // compiler-resolved import uses, including implicit namespace names
-	Exports       ExportTable
-	Nodes         map[Ref]Node
-	Roots         map[string]Ref
-	Gitlinks      map[string]Ref
-	Edges         []Edge
-	edgeIDs       map[uint64]int
-	EvidenceCount int
-
-	members      map[Ref]map[string][]Ref
-	constructors map[Ref][]Ref
-	// Occurrences stays nil until dependency finalization succeeds.
-	Occurrences map[string][]Occurrence
-
-	// Built on demand once namespace membership is available.
-	memberDocuments MemberDocuments
-}
-
-// documentIndex shares the current document tables with call resolution.
-// Only the compilation's private copy can release per-document flow inputs.
-type documentIndex struct {
-	Files    map[string]Facts
-	Reaching map[string]ReachingDefinitions
-}
-
-func (x *documentIndex) Paths() iter.Seq[string]     { return maps.Keys(x.Files) }
-func (x *documentIndex) File(path string) SourceFile { return x.Files[path].SourceFile() }
-
-func NewIndex(files map[string]Facts) *Index {
-	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[uint64]int{}, documentIndex: &documentIndex{Files: files}, Nodes: map[Ref]Node{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}}
-}
-
-// Restore derived lookups from the canonical edges without charging them again.
-func (x *Index) indexMembership(e *Edge) {
-	member := x.Nodes[e.Target]
-	name := member.Name
-	if x.members[e.Source] == nil {
-		x.members[e.Source] = map[string][]Ref{}
-	}
-	for _, ref := range x.members[e.Source][name] {
-		if ref == e.Target {
-			return
-		}
-	}
-	x.members[e.Source][name] = append(x.members[e.Source][name], e.Target)
-	x.memberDocuments = nil
-	// +spec=Fresh and resumed call resolution derive constructor targets
-	// from direct membership, independently of the constructor's spelling.
-	// +link=component://docs/frontend/typescript.md#构造器
-	if member.NodeKind == pkg.Constructor && e.Source.IsDeclaration() {
-		if x.constructors == nil {
-			x.constructors = make(map[Ref][]Ref)
-		}
-		x.constructors[e.Source] = append(x.constructors[e.Source], e.Target)
-	}
-}
-
-// Constructors lists source implementations declared directly by the class.
-func (x *Index) Constructors(class Ref) []Ref { return x.constructors[class] }
+func (r *Result) Paths() iter.Seq[string]     { return maps.Keys(r.Files) }
+func (r *Result) File(path string) SourceFile { return r.Files[path].SourceFile() }
 
 func (g *Graph) registerDocument(p string, f Facts) {
-	x := g.Index
 	ref := DocumentRef(p)
 	if f.Namespace != nil || len(f.Declarations) != 0 || len(f.DeclarationGroups) != 0 || len(f.Imports) != 0 || len(f.ExportItems) != 0 {
-		x.pendingDeclarations = append(x.pendingDeclarations, p)
+		g.pendingDeclarations = append(g.pendingDeclarations, p)
 	}
 	g.Scope.Resolution.Providers.register(ref, f.ImportConfig)
 	dir, _ := ref.ParentDirectory()
 	g.Scope.documentsByDir[dir.Path] = append(g.Scope.documentsByDir[dir.Path], p)
 	for parent := range Ancestors(p) {
-		if _, exists := x.Nodes[parent]; exists {
+		if _, exists := g.Nodes[parent]; exists {
 			break
 		}
-		x.RegisterNode(Node{Node: parent.Node(), NodeKind: pkg.DirectoryNodeKind, Name: path.Base(parent.Path)})
+		g.RegisterNode(Node{Node: parent.Node(), NodeKind: pkg.DirectoryNodeKind, Name: path.Base(parent.Path)})
 	}
-	if f.Gitlink != "" {
-		x.Gitlinks[p] = ref
-	}
-	x.RegisterNode(Node{Node: ref.Node(), NodeKind: pkg.DocumentNodeKind, Name: path.Base(p), Language: f.Language, Location: &SourceLocation{Path: p, Span: Span{End: len(f.Source)}}})
+	g.indexDocument(p, f.Gitlink)
+	g.RegisterNode(Node{Node: ref.Node(), NodeKind: pkg.DocumentNodeKind, Name: path.Base(p), Language: f.Language, Location: &SourceLocation{Path: p, Span: Span{End: len(f.Source)}}})
 }
 
 // DeclareSources consumes just the documents registered since the last
 // successful declaration pass. A failed solve can discard its private work.
-func (x *Index) DeclareSources(ctx context.Context) error {
+func (x *Graph) DeclareSources(ctx context.Context) error {
 	if err := x.Err(); err != nil {
 		return err
 	}
@@ -175,7 +102,7 @@ func (x *Index) DeclareSources(ctx context.Context) error {
 // +spec=Each document contributes its declarations, namespace root and
 // direct members together. Shared roots retain every document's evidence.
 // +link=component://docs/ir/README.md#声明与符号身份
-func (source *Index) retainDeclarations(work *Index, start int) {
+func (source *Graph) retainDeclarations(work *Graph, start int) {
 	if source.groups == nil && work.groups != nil {
 		source.groups = make(map[Ref]*Symbol)
 	}
@@ -194,19 +121,14 @@ func (source *Index) retainDeclarations(work *Index, start int) {
 			}
 		case pkg.OccursIn:
 			source.Nodes[e.Source] = work.Nodes[e.Source]
-		case pkg.InNamespace:
-			source.Roots[e.Path] = e.Target
-		case pkg.Contains:
-			source.indexMembership(&e)
 		}
 		slot, _, _ := source.edgeSlot(e.Key())
 		source.appendEdge(slot, e)
-		source.EvidenceCount += len(e.Evidence)
 	}
 	source.pendingDeclarations = nil
 }
 
-func (x *Index) declareDocuments(ctx context.Context) error {
+func (x *Graph) declareDocuments(ctx context.Context) error {
 	for _, p := range x.pendingDeclarations {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -301,7 +223,7 @@ type PropertySite struct {
 // LiteralProperty interns a selected source key without introducing a lexical
 // binding or adding a member to the surrounding function or module.
 // +link=component://docs/compiler/analysis.md#对象字面量
-func (x *Index) LiteralProperty(at PropertySite, name string) Ref {
+func (x *Graph) LiteralProperty(at PropertySite, name string) Ref {
 	ref := at.Ref()
 	if _, ok := x.Nodes[ref]; ok {
 		return ref
@@ -323,7 +245,7 @@ func (x *Index) LiteralProperty(at PropertySite, name string) Ref {
 // +spec=Every retained declaration has one encloses parent in its own document.
 // A receiver or namespace can change semantic ownership without reparenting it.
 // +link=component://docs/ir/README.md#声明与符号身份
-func (x *Index) declareStructure(ref Ref, decls []Declaration) error {
+func (x *Graph) declareStructure(ref Ref, decls []Declaration) error {
 	d := decls[ref.Declaration]
 	if d.Parent < -1 || d.Parent >= len(decls) {
 		return fmt.Errorf("%s: invalid lexical parent for %s", ref.Path, d.Name)

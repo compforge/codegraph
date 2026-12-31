@@ -22,7 +22,7 @@ func (m MemberDocuments) MayCross(path, name string) bool {
 
 // Build after namespace membership is complete. Structural shapes and literal
 // keys need not have a declaration in the namespace index.
-func (x *Index) MemberDocuments(ctx context.Context) (MemberDocuments, error) {
+func (x *Graph) MemberDocuments(ctx context.Context) (MemberDocuments, error) {
 	if x.memberDocuments != nil {
 		return x.memberDocuments, nil
 	}

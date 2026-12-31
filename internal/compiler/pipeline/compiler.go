@@ -42,7 +42,7 @@ func (a Config) start(input extension.Input) *compilation {
 	input.Graph.BeginAnalysis(a.Limits)
 	c := &compilation{Graph: input.Graph, limits: a.Limits, units: input.Units}
 	c.Preparation.Incremental = a.Incremental
-	c.Index.GrowEdges(a.EdgeCapacity - len(c.Index.Edges))
+	c.GrowEdges(a.EdgeCapacity - len(c.Edges))
 	if !c.Plan.StructureOnly {
 		// Reuse the engine's candidate count. A deferred selector can bind
 		// in a later pass and a language may skip a candidate altogether.
@@ -82,7 +82,7 @@ func Finish(ctx context.Context, g *ir.Graph, limits ir.Limits) error {
 	if err := c.run(ctx, c.resolutionPhases()); err != nil {
 		return err
 	}
-	g.RecordFindings(g.Index.Conflicts()...)
+	g.RecordFindings(g.Conflicts()...)
 	if debug(ctx).VerifyPhases {
 		if err := g.VerifyFinal(ctx); err != nil {
 			return fmt.Errorf("final result: %w", err)
@@ -130,16 +130,16 @@ func (c *compilation) runPhase(ctx context.Context, phase phase) error {
 }
 
 func (c *compilation) check(ctx context.Context) error {
-	if err := c.Index.Err(); err != nil {
+	if err := c.Err(); err != nil {
 		return err
 	}
-	if len(c.Index.Nodes) > c.limits.Entities {
+	if len(c.Nodes) > c.limits.Entities {
 		return ir.ErrEntityLimit
 	}
-	if c.Index.EvidenceCount > c.limits.Evidence {
+	if c.EvidenceCount > c.limits.Evidence {
 		return ir.ErrEvidenceLimit
 	}
-	if len(c.Index.Edges) > c.limits.Relations {
+	if len(c.Edges) > c.limits.Relations {
 		return ir.ErrEdgeLimit
 	}
 	return ctx.Err()
@@ -148,13 +148,12 @@ func (c *compilation) check(ctx context.Context) error {
 // Language adapters receive the remaining evidence allowance for bounded
 // candidate expansion. Their sentinel denotes exceeding that allowance.
 func (c *compilation) contributionError(err error) error {
-	index := c.Index
 	var budget *ir.LimitError
 	if errors.As(err, &budget) {
 		return err
 	}
 	if errors.Is(err, ir.ErrEdgeLimit) || errors.Is(err, ir.ErrEvidenceLimit) {
-		return &ir.LimitError{Resource: "Evidence", Used: index.EvidenceCount, Adding: c.limits.Evidence - index.EvidenceCount + 1, Limit: c.limits.Evidence}
+		return &ir.LimitError{Resource: "Evidence", Used: c.EvidenceCount, Adding: c.limits.Evidence - c.EvidenceCount + 1, Limit: c.limits.Evidence}
 	}
 	return err
 }

@@ -28,10 +28,10 @@ func importGraph(t testing.TB, files ...ir.Facts) *ir.Graph {
 		input[f.Path] = f
 	}
 	g := ir.NewGraph(ir.NewAnalysisScope(input), ir.Limits{})
-	if err := g.Index.DeclareSources(t.Context()); err != nil {
+	if err := g.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Index.PrepareImports(t.Context()); err != nil {
+	if err := g.PrepareImports(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	return g
@@ -59,8 +59,8 @@ func TestIncrementalImportTargets(t *testing.T) {
 		if err := binding.LinkExports(t.Context(), g, 20); err != nil {
 			t.Fatal(err)
 		}
-		g.Index.ResolveModule(source, 0, ir.ModuleMatch{Documents: []string{key.Path}})
-		return moduleBinder{ctx: t.Context(), namespaces: &NamespaceIndex{Index: g.Index, policy: importPolicy{confidence: ir.Exact}}, limit: 1}
+		g.ResolveModule(source, 0, ir.ModuleMatch{Documents: []string{key.Path}})
+		return moduleBinder{ctx: t.Context(), namespaces: &NamespaceIndex{Graph: g, policy: importPolicy{confidence: ir.Exact}}, limit: 1}
 	}
 	bind := func(b moduleBinder, confidence ir.Confidence) ir.BoundImport {
 		t.Helper()
@@ -118,14 +118,14 @@ func TestIncrementalImportTargets(t *testing.T) {
 func TestImportRouteChanges(t *testing.T) {
 	f := namedImport("app.ts")
 	item := ir.ModuleItems(f)[0]
-	x := importGraph(t, f).Index
+	x := importGraph(t, f)
 	x.Exports = ir.ExportTable{}
 	for _, path := range []string{"a.ts", "b.ts"} {
 		x.Exports[ir.ExportKey{Path: path, Name: "run"}] = &ir.ExportBinding{BindingTargets: ir.BindingTargets{
 			Declarations: []ir.BindingTarget{{Ref: ir.DeclarationRef(path, 0), Confidence: ir.Exact}},
 		}}
 	}
-	b := moduleBinder{ctx: t.Context(), namespaces: &NamespaceIndex{Index: x, policy: importPolicy{confidence: ir.Constrained}}, limit: 2}
+	b := moduleBinder{ctx: t.Context(), namespaces: &NamespaceIndex{Graph: x, policy: importPolicy{confidence: ir.Constrained}}, limit: 2}
 	bind := func(paths ...string) *ir.BindingTargets {
 		t.Helper()
 		x.ResolveModule(f, 0, ir.ModuleMatch{Documents: paths})
@@ -147,16 +147,16 @@ func TestForwardedImportEnvironment(t *testing.T) {
 	item := ir.ModuleItems(f)[0]
 	origin := ir.ExternalSymbol{Module: "sdk", Name: "run"}
 	key := ir.ExportKey{Path: "api.ts", Name: "run"}
-	x := importGraph(t, f).Index
+	x := importGraph(t, f)
 	x.ResolveModule(f, 0, ir.ModuleMatch{Documents: []string{key.Path}})
 	x.Exports = ir.ExportTable{key: {Boundary: ir.ExportExternal, External: []ir.ExternalSymbol{origin}}}
-	b := moduleBinder{ctx: t.Context(), namespaces: &NamespaceIndex{Index: x, policy: importPolicy{confidence: ir.Constrained}}, limit: 1}
+	b := moduleBinder{ctx: t.Context(), namespaces: &NamespaceIndex{Graph: x, policy: importPolicy{confidence: ir.Constrained}}, limit: 1}
 	for _, visible := range []bool{false, true, true, false} {
 		e := new(externalUses)
 		if visible {
 			e.environment.Modules = map[string]map[string]pkg.DeclarationBinding{"sdk": {"run": {Value: "fn"}}}
 		}
-		x.Resolution.External = map[string]ir.ExternalUses{f.Path: e}
+		x.Scope.Resolution.External = map[string]ir.ExternalUses{f.Path: e}
 		got, failure, err := b.bindImport(f, item)
 		if err != nil {
 			t.Fatal(err)
@@ -183,7 +183,7 @@ func BenchmarkImportBindings(b *testing.B) {
 			for n := range files {
 				files[n] = namedImport(fmt.Sprintf("use%d.ts", n))
 			}
-			ns := &NamespaceIndex{Index: importGraph(b, files...).Index, policy: importPolicy{confidence: level}}
+			ns := &NamespaceIndex{Graph: importGraph(b, files...), policy: importPolicy{confidence: level}}
 			ns.Exports = make(ir.ExportTable)
 			var items []ir.ModuleItem
 			for n, file := range files {

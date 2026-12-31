@@ -71,7 +71,7 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 			}
 			graph := graphRecord{
 				Files: []fileRecord{v.fileRecord(path)},
-				Edges: g.Index.Edges, Nodes: slices.Collect(maps.Values(g.Index.Nodes)),
+				Edges: g.Edges, Nodes: slices.Collect(maps.Values(g.Nodes)),
 			}
 			f := &graph.Files[0]
 			f.Source = []byte("f();g()")
@@ -130,9 +130,9 @@ func TestRestoreSiteImports(t *testing.T) {
 				damage(&f, &d)
 			}
 			g := NewGraph(NewAnalysisScope(map[string]Facts{path: f}), Limits{})
-			g.Index.Reaching = make(map[string]ReachingDefinitions)
+			g.Reaching = make(map[string]ReachingDefinitions)
 			g.Calls = make(map[string][]CallSite)
-			g.Index.Nodes[item] = Node{NodeKind: pkg.Import, Location: &SourceLocation{Path: path}}
+			g.Nodes[item] = Node{NodeKind: pkg.Import, Location: &SourceLocation{Path: path}}
 			if err := d.restore(g, f); (err != nil) != (damage != nil) {
 				t.Fatalf("unexpected restore result: %v", err)
 			}
@@ -148,7 +148,7 @@ func TestCheckpointCallPlan(t *testing.T) {
 	g.Uses = nil
 	g.Resolution.Inputs.Plans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
 	g.DiscoveryFor("types.ts")
-	g.Index.limits = Limits{Entities: 100, Relations: 100, Evidence: 100, TypeSteps: 10, FlowSteps: 10}
+	g.limits = Limits{Entities: 100, Relations: 100, Evidence: 100, TypeSteps: 10, FlowSteps: 10}
 	for name, damage := range map[string]func(*resolutionRecord){
 		"missing":   func(r *resolutionRecord) { r.Plans = nil },
 		"duplicate": func(r *resolutionRecord) { r.Plans = append(r.Plans, CallPlan{Name: "second", Paths: g.Scope.Names}) },
@@ -211,7 +211,7 @@ func TestRestoreCalleeReference(t *testing.T) {
 	ref := Reference{Name: "run", Kind: CallTargetUse, Span: token, Owner: -1}
 	f := Facts{Path: path, Source: []byte("run()"), References: []Reference{ref, ref}, Calls: []Call{{Name: "run", Span: Span{0, 5}}}}
 	g := NewGraph(NewAnalysisScope(map[string]Facts{path: f}), Limits{})
-	g.Index.Reaching = make(map[string]ReachingDefinitions)
+	g.Reaching = make(map[string]ReachingDefinitions)
 	g.Calls = make(map[string][]CallSite)
 	for i := range f.References {
 		if err := g.Bind(f, i, ReferenceBinding{}, 1); err != nil {
@@ -259,9 +259,9 @@ func TestRestoreReceiverReference(t *testing.T) {
 				d.Calls[0].StandaloneQualifier = &item
 			}
 			g := NewGraph(NewAnalysisScope(map[string]Facts{path: f}), Limits{})
-			g.Index.Reaching = make(map[string]ReachingDefinitions)
+			g.Reaching = make(map[string]ReachingDefinitions)
 			g.Calls = make(map[string][]CallSite)
-			g.Index.Nodes[item] = Node{NodeKind: pkg.Import, Location: &SourceLocation{Path: path}, Binding: &ModuleBinding{Form: FormNamespace}}
+			g.Nodes[item] = Node{NodeKind: pkg.Import, Location: &SourceLocation{Path: path}, Binding: &ModuleBinding{Form: FormNamespace}}
 			if err := d.restore(g, f); (err == nil) != tc.valid {
 				t.Fatalf("unexpected restore result: %v", err)
 			}

@@ -39,7 +39,7 @@ func TestSwitchDefinitions(t *testing.T) {
 			t.Fatal(err)
 		}
 		for site, sites := range want {
-			if got := g.Index.Reaching["src"].Uses[site]; got.MayBeUnbound || !slices.Equal(got.Sites, sites) {
+			if got := g.Reaching["src"].Uses[site]; got.MayBeUnbound || !slices.Equal(got.Sites, sites) {
 				t.Errorf("read %v got %v want %v", site, got, sites)
 			}
 		}

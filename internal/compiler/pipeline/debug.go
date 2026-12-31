@@ -48,8 +48,8 @@ type counts struct {
 }
 
 func (c *compilation) counts() counts {
-	n := counts{entities: len(c.Index.Nodes), edges: len(c.Index.Edges), bindings: len(c.Bindings), selections: len(c.Selections),
-		evidence: c.Index.EvidenceCount, proofs: c.ProofCount(), types: c.Values.Steps, flow: c.FlowSteps}
+	n := counts{entities: len(c.Nodes), edges: len(c.Edges), bindings: len(c.Bindings), selections: len(c.Selections),
+		evidence: c.EvidenceCount, proofs: c.ProofCount(), types: c.Values.Steps, flow: c.FlowSteps}
 	for range c.Findings() {
 		n.findings++
 	}
@@ -103,7 +103,7 @@ func (c *compilation) dump(ctx context.Context, out io.Writer, phase, path strin
 			return r.Path
 		}
 		if r.IsDeclaration() {
-			return fmt.Sprintf("%s#%s[%d]", r.Path, c.Index.Nodes[r].QualifiedName, r.Declaration)
+			return fmt.Sprintf("%s#%s[%d]", r.Path, c.Nodes[r].QualifiedName, r.Declaration)
 		}
 		return r.Key
 	}
@@ -190,7 +190,7 @@ func (c *compilation) dump(ctx context.Context, out io.Writer, phase, path strin
 			fmt.Fprintln(w)
 		}
 	}
-	for _, e := range c.Index.Edges {
+	for _, e := range c.Edges {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

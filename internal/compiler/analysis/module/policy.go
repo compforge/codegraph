@@ -47,24 +47,23 @@ func ResolveImports(f ir.Facts, resolution ir.ResolutionContext, resolve func(st
 }
 
 type NamespaceIndex struct {
-	*ir.Index
+	*ir.Graph
 	policy Policy
 }
 
 // +spec=Resolve paths before following re-exports, including chains across JS, TS and TSX.
 // +link=component://docs/compiler/README.md
 func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	x := g.Index
-	matcher := moduleMatcher{policy: r.Policy, index: x, lookup: ir.AdmittedModules(x.Files), cache: g.Preparation.Incremental.Modules}
+	matcher := moduleMatcher{policy: r.Policy, graph: g, lookup: ir.AdmittedModules(g.Files), cache: g.Preparation.Incremental.Modules}
 	for _, name := range paths {
-		f := x.Files[name]
+		f := g.Files[name]
 		var entries []*ir.ModuleSolution
 		for i, imp := range f.Imports {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if imp.Form == ir.FormDynamic || x.Resolution.ExternalImport(name, i) {
-				x.ResolveModule(f, i, ir.ModuleMatch{})
+			if imp.Form == ir.FormDynamic || g.Scope.Resolution.ExternalImport(name, i) {
+				g.ResolveModule(f, i, ir.ModuleMatch{})
 				continue
 			}
 			if cache := matcher.cache; cache != nil && entries == nil {
@@ -75,7 +74,7 @@ func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, l
 				return err
 			}
 			limit -= len(match.Documents) + len(match.Gitlinks)
-			x.ResolveModule(f, i, match)
+			g.ResolveModule(f, i, match)
 		}
 	}
 	return nil
@@ -83,7 +82,7 @@ func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, l
 
 type moduleMatcher struct {
 	policy Policy
-	index  *ir.Index
+	graph  *ir.Graph
 	lookup ir.ModuleLookup
 	cache  *ir.ModuleCache
 }
@@ -117,11 +116,11 @@ func reusable(s *ir.ModuleSolution, supplied bool, targets []string, files map[s
 
 func (m moduleMatcher) resolve(ctx context.Context, f *ir.Facts, ordinal int, entries []*ir.ModuleSolution, limit int) (ir.ModuleMatch, error) {
 	imp := f.Imports[ordinal]
-	resolved, supplied := m.index.Resolution.Import(*f, imp)
+	resolved, supplied := m.graph.Scope.Resolution.Import(*f, imp)
 	var solution *ir.ModuleSolution
 	probe := m.lookup
 	if entries != nil {
-		if prior := entries[ordinal]; reusable(prior, supplied, resolved.Targets, m.index.Files) {
+		if prior := entries[ordinal]; reusable(prior, supplied, resolved.Targets, m.graph.Files) {
 			// A hit still consumes the current graph's evidence budget.
 			if len(prior.Match.Documents)+len(prior.Match.Gitlinks) > limit {
 				return ir.ModuleMatch{}, ir.ErrEvidenceLimit
@@ -141,7 +140,7 @@ func (m moduleMatcher) resolve(ctx context.Context, f *ir.Facts, ordinal int, en
 	if !supplied {
 		candidates = m.policy.ImportPaths(*f, imp, probe)
 	}
-	match := ir.ModuleMatch{Gitlinks: m.index.GitlinkPaths(candidates)}
+	match := ir.ModuleMatch{Gitlinks: m.graph.GitlinkPaths(candidates)}
 	limit -= len(match.Gitlinks)
 	if limit < 0 {
 		return ir.ModuleMatch{}, ir.ErrEvidenceLimit
@@ -176,7 +175,7 @@ func (m moduleMatcher) resolve(ctx context.Context, f *ir.Facts, ordinal int, en
 }
 
 func (x *NamespaceIndex) ImportConfidence(f ir.Facts, imp ir.Import, count int) ir.Confidence {
-	resolved, ok := x.Resolution.Import(f, imp)
+	resolved, ok := x.Scope.Resolution.Import(f, imp)
 	if ok {
 		count = max(count, len(resolved.Targets))
 	}
@@ -187,7 +186,7 @@ func (x *NamespaceIndex) ImportConfidence(f ir.Facts, imp ir.Import, count int) 
 	return confidence
 }
 func (x *NamespaceIndex) ImportBasis(f ir.Facts, imp ir.Import) string {
-	if resolved, ok := x.Resolution.Import(f, imp); ok && resolved.Basis != "" {
+	if resolved, ok := x.Scope.Resolution.Import(f, imp); ok && resolved.Basis != "" {
 		return resolved.Basis
 	}
 	return "source_module"

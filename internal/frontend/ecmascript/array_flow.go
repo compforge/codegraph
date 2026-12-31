@@ -150,7 +150,7 @@ func (p *receiverFlow) arrayElements(at Span, a *arrayHistory) ([]tsprogram.Proj
 			if err := p.ctx.Err(); err != nil {
 				return nil, err
 			}
-			defs := p.graph.Index.Reaching[p.path].Snapshots[a.snapshot(queue[0])]
+			defs := p.graph.Reaching[p.path].Snapshots[a.snapshot(queue[0])]
 			queue = queue[1:]
 			if err := p.graph.ChargeFlow(1 + len(defs.Sites)); err != nil {
 				return nil, err

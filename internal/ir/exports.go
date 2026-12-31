@@ -66,7 +66,7 @@ type BindingTargets struct {
 // +spec=An unchanged export keeps its import targets across batches. Cap
 // confidence once per route strength without weakening the export itself.
 // +link=component://docs/resource.md#跨批次复用导入绑定
-func (x *Index) ImportTargets(b *ExportBinding, confidence Confidence) *BindingTargets {
+func (x *Graph) ImportTargets(b *ExportBinding, confidence Confidence) *BindingTargets {
 	if confidence == Exact {
 		return &b.BindingTargets
 	}
@@ -120,6 +120,6 @@ func (g *Graph) AddExport(rule ExportRule, limit int) error {
 }
 
 func (g *Graph) RecordExports(bindings ExportTable, proofs int) {
-	g.Index.Exports = bindings
+	g.Exports = bindings
 	g.proofs += proofs
 }

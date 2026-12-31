@@ -25,7 +25,7 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			u := &g.Uses[path][i]
 			if u.IsHeritage() {
 				h := f.TypeRelations[u.Ordinal]
-				u.Direct = directImport(g.Index, f, h.Name, h.Module, h.Span, h.Space, !h.Blocked)
+				u.Direct = directImport(g, f, h.Name, h.Module, h.Span, h.Space, !h.Blocked)
 			}
 		}
 		for i, r := range f.References {
@@ -41,7 +41,7 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			}
 			site := &inputs.References[i]
 			site.Included = true
-			site.Direct = directImport(g.Index, f, r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver), local == ir.NotApplicable)
+			site.Direct = directImport(g, f, r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver), local == ir.NotApplicable)
 			if g.ReferenceOrigin(*site) == pkg.OriginUnknown {
 				origin := pkg.OriginUnknown
 				if external != nil {
@@ -63,12 +63,12 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			if direct, shared := inputs.CalleeImport(c); shared {
 				site.Direct = direct
 			} else {
-				site.Direct = directImport(g.Index, f, c.Name, c.Receiver, c.NameSpan, ir.ValueSpace, c.Imported)
+				site.Direct = directImport(g, f, c.Name, c.Receiver, c.NameSpan, ir.ValueSpace, c.Imported)
 			}
-			if qualifier, shared := inputs.ReceiverQualifier(g.Index, path, c); shared {
+			if qualifier, shared := inputs.ReceiverQualifier(g, path, c); shared {
 				site.Qualifier = qualifier
 			} else {
-				site.Qualifier = g.Index.CallQualifier(f, c)
+				site.Qualifier = g.CallQualifier(f, c)
 			}
 			selected := g.Selections[ir.SourceLocation{Path: path, Span: c.CalleeSpan()}]
 			site.Origin = memberOrigin(selected, c.Name, pkg.Calls, site.Origin)
@@ -77,9 +77,9 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 	return ctx.Err()
 }
 
-func directImport(index *ir.Index, f ir.Facts, name, receiver string, span ir.Span, space ir.BindingSpace, allowed bool) *ir.Ref {
+func directImport(g *ir.Graph, f ir.Facts, name, receiver string, span ir.Span, space ir.BindingSpace, allowed bool) *ir.Ref {
 	if allowed && receiver == "" {
-		if ref, ok := index.LocalImport(f, name, span, space); ok {
+		if ref, ok := g.LocalImport(f, name, span, space); ok {
 			return &ref
 		}
 	}

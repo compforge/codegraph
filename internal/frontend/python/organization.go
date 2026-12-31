@@ -19,7 +19,7 @@ func namespace(f Facts) *ir.NamespaceDeclaration {
 	return key.Declare(key.Name, ir.Span{End: len(f.Source)}, "source_namespace")
 }
 
-func Organize(ctx context.Context, x *ir.Index, paths []string) error {
+func Organize(ctx context.Context, x *ir.Graph, paths []string) error {
 	pythonPackages := map[string][]ir.Ref{}
 	for _, p := range paths {
 		if err := ctx.Err(); err != nil {

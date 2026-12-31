@@ -37,7 +37,7 @@ func (c *checker) references(ctx context.Context, g *ir.Graph, paths []string, l
 				}
 				g.Classification.Conversions[ir.SourceLocation{Path: path, Span: call.Span}] = true
 			}
-			if b != nil && (app.fun.IsType() || !validType(app.fun.Type) && len(b.Targets) == 1 && g.Index.Nodes[b.Targets[0].Ref].IsType()) {
+			if b != nil && (app.fun.IsType() || !validType(app.fun.Type) && len(b.Targets) == 1 && g.Nodes[b.Targets[0].Ref].IsType()) {
 				b.Operation = ir.TypeConversion
 			}
 		}

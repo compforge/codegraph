@@ -18,12 +18,12 @@ func TestPackageIndex(t *testing.T) {
 	const lib = "lib/base.go"
 	const test = "lib/base_test.go"
 	const other = "other.ts"
-	x := ir.NewIndex(map[string]ir.Facts{
+	x := ir.NewSources(ir.NewAnalysisScope(map[string]ir.Facts{
 		app:   {Path: app, Language: "go", Imports: []ir.Import{{Alias: "l"}}},
 		lib:   {Path: lib, Language: "go"},
 		test:  {Path: test, Language: "go"},
 		other: {Path: other, Language: "typescript"},
-	})
+	}))
 	root := ir.SyntheticRef("lib")
 	foreign := ir.SyntheticRef("other")
 	x.Roots = map[string]Ref{lib: root, test: root, other: foreign}
@@ -44,7 +44,7 @@ func TestPackageIndex(t *testing.T) {
 	add(app, pkg.Imports, item, root, 5)
 	add(other, pkg.Imports, ir.ImportItemRef(other, 0, -1), foreign, 6)
 	add(app, pkg.Imports, item, root, 7)
-	idx := &packageIndex{Index: x}
+	idx := &packageIndex{Graph: x}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	for range 2 {

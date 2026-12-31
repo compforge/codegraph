@@ -75,7 +75,7 @@ func (r *callableResolver) memberTargets(s ir.Selection) ([]ir.BindingTarget, er
 			}
 			targets = append(targets, next...)
 		}
-		return r.graph.Index.UniqueBindingTargets(targets), nil
+		return r.graph.UniqueBindingTargets(targets), nil
 	}
 	if len(s.Members) != 1 {
 		return nil, nil

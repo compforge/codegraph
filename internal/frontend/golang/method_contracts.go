@@ -69,7 +69,7 @@ func (c *checker) contracts(ctx context.Context, g *ir.Graph, paths []string, li
 	interfaces := map[Ref][]contract{}
 	var owners []Ref
 	for _, p := range paths {
-		root := g.Index.Roots[p]
+		root := g.Roots[p]
 		for i, d := range g.Scope.Files[p].Declarations {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -94,7 +94,7 @@ func (c *checker) contracts(ctx context.Context, g *ir.Graph, paths []string, li
 	for _, owner := range owners {
 		t := c.declaredType(owner)
 		ptr := types.NewPointer(t)
-		for _, want := range interfaces[g.Index.Roots[owner.Path]] {
+		for _, want := range interfaces[g.Roots[owner.Path]] {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -128,7 +128,7 @@ func (c *checker) contracts(ctx context.Context, g *ir.Graph, paths []string, li
 			if len(edges) >= limit {
 				return ErrEdgeLimit
 			}
-			edges = append(edges, g.Index.ContractEdge(owner, want.ref, "implements", basis, quality))
+			edges = append(edges, g.ContractEdge(owner, want.ref, "implements", basis, quality))
 			for _, pair := range pairs {
 				if seen[pair] {
 					continue
@@ -137,7 +137,7 @@ func (c *checker) contracts(ctx context.Context, g *ir.Graph, paths []string, li
 				if len(edges) >= limit {
 					return ErrEdgeLimit
 				}
-				edges = append(edges, g.Index.ContractEdge(pair.Implementation, pair.Requirement, "implements", "method_signature", quality))
+				edges = append(edges, g.ContractEdge(pair.Implementation, pair.Requirement, "implements", "method_signature", quality))
 			}
 		}
 	}

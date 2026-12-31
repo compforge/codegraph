@@ -41,7 +41,7 @@ func (r ResolutionContext) ModuleStatus(f Facts, ordinal, targets int) ModuleSta
 // imports at O0 and missing names in resolved modules do not vote.
 // +link=component://docs/scheduler.md#根据导入事实调度
 func (r *Result) MissingModules() iter.Seq[ImportID] {
-	return missingModules(r.Index.imports)
+	return missingModules(r.imports)
 }
 
 func (v View) MissingModules() iter.Seq[ImportID] { return missingModules(v.imports) }
@@ -60,7 +60,7 @@ func missingModules(imports map[string][]ModuleResolution) iter.Seq[ImportID] {
 
 // Findings preserves recorded Use.FindingID positions. Module findings are
 // projected once per import, even when several names share the module.
-func (r *Result) Findings() iter.Seq[Finding] { return findings(r.recordedFindings, r.Index.imports) }
+func (r *Result) Findings() iter.Seq[Finding] { return findings(r.recordedFindings, r.imports) }
 
 func findings(recorded []Finding, imports map[string][]ModuleResolution) iter.Seq[Finding] {
 	return func(yield func(Finding) bool) {

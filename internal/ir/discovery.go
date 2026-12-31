@@ -70,7 +70,7 @@ func (d *DiscoveryInputs) CalleeImport(c Call) (*Ref, bool) {
 // ReceiverQualifier shares the receiver's import decision, including a
 // shadowed name or an imported instance that cannot qualify a module call.
 // +link=component://docs/compiler/pipeline.md#依赖发现的输入
-func (d *DiscoveryInputs) ReceiverQualifier(x *Index, path string, c Call) (*Ref, bool) {
+func (d *DiscoveryInputs) ReceiverQualifier(x *Graph, path string, c Call) (*Ref, bool) {
 	if c.ReceiverReference == 0 {
 		return nil, false
 	}

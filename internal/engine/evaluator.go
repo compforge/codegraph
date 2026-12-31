@@ -193,7 +193,7 @@ func (e *evaluator) stage(ctx context.Context, names []string) error {
 		return err
 	}
 	if root := e.root; root.IsSymbol() && slices.Contains(names, root.Path()) {
-		f, ok := b.sources.Index.Files[root.Path()]
+		f, ok := b.sources.Files[root.Path()]
 		if !ok {
 			return fmt.Errorf("call query root %q unavailable: %s", root.Path(), b.failures[root.Path()].Message)
 		}

@@ -123,7 +123,7 @@ func (p *receiverFlow) project(s pkg.MemberSite, out map[pkg.MemberSite][]tsprog
 			}
 			var summary *ir.FunctionSummary
 			if owner >= 0 {
-				summary = g.Index.Nodes[ir.DeclarationRef(p.path, owner)].Summary
+				summary = g.Nodes[ir.DeclarationRef(p.path, owner)].Summary
 			} else {
 				summary = g.Preparation.InlineSummaries[ir.SourceLocation{Path: p.path, Span: recv}]
 			}
@@ -315,7 +315,7 @@ func (p *receiverFlow) factoryReturns(call, fn Span) ([]tsprogram.Projection, bo
 	if err := ensureReaching(p.ctx, p.graph, []string{t.Path}, p.limit); err != nil {
 		return nil, false, err
 	}
-	summary := p.graph.Index.Nodes[t.Ref].Summary
+	summary := p.graph.Nodes[t.Ref].Summary
 	if summary.Coverage() == ir.PartialReturns {
 		return nil, !p.optional, nil
 	}
@@ -572,7 +572,7 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 			origin := v.Origins[input].Root
 			slot := ir.FlowVariable{Receiver: origin, Name: expr.Name, Scope: p.graph.Scope.Files[p.path].Lexical.ScopeAt(origin)}
 			load := ir.FlowAccess{Variable: slot, Span: root, Kind: ir.LoadName, Snapshot: true}
-			if _, ok := p.graph.Index.Reaching[p.path].Snapshots[load]; ok {
+			if _, ok := p.graph.Reaching[p.path].Snapshots[load]; ok {
 				sources, err := p.reader().CopiedField(p.path, input, expr.Name, root)
 				if err != nil || sources.Unknown || sources.Absent {
 					return gap, err

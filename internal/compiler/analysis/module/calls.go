@@ -29,7 +29,7 @@ func (r Rules) PrepareCalls(ctx context.Context, g *ir.Graph, paths []string, li
 		m.Annotations = map[ir.SourceLocation][]ir.BindingTarget{}
 		m.Shadowed = map[ir.SourceLocation]bool{}
 	}
-	binder := moduleBinder{ctx: ctx, files: g.Scope.Files, limit: limit, namespaces: &NamespaceIndex{g.Index, r.Policy}}
+	binder := moduleBinder{ctx: ctx, files: g.Scope.Files, limit: limit, namespaces: &NamespaceIndex{g, r.Policy}}
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		for site, call := range g.CandidateCalls(f) {

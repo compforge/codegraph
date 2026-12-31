@@ -138,30 +138,30 @@ func decodeGraph(ctx context.Context, dec *gob.Decoder) (*Result, error) {
 }
 
 func (d *graphRecord) restore(ctx context.Context) (*Result, error) {
-	x := &Index{
-		documentIndex: &documentIndex{Files: make(map[string]Facts, len(d.Files))}, Nodes: make(map[Ref]Node, len(d.Nodes)),
+	g := Result{
+		Files: make(map[string]Facts, len(d.Files)), Nodes: make(map[Ref]Node, len(d.Nodes)),
 		Edges: d.Edges, Occurrences: make(map[string][]Occurrence),
+		Uses: make(map[string][]Use), recordedFindings: d.RecordedFindings, Bindings: d.Bindings,
 	}
-	g := Result{Index: x, Uses: make(map[string][]Use), recordedFindings: d.RecordedFindings, Bindings: d.Bindings}
 	for i := range d.Files {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		r := &d.Files[i]
-		if _, exists := x.Files[r.Path]; exists || !fs.ValidPath(r.Path) {
+		if _, exists := g.Files[r.Path]; exists || !fs.ValidPath(r.Path) {
 			return nil, fmt.Errorf("invalid or duplicate document %q", r.Path)
 		}
 		f, err := r.facts()
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", r.Path, err)
 		}
-		if err := x.declareSymbols(f); err != nil {
+		if err := g.declareSymbols(f); err != nil {
 			return nil, err
 		}
-		x.Files[f.Path], g.Uses[f.Path] = f, r.Uses
+		g.Files[f.Path], g.Uses[f.Path] = f, r.Uses
 		if len(r.Imports) > 0 {
-			if x.imports == nil {
-				x.imports = make(map[string][]ModuleResolution)
+			if g.imports == nil {
+				g.imports = make(map[string][]ModuleResolution)
 			}
 			for ordinal, row := range r.Imports {
 				if row.Status > ModuleMissing || !inSource(row.Span, f.Source) {
@@ -173,17 +173,17 @@ func (d *graphRecord) restore(ctx context.Context) (*Result, error) {
 					}
 				}
 			}
-			x.imports[f.Path] = r.Imports
+			g.imports[f.Path] = r.Imports
 		}
 		if len(r.Occurrences) != 0 {
-			x.Occurrences[f.Path] = r.Occurrences
+			g.Occurrences[f.Path] = r.Occurrences
 		}
 	}
 	for _, e := range d.Nodes {
 		if e.Level != "" && e.Level.Validate() != nil {
 			return nil, fmt.Errorf("invalid node level %q", e.Level)
 		}
-		if _, exists := x.Nodes[e.Ref]; exists {
+		if _, exists := g.Nodes[e.Ref]; exists {
 			return nil, fmt.Errorf("duplicate entity %+v", e.Ref)
 		}
 		if b := e.Binding; b != nil && b.LocalState != NotApplicable {
@@ -192,18 +192,18 @@ func (d *graphRecord) restore(ctx context.Context) (*Result, error) {
 			}
 		}
 		if b := e.Binding; b != nil && b.Site.Import >= 0 {
-			if e.Location == nil || b.Site.Import >= len(x.imports[e.Location.Path]) || e.Ref != b.Site.Ref(e.Location.Path) {
+			if e.Location == nil || b.Site.Import >= len(g.imports[e.Location.Path]) || e.Ref != b.Site.Ref(e.Location.Path) {
 				return nil, fmt.Errorf("invalid import site for %+v", e.Ref)
 			}
-			b.module = x.ModuleResolution(e.Location.Path, b.Site.Import)
+			b.module = g.ModuleResolution(e.Location.Path, b.Site.Import)
 		}
 		if a := e.Alias; a.direct() {
-			if e.NodeKind != pkg.TypeAlias || a.Edge < 0 || a.Edge >= len(x.Edges) ||
-				x.Edges[a.Edge].RelationKind != pkg.Aliases || x.Edges[a.Edge].Source != e.Ref {
+			if e.NodeKind != pkg.TypeAlias || a.Edge < 0 || a.Edge >= len(g.Edges) ||
+				g.Edges[a.Edge].RelationKind != pkg.Aliases || g.Edges[a.Edge].Source != e.Ref {
 				return nil, fmt.Errorf("invalid alias edge %d for %+v", a.Edge, e.Ref)
 			}
 		}
-		x.Nodes[e.Ref] = e
+		g.Nodes[e.Ref] = e
 	}
 	if err := g.Verify(ctx); err != nil {
 		return nil, err

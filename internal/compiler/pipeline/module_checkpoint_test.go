@@ -55,15 +55,15 @@ export function use() { return choose(true) }`,
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g != input.Graph || len(prepared.Resolution.External) == 0 || g.Scope.Resolution.External != nil || g.Index.Resolution.External != nil {
+	if g != input.Graph || len(prepared.Resolution.External) == 0 || g.Scope.Resolution.External != nil {
 		t.Fatal("expected the prepared graph with its adapter environment released")
 	}
 	checkReturnCoverage(t, g)
 	makeRef := ir.DeclarationRef("impl.ts", 2)
-	if g.Index.Nodes[makeRef].Name != "make" {
+	if g.Nodes[makeRef].Name != "make" {
 		t.Fatal("missing make declaration")
 	}
-	if g.Preparation.GuardFlows != nil || g.Preparation.Conditions != nil || g.Preparation.Narrowed != nil || g.Preparation.MemberUses != nil || g.Index.Nodes[makeRef].Summary.Coverage() != ir.CompleteReturns {
+	if g.Preparation.GuardFlows != nil || g.Preparation.Conditions != nil || g.Preparation.Narrowed != nil || g.Preparation.MemberUses != nil || g.Nodes[makeRef].Summary.Coverage() != ir.CompleteReturns {
 		t.Fatal("expected only prepared function summaries after language analysis")
 	}
 	var data bytes.Buffer
@@ -77,10 +77,10 @@ export function use() { return choose(true) }`,
 			t.Fatal(err)
 		}
 		checkReturnCoverage(t, r)
-		if r.Preparation.GuardFlows != nil || r.Index.Nodes[makeRef].Summary.Coverage() != ir.CompleteReturns {
+		if r.Preparation.GuardFlows != nil || r.Nodes[makeRef].Summary.Coverage() != ir.CompleteReturns {
 			t.Fatal("restored CFG or missing function summaries")
 		}
-		if r.Scope.Resolution.External != nil || r.Index.Resolution.External != nil {
+		if r.Scope.Resolution.External != nil {
 			t.Fatal("restored an adapter environment")
 		}
 		for path, f := range r.Scope.Files {
@@ -94,7 +94,7 @@ export function use() { return choose(true) }`,
 			}
 			f.Source = nil
 			r.Scope.Files[path] = f
-			r.Index.Files[path] = f
+			r.Files[path] = f
 		}
 		if !r.Resolution.Arguments.Empty() {
 			t.Fatal("premature arguments")
@@ -113,7 +113,7 @@ export function use() { return choose(true) }`,
 				_, _, span := use.Syntax(r.Scope.Files[path])
 				key := path + ":" + string(files[path].Source[span.Start:span.End])
 				for _, proof := range use.Bindings {
-					got[key] += r.Index.Nodes[proof.Target].Name
+					got[key] += r.Nodes[proof.Target].Name
 				}
 			}
 		}
@@ -139,9 +139,9 @@ export function use() { return choose(true) }`,
 	}
 	changed := restore(cfg.Limits)
 	clear(changed.Resolution.Inputs.Modules.Objects["impl.ts"].Setters)
-	factory := changed.Index.Nodes[makeRef]
+	factory := changed.Nodes[makeRef]
 	factory.Summary = nil
-	changed.Index.Nodes[makeRef] = factory
+	changed.Nodes[makeRef] = factory
 	clear(changed.Resolution.Inputs.Modules.Names)
 	delete(want, "use.py:Child()")
 	delete(want, "use.js:box.run()")
@@ -181,7 +181,7 @@ func checkReturnCoverage(t *testing.T, g *ir.Graph) {
 	}
 	for i, d := range g.Scope.Files[path].Declarations {
 		if w, ok := want[d.Name]; ok {
-			s := g.Index.Nodes[ir.DeclarationRef(path, i)].Summary
+			s := g.Nodes[ir.DeclarationRef(path, i)].Summary
 			if s.Coverage() != w.coverage || len(s.SynchronousReturns()) != w.synchronous || (s != nil && s.Async) != w.async {
 				t.Errorf("%s summary %+v, want %+v", d.Name, s, w)
 			}

@@ -22,11 +22,10 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 	files := map[string]ir.Facts{f.Path: f}
 	build := func(hints []ir.CallTarget, callee *ir.ReferenceBinding, want int) ir.Edge {
 		t.Helper()
-		x := ir.NewSources(ir.NewAnalysisScope(files)).Index
-		if err := x.DeclareSources(context.Background()); err != nil {
+		g := ir.NewSources(ir.NewAnalysisScope(files))
+		if err := g.DeclareSources(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		g := &ir.Graph{Result: ir.Result{Index: x}, Scope: ir.NewAnalysisScope(files)}
 		if err := g.IndexHierarchy(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -43,12 +42,12 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 			t.Fatal(proofs, err)
 		}
 		for _, e := range proofs {
-			x.AddEvidence(
+			g.AddEvidence(
 				ir.EdgeKey{Source: ir.DeclarationRef(f.Path, 0), Target: e.Target, Kind: "calls", Path: f.Path, Span: call.Span},
 				ir.Evidence{Basis: e.Basis, Confidence: e.Confidence},
 			)
 		}
-		for _, e := range x.Edges {
+		for _, e := range g.Edges {
 			if e.RelationKind == "calls" {
 				if e.Confidence != ir.Constrained || len(e.Evidence) != want {
 					t.Fatal(e)
@@ -114,10 +113,10 @@ func TestDeferredReceiverLookupLimit(t *testing.T) {
 	f.Imports = []ir.Import{{Path: "lib", Bindings: []ir.ImportBinding{{Form: ir.FormNamespace, Local: "lib"}}}}
 	g := importGraph(t, f)
 	g.Calls[f.Path] = []ir.CallSite{{Owner: -1}}
-	g.Index.RecordImportBinding(ir.ImportItemRef(f.Path, 0, 0), ir.BoundImport{Namespace: &ir.NamespaceImport{Modules: []string{"a.ts", "b.ts"}, Confidence: ir.Exact}}, "")
-	g.Index.Exports = ir.ExportTable{}
+	g.RecordImportBinding(ir.ImportItemRef(f.Path, 0, 0), ir.BoundImport{Namespace: &ir.NamespaceImport{Modules: []string{"a.ts", "b.ts"}, Confidence: ir.Exact}}, "")
+	g.Exports = ir.ExportTable{}
 	for _, path := range []string{"a.ts", "b.ts"} {
-		g.Index.Exports[ir.ExportKey{Path: path, Name: "Box"}] = &ir.ExportBinding{BindingTargets: ir.BindingTargets{Values: []ir.BindingTarget{{Ref: ir.DeclarationRef("model.ts", 0), Confidence: ir.Exact}}}}
+		g.Exports[ir.ExportKey{Path: path, Name: "Box"}] = &ir.ExportBinding{BindingTargets: ir.BindingTargets{Values: []ir.BindingTarget{{Ref: ir.DeclarationRef("model.ts", 0), Confidence: ir.Exact}}}}
 	}
 	for _, limit := range []int{1, 2} {
 		g.Resolution.Inputs.Modules = ir.ModuleCallInputs{}

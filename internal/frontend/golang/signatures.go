@@ -35,7 +35,7 @@ func (c *checker) signatures(ctx context.Context, g *ir.Graph, paths []string, l
 				}
 				t := structuralType(path, shape)
 				if refs := goNamedTypeRefs(f, shape, g.Scope.Files, ns); len(refs) == 1 {
-					t.Symbol = g.Index.SymbolOf(refs[0]).ID
+					t.Symbol = g.SymbolOf(refs[0]).ID
 				}
 				out[i] = t
 			}
@@ -55,7 +55,7 @@ func (c *checker) signatures(ctx context.Context, g *ir.Graph, paths []string, l
 				if sig := signatureOf(t); sig != nil {
 					params, results = sig.Params(), sig.Results()
 				}
-				g.Index.RecordSignature(ref, ir.Signature{Parameters: slots(shape.Parameters, params), Results: slots(shape.Results, results)})
+				g.RecordSignature(ref, ir.Signature{Parameters: slots(shape.Parameters, params), Results: slots(shape.Results, results)})
 			}
 		}
 	}

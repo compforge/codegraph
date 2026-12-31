@@ -74,7 +74,7 @@ func TestAnalysisBudgetsPreservePublication(t *testing.T) {
 			if !errors.As(err, &budget) || !errors.Is(err, ErrBuildBudget) || budget.Stage != tc.stage || budget.Resource != tc.name {
 				t.Fatalf("wrong failure: %v", err)
 			}
-			if b.Result() != old || len(b.sources.Index.Nodes) != 0 || len(b.sources.Index.Files) != 0 {
+			if b.Result() != old || len(b.sources.Nodes) != 0 || len(b.sources.Files) != 0 {
 				t.Fatal("failed stage changed the admitted documents or publication")
 			}
 		})

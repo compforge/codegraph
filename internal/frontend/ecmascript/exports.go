@@ -17,7 +17,7 @@ func exports(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 			return err
 		}
 		f := g.Scope.Files[path]
-		items := g.Index.ModuleItems[path]
+		items := g.ModuleItems[path]
 		if len(items) == 0 {
 			continue
 		}
@@ -44,8 +44,8 @@ func exports(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 				continue
 			}
 			if item.IsLocalExport() {
-				targets := localExportTargets(g.Index, f, item, spaces, imports)
-				g.Index.RecordLocalExport(item.Ref, targets)
+				targets := localExportTargets(g, f, item, spaces, imports)
+				g.RecordLocalExport(item.Ref, targets)
 			}
 			if item.Owner >= 0 {
 				continue // A nested export belongs only to its enclosing namespace.
@@ -70,7 +70,7 @@ func addExportRules(g *ir.Graph, rules module.Rules, path string, item ir.Module
 	if !item.IsLocalExport() {
 		return rules.ForwardExport(g, key, item.Site, false, limit)
 	}
-	for _, target := range g.Index.Nodes[item.Ref].LocalExportTargets() {
+	for _, target := range g.Nodes[item.Ref].LocalExportTargets() {
 		if target.IsDeclaration() {
 			space := spaces[target.Declaration]
 			if space == 0 {
@@ -81,7 +81,7 @@ func addExportRules(g *ir.Graph, rules module.Rules, path string, item ir.Module
 			}
 			continue
 		}
-		site := g.Index.Nodes[target.Ref].Binding.Site
+		site := g.Nodes[target.Ref].Binding.Site
 		if err := rules.ForwardExport(g, key, site, item.TypeOnly, limit); err != nil {
 			return err
 		}
@@ -89,7 +89,7 @@ func addExportRules(g *ir.Graph, rules module.Rules, path string, item ir.Module
 	return nil
 }
 
-func localExportTargets(x *ir.Index, f ir.Facts, item ir.ModuleItem, spaces map[int]ir.BindingSpace, imports map[string][]ir.Ref) []ir.BindingTarget {
+func localExportTargets(x *ir.Graph, f ir.Facts, item ir.ModuleItem, spaces map[int]ir.BindingSpace, imports map[string][]ir.Ref) []ir.BindingTarget {
 	owner := x.Roots[f.Path]
 	if item.Owner >= 0 {
 		owner = ir.DeclarationRef(f.Path, item.Owner)

@@ -2,7 +2,7 @@ package ir
 
 import "github.com/compforge/codegraph/pkg"
 
-func (x *Index) UniqueBindingTargets(targets []BindingTarget) []BindingTarget {
+func (x *Result) UniqueBindingTargets(targets []BindingTarget) []BindingTarget {
 	out := make([]BindingTarget, 0, len(targets))
 	indexes := map[Ref]int{}
 	for _, target := range targets {
@@ -17,7 +17,7 @@ func (x *Index) UniqueBindingTargets(targets []BindingTarget) []BindingTarget {
 	return x.ConstrainAmbiguous(out)
 }
 
-func (x *Index) ambiguous(targets []BindingTarget) bool {
+func (x *Result) ambiguous(targets []BindingTarget) bool {
 	for i := 1; i < len(targets); i++ {
 		if !x.sameTarget(targets[0].Ref, targets[i].Ref) {
 			return true
@@ -26,7 +26,7 @@ func (x *Index) ambiguous(targets []BindingTarget) bool {
 	return false
 }
 
-func (x *Index) ConstrainAmbiguous(out []BindingTarget) []BindingTarget {
+func (x *Result) ConstrainAmbiguous(out []BindingTarget) []BindingTarget {
 	if x.ambiguous(out) {
 		for i := range out {
 			out[i].Confidence = out[i].Confidence.Weaker(Constrained)
@@ -131,13 +131,13 @@ func (out *Graph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) erro
 	if b.Operation == "" {
 		b.Operation = r.UseKind()
 	}
-	b.State = out.Index.TargetState(b.Targets)
+	b.State = out.TargetState(b.Targets)
 	if b.State != Unresolved {
 		b.Reason = ""
 	}
 	if r.AliasTarget && b.Operation == pkg.UsesType && r.Owner >= 0 && len(b.Targets) > 0 {
-		out.Index.bindTypeAlias(DeclarationRef(f.Path, r.Owner), r.Span, b.Targets)
-		if err := out.Index.Err(); err != nil {
+		out.bindTypeAlias(DeclarationRef(f.Path, r.Owner), r.Span, b.Targets)
+		if err := out.Err(); err != nil {
 			return err
 		}
 	}

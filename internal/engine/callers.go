@@ -129,7 +129,7 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 			return err
 		}
 		e.scanned = make(map[string]bool)
-		for name := range b.sources.Index.Files {
+		for name := range b.sources.Files {
 			e.scanned[name] = true
 		}
 		for name := range b.failures {
@@ -139,7 +139,7 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 	}
 	root := e.subject.Path
 	owner := b.resolution.Owner(root).Root
-	target := b.sources.Index.Nodes[e.subject]
+	target := b.sources.Nodes[e.subject]
 	search, err := c.index.Search(ctx, root, target.Name, func(name string, dependent bool) {
 		e.schedule.Propose(scheduler.Proposal{
 			Path: name, Manifest: frontend.IsManifest(name), Dependent: dependent,
@@ -215,7 +215,7 @@ func (e *evaluator) indexDocument(ctx context.Context, name string) (ir.Facts, e
 		return ir.Facts{}, err
 	}
 	b, c := e.batch, e.callers
-	f, staged := b.sources.Index.Files[name]
+	f, staged := b.sources.Files[name]
 	extracted := false
 	if failure, failed := b.failures[name]; failed {
 		if failure.Code != "excluded_material" {

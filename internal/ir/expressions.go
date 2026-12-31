@@ -130,7 +130,7 @@ func (v *ValueFlow) HasOperand(site Span) bool {
 // without a value or a store without a modeled source prevents a partial join.
 // +link=component://docs/compiler/analysis.md#局部值流
 func (g *Graph) ValueSources(at SourceLocation) []Span {
-	defs := g.Index.Reaching[at.Path].Uses[at.Span]
+	defs := g.Reaching[at.Path].Uses[at.Span]
 	flow := g.Scope.Files[at.Path].Values
 	if flow == nil || defs.MayBeUnbound || len(defs.Sites) == 0 {
 		return nil

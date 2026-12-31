@@ -345,7 +345,7 @@ func TestMissingImportFeedback(t *testing.T) {
 			if !slices.Equal(missing, []ir.ImportID{{Path: tc.path, Ordinal: 0}}) {
 				t.Fatalf("unexpected missing imports: %v", missing)
 			}
-			span := solved.result.Index.ModuleResolution(missing[0].Path, missing[0].Ordinal).Span
+			span := solved.result.ModuleResolution(missing[0].Path, missing[0].Ordinal).Span
 			out, err := solved.publish(t.Context())
 			g := out.graph
 			if err != nil {
@@ -397,7 +397,7 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	if err := e.stage(ctx, names); err != nil {
 		t.Fatal(err)
 	}
-	x := b.sources.Index
+	x := b.sources
 	ref := ir.DocumentRef("main.ts")
 	doc := x.Nodes[ref]
 	if got := slices.Collect(b.sources.Scope.DocumentsIn(".")); !slices.Equal(got, []string{"main.ts"}) || x.Nodes[ir.DirectoryRef(".")].NodeKind != pkg.DirectoryNodeKind {
@@ -415,7 +415,7 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	}
 	symbol := ir.DeclarationRef(ref.Path, 0)
 	loc := x.Nodes[symbol].Location
-	if first.result.Index.Nodes[ref].Location != doc.Location || loc == nil || first.result.Index.Nodes[symbol].Location != loc {
+	if first.result.Nodes[ref].Location != doc.Location || loc == nil || first.result.Nodes[symbol].Location != loc {
 		t.Fatal("the declaration pass did not retain the source declaration")
 	}
 	root := x.Roots[ref.Path]
@@ -429,14 +429,14 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	proof := &x.Edges[id].Evidence[0]
 	item := ir.ImportItemRef(ref.Path, 0, 0)
 	site := x.Nodes[item]
-	if site.Binding == nil || site.Binding.ModuleStatus() != ir.ModuleUnknown || site.Location == nil || site.Location != first.result.Index.Nodes[item].Location {
+	if site.Binding == nil || site.Binding.ModuleStatus() != ir.ModuleUnknown || site.Location == nil || site.Location != first.result.Nodes[item].Location {
 		t.Fatal("module lookup leaked into source or changed the import site")
 	}
 	export := ir.ExportItemRef(ref.Path, 0)
-	if x.Nodes[export].Binding.LocalState != ir.NotApplicable || first.result.Index.Nodes[export].Binding.LocalState != ir.Bound {
+	if x.Nodes[export].Binding.LocalState != ir.NotApplicable || first.result.Nodes[export].Binding.LocalState != ir.Bound {
 		t.Fatal("the local export decision must belong to the solve alone")
 	}
-	if first.result.Index.Nodes[item].Binding.ModuleStatus() != ir.ModuleMissing {
+	if first.result.Nodes[item].Binding.ModuleStatus() != ir.ModuleMissing {
 		t.Fatal("missing module expected before lib.ts arrives")
 	}
 	names = e.schedule.Next(1)
@@ -446,7 +446,7 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	if err := e.stage(ctx, names); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := first.result.Index.Nodes[ir.DocumentRef("lib.ts")]; ok {
+	if _, ok := first.result.Nodes[ir.DocumentRef("lib.ts")]; ok {
 		t.Fatal("new document leaked into earlier solution")
 	}
 	var trace strings.Builder
@@ -462,10 +462,11 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	if x.Roots[ref.Path] != root || x.Nodes[symbol].Location != loc || &x.Edges[id].Evidence[0] != proof {
 		t.Fatal("replaced a source declaration or its evidence")
 	}
-	if first.result.Index.Nodes[item].Binding.ModuleStatus() != ir.ModuleMissing || x.Nodes[item].Binding.ModuleStatus() != ir.ModuleResolved || x.Nodes[item].Location != site.Location {
+	if first.result.Nodes[item].Binding.ModuleStatus() != ir.ModuleMissing || x.Nodes[item].Binding.ModuleStatus() != ir.ModuleResolved || x.Nodes[item].Location != site.Location {
 		t.Fatal("shared a mutable import decision")
 	}
-	if last.result.Index != x || x.Nodes[ref].Location != doc.Location || x.Nodes[ir.DocumentRef("lib.ts")].NodeKind != pkg.DocumentNodeKind {
-		t.Fatal("final solve lost admitted documents")
+	if &last.result.Edges[id] != &x.Edges[id] || last.result.Nodes[ref].Location != doc.Location ||
+		last.result.Nodes[ir.DocumentRef("lib.ts")].NodeKind != pkg.DocumentNodeKind {
+		t.Fatal("final solve lost the admitted graph")
 	}
 }

@@ -24,12 +24,11 @@ func (g *Graph) resolutionRecord() resolutionRecord {
 }
 
 func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
-	x := g.Index
-	l := x.limits
+	l := g.limits
 	if r.Proofs < 0 || r.Proofs > l.Evidence || r.TypeSteps < 0 || r.TypeSteps > l.TypeSteps || r.FlowSteps < 0 || r.FlowSteps > l.FlowSteps {
 		return fmt.Errorf("invalid checkpoint work counts")
 	}
-	if err := r.CallInputs.VerifyPlans(x.Files); err != nil {
+	if err := r.CallInputs.VerifyPlans(g.Files); err != nil {
 		return err
 	}
 	hierarchy, err := g.typeHierarchy(ctx)
@@ -37,7 +36,7 @@ func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
 		return err
 	}
 	g.Resolution = CallResolution{
-		documents: x.documentIndex,
+		documents: g.Files,
 		Inputs:    r.CallInputs,
 		Hierarchy: hierarchy,
 		Names:     r.Names,
@@ -49,11 +48,11 @@ func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
 	g.Values = NewValueGraph(l.TypeSteps)
 	g.proofs, g.Values.Steps, g.FlowSteps = r.Proofs, r.TypeSteps, r.FlowSteps
 	g.Selections = make(map[SourceLocation]Selection)
-	x.Reaching = make(map[string]ReachingDefinitions)
+	g.Reaching = make(map[string]ReachingDefinitions)
 	return nil
 }
 
-func (x *Index) validOperands(targets []BindingTarget) bool {
+func (x *Result) validOperands(targets []BindingTarget) bool {
 	for _, t := range targets {
 		if _, ok := x.Nodes[t.Ref]; !ok || !t.Confidence.Valid() {
 			return false
@@ -82,7 +81,7 @@ func selectedOperands(s Selection) selectionRecord {
 	return r
 }
 
-func (r selectionRecord) restore(x *Index) (Selection, error) {
+func (r selectionRecord) restore(x *Result) (Selection, error) {
 	s := Selection{Known: r.Known, ProjectedOperand: r.ProjectedOperand, ExternalProperty: r.ExternalProperty,
 		Members: r.Members, Property: r.Property, Receiver: Type{Symbol: r.Receiver}}
 	if r.Kind == Intersection {

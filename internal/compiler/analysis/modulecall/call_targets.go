@@ -55,7 +55,7 @@ func receiverHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints 
 				// +spec=Only a unique constructor body can refine the class target.
 				// +link=component://docs/frontend/typescript.md#构造器
 				target, basis := class, hint.Basis
-				if ctors := g.Index.Constructors(class.Ref); len(ctors) == 1 {
+				if ctors := g.Constructors(class.Ref); len(ctors) == 1 {
 					target.Ref, basis = ctors[0], "constructor_implementation"
 				}
 				if err := hints.Add(ir.MethodTarget{BindingTarget: target}, basis, ceiling); err != nil {
@@ -90,7 +90,7 @@ func receiverHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints 
 				// an implementation by spelling alone.
 				if d.Kind == "method" && d.Name == hint.Name && d.Parent >= 0 && f.Declarations[d.Parent].Kind == "class" && !binding.IsStatic(f, d) {
 					ref := ir.SourceRef(f.Path, i)
-					if g.Index.IsOverloadSignature(ref) {
+					if g.IsOverloadSignature(ref) {
 						continue
 					}
 					target := ir.MethodTarget{BindingTarget: ir.BindingTarget{Ref: ref, Confidence: ir.Speculative}}

@@ -50,7 +50,7 @@ func TestGoCheckedSlotBudget(t *testing.T) {
 			const allowance = 14 * methods
 			for _, step := range c.passes() {
 				if step.name == "prepare Go calls" {
-					c.limits.Evidence = c.Index.EvidenceCount + c.ProofCount() + allowance
+					c.limits.Evidence = c.EvidenceCount + c.ProofCount() + allowance
 				}
 				if step.name == "interface dispatch" {
 					err := step.run(t.Context())
@@ -140,7 +140,7 @@ func TestGoCheckpointOperands(t *testing.T) {
 			for path, f := range restored.Scope.Files {
 				f.Source = nil
 				restored.Scope.Files[path] = f
-				restored.Index.Files[path] = f
+				restored.Files[path] = f
 			}
 			switch tc.name {
 			case "no callable":

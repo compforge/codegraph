@@ -54,7 +54,7 @@ type referenceRecord struct {
 // +spec=Never serialize the adapter, lexical indexes or callee pointers.
 // +link=component://docs/ir/README.md#恢复依赖分析
 func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
-	if g.Plan.StructureOnly || g.Index.Occurrences != nil || !g.Resolution.Arguments.Empty() {
+	if g.Plan.StructureOnly || g.Occurrences != nil || !g.Resolution.Arguments.Empty() {
 		return fmt.Errorf("expected graph before call resolution")
 	}
 	v, err := g.View(ctx)
@@ -83,7 +83,7 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 			return fmt.Errorf("%s: missing dependency inputs", path)
 		}
 		d := fileInputRecord{
-			Values: f.Values, Reaching: g.Index.Reaching[path],
+			Values: f.Values, Reaching: g.Reaching[path],
 			Declarations: make([]declarationInput, len(f.Declarations)),
 			Path:         path, Rules: inputs.Rules,
 			ConversionCount: len(f.Calls) - len(g.Calls[path]),
@@ -115,7 +115,7 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 			} else if site.Direct != direct {
 				return fmt.Errorf("%s: call %d disagrees with its callee import", path, site.Ordinal)
 			}
-			if qualifier, shared := inputs.ReceiverQualifier(g.Index, path, c); !shared {
+			if qualifier, shared := inputs.ReceiverQualifier(g, path, c); !shared {
 				d.Calls[i].StandaloneQualifier = site.Qualifier
 			} else if site.Qualifier != qualifier {
 				return fmt.Errorf("%s: call %d disagrees with its receiver import", path, site.Ordinal)
@@ -142,18 +142,14 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 	if err != nil {
 		return nil, err
 	}
-	x := result.Index
-	if plan.StructureOnly || len(x.Occurrences) != 0 {
+	if plan.StructureOnly || len(result.Occurrences) != 0 {
 		return nil, fmt.Errorf("expected graph before call resolution")
 	}
-	x.Occurrences = nil
-	x.limits = limits
-	if len(x.Nodes) > limits.Entities || len(x.Edges) > limits.Relations {
+	result.Occurrences = nil
+	if len(result.Nodes) > limits.Entities || len(result.Edges) > limits.Relations {
 		return nil, fmt.Errorf("checkpoint exceeds entity or relation budget")
 	}
-	x.members = make(map[Ref]map[string][]Ref)
-	x.edgeIDs = make(map[uint64]int, len(x.Edges))
-	for id, edge := range x.Edges {
+	for _, edge := range result.Edges {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -161,20 +157,15 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 		case pkg.Uses, pkg.Calls, pkg.Reads, pkg.Writes, pkg.UsesType, pkg.Captures, pkg.UsesResource, pkg.Decorates, DecoratorBinding:
 			return nil, fmt.Errorf("%s: premature %s dependency", edge.Path, edge.RelationKind)
 		}
-		slot, _, exists := x.edgeSlot(edge.Key())
-		if exists {
-			return nil, fmt.Errorf("duplicate edge %d", id)
-		}
-		x.edgeIDs[slot] = id
-		if edge.RelationKind == pkg.Contains {
-			x.indexMembership(&x.Edges[id])
-		}
-		if len(edge.Evidence) > limits.Evidence-x.EvidenceCount {
-			return nil, fmt.Errorf("checkpoint exceeds evidence budget at edge %d", id)
-		}
-		x.EvidenceCount += len(edge.Evidence)
 	}
-	g := &Graph{Result: *result, Scope: NewAnalysisScope(x.Files), Plan: plan}
+	index, err := result.buildIndex(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if index.EvidenceCount > limits.Evidence {
+		return nil, fmt.Errorf("checkpoint exceeds evidence budget")
+	}
+	g := &Graph{Result: *result, Index: index, Analysis: Analysis{Scope: NewAnalysisScope(result.Files), Plan: plan, limits: limits}}
 	var r resolutionRecord
 	if err := dec.Decode(&r); err != nil {
 		return nil, fmt.Errorf("decode call resolution inputs: %w", err)
@@ -248,12 +239,12 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 	}
 	f.Values = d.Values
 	g.Scope.Files[f.Path] = f
-	g.Index.Reaching[f.Path] = d.Reaching
+	g.Reaching[f.Path] = d.Reaching
 	for at, r := range d.Selections {
 		if !inSource(at, f.Source) {
 			return fmt.Errorf("invalid selection site %v", at)
 		}
-		s, err := r.restore(g.Index)
+		s, err := r.restore(&g.Result)
 		if err != nil {
 			return fmt.Errorf("selection %v: %w", at, err)
 		}
@@ -261,7 +252,7 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 	}
 	validOwner := func(i int) bool { return i >= -1 && i < len(f.Declarations) }
 	validImport := func(item Ref) bool {
-		e := g.Index.Nodes[item]
+		e := g.Nodes[item]
 		return e.NodeKind == pkg.Import && e.Location != nil && e.Location.Path == f.Path
 	}
 	for i, u := range g.Uses[f.Path] {
@@ -324,9 +315,9 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 			return fmt.Errorf("invalid receiver reference %d for call %d", c.ReceiverReference, c.Ordinal)
 		}
 		last = c.Ordinal
-		qualifier, shared := inputs.ReceiverQualifier(g.Index, f.Path, *syntax)
+		qualifier, shared := inputs.ReceiverQualifier(g, f.Path, *syntax)
 		if item := c.StandaloneQualifier; item != nil {
-			if shared || !syntax.hasNamedReceiver() || !g.Index.namespaceImport(f.Path, *item) {
+			if shared || !syntax.hasNamedReceiver() || !g.namespaceImport(f.Path, *item) {
 				return fmt.Errorf("invalid standalone qualifier for call %d", c.Ordinal)
 			}
 			qualifier = item

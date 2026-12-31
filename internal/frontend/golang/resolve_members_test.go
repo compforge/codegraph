@@ -22,16 +22,16 @@ func TestAliasMemberWithoutTypeShape(t *testing.T) {
 		{Node: owner.Node(), NodeKind: pkg.TypeAlias}, {Node: user.Node(), NodeKind: pkg.Struct},
 		{Node: field.Node(), Name: "ID", NodeKind: pkg.Field}, {Node: method.Node(), Name: "Save", NodeKind: pkg.Method},
 	} {
-		g.Index.RegisterNode(node)
+		g.RegisterNode(node)
 	}
-	g.Index.AddEvidence(ir.EdgeKey{Source: owner, Target: user, Kind: pkg.Aliases}, ir.Evidence{Confidence: ir.Exact})
+	g.AddEvidence(ir.EdgeKey{Source: owner, Target: user, Kind: pkg.Aliases}, ir.Evidence{Confidence: ir.Exact})
 	for _, member := range []Ref{field, method} {
-		g.Index.AddEvidence(ir.EdgeKey{Source: user, Target: member, Kind: pkg.Contains}, ir.Evidence{Confidence: ir.Exact})
+		g.AddEvidence(ir.EdgeKey{Source: user, Target: member, Kind: pkg.Contains}, ir.Evidence{Confidence: ir.Exact})
 	}
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	c := checker{index: &packageIndex{Index: g.Index}}
+	c := checker{index: &packageIndex{Graph: g}}
 	s := goSelector{use: &f, methods: c.methodsFor(g), files: g.Scope.Files, limit: 1}
 	root := goSelection{Ref: owner, addressable: true, fieldsOnly: true}
 	s.name = "ID"

@@ -59,10 +59,10 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 			t.Fatalf("%s: %v", p.name, err)
 		}
 		if p.name != "finalize dependencies" {
-			if c.Index.Occurrences != nil {
+			if c.Occurrences != nil {
 				t.Fatalf("%s published occurrences prematurely", p.name)
 			}
-			for _, e := range c.Index.Edges {
+			for _, e := range c.Edges {
 				if e.RelationKind == pkg.Calls {
 					t.Fatalf("%s published a call prematurely", p.name)
 				}
@@ -94,7 +94,7 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 				t.Fatal(app.Slots, c.Calls["api.go"])
 			}
 			a := app.Slots[0]
-			if a.Slot != 0 || c.Index.Nodes[a.ParameterType].Name != "Sink" || c.Index.Nodes[a.ArgumentType].Name != "Client" {
+			if a.Slot != 0 || c.Nodes[a.ParameterType].Name != "Sink" || c.Nodes[a.ArgumentType].Name != "Client" {
 				t.Fatal(a)
 			}
 		case "interface dispatch":
@@ -116,7 +116,7 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 				t.Fatal("use lost the interface or the implementation")
 			}
 		case "finalize dependencies":
-			for _, u := range c.Index.Occurrences["api.go"] {
+			for _, u := range c.Occurrences["api.go"] {
 				if u.Kind != pkg.Calls {
 					continue
 				}
@@ -124,7 +124,7 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 					t.Fatalf("wrong call occurrence: %v", u)
 				}
 				for _, id := range u.Edges {
-					if c.Index.Edges[id].RelationKind != pkg.Calls {
+					if c.Edges[id].RelationKind != pkg.Calls {
 						t.Fatal("use points at an unrelated edge")
 					}
 				}
@@ -213,7 +213,7 @@ func TestCompositeKeyNeedsBinding(t *testing.T) {
 		if err := dependency.Finalize(t.Context(), g); err != nil {
 			t.Fatal(err)
 		}
-		if ops := g.Index.Occurrences[f.Path]; len(ops) != 1 || ops[0].Kind != want {
+		if ops := g.Occurrences[f.Path]; len(ops) != 1 || ops[0].Kind != want {
 			t.Fatalf("resolved=%v occurrences=%v", resolved, ops)
 		}
 	}
@@ -245,16 +245,16 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 				if len(f.Imports) != 1 {
 					t.Fatalf("%s: %v", path, f.Imports)
 				}
-				node := c.Index.Nodes[ir.ImportItemRef(path, 0, 0)]
+				node := c.Nodes[ir.ImportItemRef(path, 0, 0)]
 				if node.Binding == nil || node.Binding.ModuleStatus() != ir.ModuleResolved {
 					t.Fatalf("%s: module status unavailable before linking exports", path)
 				}
-				match := c.Index.ModuleResolution(path, 0).Match()
+				match := c.ModuleResolution(path, 0).Match()
 				if !slices.Equal(match.Documents, []string{want}) {
 					t.Fatalf("%s: %+v", path, match)
 				}
 			}
-			if len(importTargets(c.Index, ir.DocumentRef("app.js"))) != 0 {
+			if len(importTargets(c.Graph, ir.DocumentRef("app.js"))) != 0 {
 				t.Fatal("module resolution already published an import")
 			}
 		}
@@ -263,20 +263,20 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 		}
 		switch step.name {
 		case "exports":
-			if len(c.Preparation.ExportRules) == 0 || len(c.Index.Exports) != 0 {
+			if len(c.Preparation.ExportRules) == 0 || len(c.Exports) != 0 {
 				t.Fatalf("expected unlinked rules: %+v", c.Preparation.ExportRules)
 			}
 		case "link exports":
-			b := c.Index.Exports[ir.ExportKey{Path: "bridge.ts", Name: "run"}]
+			b := c.Exports[ir.ExportKey{Path: "bridge.ts", Name: "run"}]
 			if len(b.Items) != 1 || b.Items[0].Ref != ir.ImportItemRef("bridge.ts", 0, 0) || len(b.Values) != 1 || b.Values[0].Path != "impl.tsx" || !slices.Equal(b.Declarations, b.Values) {
 				t.Fatalf("navigation and terminal: %+v", b)
 			}
-			if c.Index.Nodes[ir.ImportItemRef("app.js", 0, 0)].BoundImport() != nil || len(importTargets(c.Index, ir.DocumentRef("app.js"))) != 0 {
+			if c.Nodes[ir.ImportItemRef("app.js", 0, 0)].BoundImport() != nil || len(importTargets(c.Graph, ir.DocumentRef("app.js"))) != 0 {
 				t.Fatal("linking already published an import")
 			}
 		case "imports":
-			b := c.Index.Nodes[ir.ImportItemRef("app.js", 0, 0)].BoundImport().Targets
-			if b == nil || b != &c.Index.Exports[ir.ExportKey{Path: "bridge.ts", Name: "run"}].BindingTargets {
+			b := c.Nodes[ir.ImportItemRef("app.js", 0, 0)].BoundImport().Targets
+			if b == nil || b != &c.Exports[ir.ExportKey{Path: "bridge.ts", Name: "run"}].BindingTargets {
 				t.Fatal("exact import did not borrow export targets")
 			}
 			if len(b.Items) != 1 || b.Items[0].Ref != ir.ImportItemRef("bridge.ts", 0, 0) || len(b.Values) != 1 || b.Values[0].Path != "impl.tsx" || len(c.Resolution.Names) != 0 {
@@ -302,17 +302,17 @@ func TestImportBindingLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	run, missing := ir.ImportItemRef("app.ts", 0, 0), ir.ImportItemRef("app.ts", 0, 1)
-	targets := c.Index.Nodes[run].BoundImport()
-	if targets == nil || targets.Targets != &c.Index.Exports[ir.ExportKey{Path: "api.ts", Name: "run"}].BindingTargets {
+	targets := c.Nodes[run].BoundImport()
+	if targets == nil || targets.Targets != &c.Exports[ir.ExportKey{Path: "api.ts", Name: "run"}].BindingTargets {
 		t.Fatal("import lost its export targets")
 	}
 	c.FinishPreparation()
 	for _, ref := range []ir.Ref{run, missing} {
-		if c.Index.Nodes[ref].BoundImport() != nil {
+		if c.Nodes[ref].BoundImport() != nil {
 			t.Fatal("retained temporary binding", ref)
 		}
 	}
-	if c.Index.Nodes[run].ImportFailure() != "" || c.Index.Nodes[missing].ImportFailure() != "export_not_bound" {
+	if c.Nodes[run].ImportFailure() != "" || c.Nodes[missing].ImportFailure() != "export_not_bound" {
 		t.Fatal("lost or shared a name failure")
 	}
 }
@@ -372,7 +372,7 @@ func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 			if !ok || steps == 0 || !slices.Equal(v.Inputs, []ir.ExpressionKey{decl}) || len(v.Types) != 1 {
 				t.Fatalf("receiver before binding: %+v steps=%d bindings=%d", v, steps, len(c.Bindings))
 			}
-			if typ := v.Types[0].Symbol.Anchor; typ.Path != "client.ts" || c.Index.Nodes[typ].Name != "Client" {
+			if typ := v.Types[0].Symbol.Anchor; typ.Path != "client.ts" || c.Nodes[typ].Name != "Client" {
 				t.Fatalf("type: %+v", typ)
 			}
 		case "references":
@@ -381,7 +381,7 @@ func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 					target = b.Targets[0].Ref
 				}
 			}
-			if target.Path != "client.ts" || c.Index.Nodes[target].Name != "send" {
+			if target.Path != "client.ts" || c.Nodes[target].Name != "send" {
 				t.Fatalf("bound method: %+v", target)
 			}
 		case "calls":
@@ -391,8 +391,8 @@ func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 			}
 		}
 	}
-	if !slices.ContainsFunc(c.Index.Edges, func(e ir.Edge) bool {
-		return e.RelationKind == pkg.Calls && e.Target == target && c.Index.Nodes[e.Source].Name == "run"
+	if !slices.ContainsFunc(c.Edges, func(e ir.Edge) bool {
+		return e.RelationKind == pkg.Calls && e.Target == target && c.Nodes[e.Source].Name == "run"
 	}) {
 		t.Fatal("missing call from run to Client.send")
 	}
@@ -429,7 +429,7 @@ func TestFactorySelectionAndSignature(t *testing.T) {
 		switch step.name {
 		case "names":
 			b := c.Resolution.Names[site("Factory")]
-			if len(b.Targets) != 1 || b.Targets[0].Ref != factory || len(c.Selections) != 0 || c.Index.Nodes[open].Signature() != nil {
+			if len(b.Targets) != 1 || b.Targets[0].Ref != factory || len(c.Selections) != 0 || c.Nodes[open].Signature() != nil {
 				t.Fatalf("factory binding: %+v", b)
 			}
 		case "signatures":
@@ -490,13 +490,13 @@ func TestGoSignatureResultSlot(t *testing.T) {
 				t.Fatalf("callable: %+v", binding)
 			}
 		case "signatures":
-			sig := c.Index.Nodes[load].Signature()
-			if sig == nil || len(sig.Results) != 2 || c.Index.Nodes[sig.Result(1).Symbol.Anchor].Name != "Item" {
+			sig := c.Nodes[load].Signature()
+			if sig == nil || len(sig.Results) != 2 || c.Nodes[sig.Result(1).Symbol.Anchor].Name != "Item" {
 				t.Fatalf("slots: %+v", sig)
 			}
 		case "members":
 			s := c.Selections[ir.SourceLocation{Path: "app.go", Span: site("Save")}]
-			if !s.Known || s.Receiver.Symbol != c.Index.Nodes[load].Signature().Result(1).Symbol || len(s.Members) != 1 || c.Index.Nodes[s.Members[0].Ref].Name != "Save" {
+			if !s.Known || s.Receiver.Symbol != c.Nodes[load].Signature().Result(1).Symbol || len(s.Members) != 1 || c.Nodes[s.Members[0].Ref].Name != "Save" {
 				t.Fatalf("selector: %+v", s)
 			}
 		}
@@ -781,7 +781,7 @@ func TestGoCheckedReceiverIdentity(t *testing.T) {
 		start := strings.Index(src, "Save")
 		s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + len("Save")}}]
 		receiver := s.Receiver.Symbol.Anchor
-		if receiver.Path != "item.go" || c.Index.Nodes[receiver].Name != "Item" || s.Receiver.Confidence != ir.Constrained ||
+		if receiver.Path != "item.go" || c.Nodes[receiver].Name != "Item" || s.Receiver.Confidence != ir.Constrained ||
 			len(s.Members) != 1 || s.Members[0].Path != "base.go" || !s.Members[0].Inherited {
 			t.Fatalf("receiver and origin: %+v", s)
 		}
@@ -854,7 +854,7 @@ func TestCallableBeforeResultSelection(t *testing.T) {
 				if expr.NameSpan != load.Span {
 					continue
 				}
-				if call.Callee == nil || len(call.Callee.Targets) != 1 || call.Callee.Targets[0].Path != "app.ts" || len(call.Targets) != 1 || call.Targets[0].Target.Path != "model.ts" || c.Index.Nodes[call.Targets[0].Target].Name != "fetchItem" {
+				if call.Callee == nil || len(call.Callee.Targets) != 1 || call.Callee.Targets[0].Path != "app.ts" || len(call.Targets) != 1 || call.Targets[0].Target.Path != "model.ts" || c.Nodes[call.Targets[0].Target].Name != "fetchItem" {
 					t.Fatalf("callee and function: %+v", call)
 				}
 				return
@@ -887,7 +887,7 @@ export function unused() { return new Item() }`
 		}
 		switch step.name {
 		case "reaching definitions":
-			summary := c.Index.Nodes[declarationAt(t, c.Graph, "factory.ts", load)].Summary
+			summary := c.Nodes[declarationAt(t, c.Graph, "factory.ts", load)].Summary
 			if summary.Coverage() != ir.CompleteReturns || len(summary.Returns) != 1 || summary.Returns[0] != token(factory, "new Item()") || len(c.Values.Read(result)) != 0 {
 				t.Fatalf("summary: %+v", summary)
 			}
@@ -957,7 +957,7 @@ func TestUseRefinementPasses(t *testing.T) {
 				} else if level == analysis.O2 || remote {
 					want = ir.RoleRead
 				}
-				if u.Level != wantLevel || u.CrossDocument != remote || b.Roles != want || len(c.Index.Occurrences) != 0 {
+				if u.Level != wantLevel || u.CrossDocument != remote || b.Roles != want || len(c.Occurrences) != 0 {
 					t.Fatalf("%s %s: got %+v, want level %s role %d", level, phase.name, u, wantLevel, want)
 				}
 			}
@@ -1640,9 +1640,9 @@ func TestTypeScriptContractBatch(t *testing.T) {
 					continue
 				}
 				methods, types := 0, 0
-				for _, e := range c.Index.Edges {
+				for _, e := range c.Edges {
 					if e.RelationKind == pkg.Implements {
-						if c.Index.Nodes[e.Source].NodeKind == pkg.Method {
+						if c.Nodes[e.Source].NodeKind == pkg.Method {
 							methods++
 						} else {
 							types++
@@ -1691,7 +1691,7 @@ func TestMergedInterfaceUses(t *testing.T) {
 				t.Fatalf("%s: %+v", path, u)
 			}
 			for _, b := range u.Bindings {
-				if b.Confidence != ir.Exact || b.Roles != ir.RoleType || b.Target.Path != "item.ts" || len(c.Index.SymbolOf(b.Target).Declarations) != 2 {
+				if b.Confidence != ir.Exact || b.Roles != ir.RoleType || b.Target.Path != "item.ts" || len(c.SymbolOf(b.Target).Declarations) != 2 {
 					t.Fatalf("%s: %+v", path, b)
 				}
 			}
@@ -1702,7 +1702,7 @@ func TestMergedInterfaceUses(t *testing.T) {
 	}
 }
 
-func importTargets(x *ir.Index, source ir.Ref) []ir.Ref {
+func importTargets(x *ir.Graph, source ir.Ref) []ir.Ref {
 	var targets []ir.Ref
 	for _, e := range x.Edges {
 		if e.RelationKind == pkg.Imports && e.Source == source {

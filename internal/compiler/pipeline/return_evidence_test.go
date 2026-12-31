@@ -55,7 +55,7 @@ func TestReturnEvidence(t *testing.T) {
 				if !ok {
 					continue
 				}
-				exits := c.Index.Nodes[declarationAt(t, c.Graph, key.Path, key.Span)].Summary
+				exits := c.Nodes[declarationAt(t, c.Graph, key.Path, key.Span)].Summary
 				if exits.Coverage() != ir.CompleteReturns || len(exits.Returns) != 1 || exits.Returns[0] != want || len(value.Inputs) != 1 || value.Inputs[0].Path != key.Path || value.Inputs[0].Span != want || len(value.Types) != 1 || value.Types[0].Symbol.Anchor != ir.DeclarationRef(key.Path, 0) {
 					t.Fatalf("%s: exits %+v, result %+v", step.name, exits, value)
 				}

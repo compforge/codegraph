@@ -14,7 +14,7 @@ type Rules struct {
 }
 
 func (r Rules) Imports(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	ns := &NamespaceIndex{g.Index, r.Policy}
+	ns := &NamespaceIndex{g, r.Policy}
 	files := g.Scope.Files
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
@@ -34,6 +34,6 @@ func (r Rules) Imports(ctx context.Context, g *ir.Graph, paths []string, limit i
 }
 
 func (r Rules) Heritage(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	binder := moduleBinder{ctx: ctx, files: g.Scope.Files, namespaces: &NamespaceIndex{g.Index, r.Policy}}
+	binder := moduleBinder{ctx: ctx, files: g.Scope.Files, namespaces: &NamespaceIndex{g, r.Policy}}
 	return dependency.BindHeritage(ctx, g, paths, limit, binder.heritageTargets)
 }

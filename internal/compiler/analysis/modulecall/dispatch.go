@@ -514,7 +514,7 @@ func (r *Resolver) sources(q operand, effect bool) (callbackSource, error) {
 	case v.WriteSources[q.Span].End != 0:
 		q.Span = v.WriteSources[q.Span]
 	case expr.Op == ir.ValueName:
-		defs := g.Index.Reaching[q.Path].Uses[q.Span]
+		defs := g.Reaching[q.Path].Uses[q.Span]
 		if (!defs.MayBeUnbound || effect) && len(defs.Sites) > 0 {
 			return r.alternatives(q, defs.Sites)
 		}
@@ -621,7 +621,7 @@ func (r *Resolver) returned(q operand, effect bool) (callbackSource, error) {
 			return callbackSource{}, nil
 		}
 	}
-	summary := r.graph.Index.Nodes[ref].Summary
+	summary := r.graph.Nodes[ref].Summary
 	returns := summary.SynchronousReturns()
 	// Possible writes matter even if another path omits the value.
 	if effect && summary.Coverage() == ir.PartialReturns && !summary.Async {

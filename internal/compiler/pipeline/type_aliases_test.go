@@ -40,7 +40,7 @@ func TestTypeAliasCheckpoint(t *testing.T) {
 	}
 	for _, snapshot := range []*ir.Graph{g, restored} {
 		refs := map[string]ir.Ref{}
-		for ref, e := range snapshot.Index.Nodes {
+		for ref, e := range snapshot.Nodes {
 			if e.IsType() {
 				refs[e.Name] = ref
 			}
@@ -57,10 +57,10 @@ func TestTypeAliasCheckpoint(t *testing.T) {
 			case "Choice":
 				want = graph.Unknown
 			}
-			if n := snapshot.Index.Nodes[ref]; n.Level != want {
+			if n := snapshot.Nodes[ref]; n.Level != want {
 				t.Errorf("%s level = %q, want %q, binding %+v", name, n.Level, want, n.Alias)
 			}
-			target, ok := snapshot.Index.ResolveTypeAlias(ref)
+			target, ok := snapshot.ResolveTypeAlias(ref)
 			if name == "Item" || name == "Record" {
 				if !ok || target != refs["Entry"] {
 					t.Errorf("%s resolved to %v, %v", name, target, ok)
@@ -87,12 +87,12 @@ func TestTypeAliasCheckpoint(t *testing.T) {
 			t.Fatal(err)
 		}
 		direct := map[string]string{}
-		for _, e := range snapshot.Index.Edges {
-			if e.RelationKind == pkg.Aliases && snapshot.Index.Nodes[e.Source].NodeKind == pkg.TypeAlias {
+		for _, e := range snapshot.Edges {
+			if e.RelationKind == pkg.Aliases && snapshot.Nodes[e.Source].NodeKind == pkg.TypeAlias {
 				if e.Level != graph.O2 {
 					t.Errorf("alias edge %v level = %q", e.Key(), e.Level)
 				}
-				direct[snapshot.Index.Nodes[e.Source].Name] = snapshot.Index.Nodes[e.Target].Name
+				direct[snapshot.Nodes[e.Source].Name] = snapshot.Nodes[e.Target].Name
 			}
 		}
 		if len(direct) != 4 || direct["Record"] != "Item" || direct["Item"] != "Entry" || direct["Left"] != "Right" || direct["Right"] != "Left" {
@@ -111,7 +111,7 @@ func TestTypeAliasProgress(t *testing.T) {
 	}
 	cfg := Config{Limits: ir.Limits{Entities: 200, Relations: 500, Evidence: 500, TypeSteps: 10000, FlowSteps: 10000}}
 	ctx := graph.GapContext{Through: graph.O1}
-	var unique *ir.Index
+	var unique *ir.Graph
 	var item ir.Ref
 	for i, want := range []graph.GapKind{ir.MissingTarget, "", ir.AmbiguousTarget} {
 		input := prepareProgram(t, sources)
@@ -120,7 +120,7 @@ func TestTypeAliasProgress(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for ref, n := range g.Index.Nodes {
+		for ref, n := range g.Nodes {
 			if n.NodeKind == pkg.TypeAlias && n.Name == "Item" {
 				item = ref
 			}
@@ -128,14 +128,14 @@ func TestTypeAliasProgress(t *testing.T) {
 				t.Errorf("type parameter classified as a repository alias: %+v", n.Alias)
 			}
 		}
-		n := g.Index.Nodes[item]
+		n := g.Nodes[item]
 		gaps := slices.Collect(n.Gaps(ctx))
-		_, ok := g.Index.DirectTypeAlias(item)
+		_, ok := g.DirectTypeAlias(item)
 		if want == "" {
 			if !ok || n.Level != graph.O1 || len(gaps) != 0 {
 				t.Fatalf("unique alias: %+v, gaps %v", n.Alias, gaps)
 			}
-			unique = g.Index
+			unique = g
 		} else if ok || n.Level != graph.O0 || len(gaps) != 1 || gaps[0].Kind != want {
 			t.Fatalf("step %d: binding %+v, level %q, gaps %v, want %s", i, n.Alias, n.Level, gaps, want)
 		}

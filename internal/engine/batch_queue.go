@@ -184,7 +184,7 @@ func (g *batchQueue) submitExtractions(ctx context.Context, documents []Document
 			g.mu.RUnlock()
 			return nil, fmt.Errorf("%w: %s", ErrSnapshotChanged, document.Path)
 		}
-		if old, ok := g.sources.Index.Files[document.Path]; ok && !document.matches(old) {
+		if old, ok := g.sources.Files[document.Path]; ok && !document.matches(old) {
 			g.mu.RUnlock()
 			return nil, fmt.Errorf("%w: %s", ErrSnapshotChanged, document.Path)
 		}
@@ -196,7 +196,7 @@ func (g *batchQueue) submitExtractions(ctx context.Context, documents []Document
 		}
 	}
 	for name, doc := range seen {
-		if err := checkBoundary(g.sources.Index.Files, name, doc.isLink()); err != nil {
+		if err := checkBoundary(g.sources.Files, name, doc.isLink()); err != nil {
 			g.mu.RUnlock()
 			return nil, err
 		}
@@ -488,7 +488,7 @@ func (g *batchQueue) extract(ctx context.Context, document Document) (ir.Facts, 
 		return entry.facts, nil
 	}
 	g.mu.RLock()
-	staged, loaded := g.sources.Index.Files[document.Path]
+	staged, loaded := g.sources.Files[document.Path]
 	g.mu.RUnlock()
 	if loaded && document.matches(staged) {
 		return staged, nil
@@ -556,7 +556,7 @@ func (g *batchQueue) stageDocuments(ctx context.Context, documents []Document, s
 			if document.size() > g.opts.MaxDocumentBytes {
 				return fmt.Errorf("%w: file %s exceeds byte limit", ErrBuildBudget, name)
 			}
-			if old, exists := staged.Index.Files[name]; exists {
+			if old, exists := staged.Files[name]; exists {
 				if !document.matches(old) {
 					return fmt.Errorf("%w: %s", ErrSnapshotChanged, name)
 				}
@@ -570,7 +570,7 @@ func (g *batchQueue) stageDocuments(ctx context.Context, documents []Document, s
 				continue
 			}
 			var budgetErr error
-			if len(staged.Index.Files)+len(batch) >= g.opts.MaxDocuments {
+			if len(staged.Files)+len(batch) >= g.opts.MaxDocuments {
 				budgetErr = fmt.Errorf("%w: file limit %d", ErrBuildBudget, g.opts.MaxDocuments)
 			} else if document.size() > g.opts.MaxSourceBytes-total-reserved {
 				budgetErr = fmt.Errorf("%w: source byte limit", ErrBuildBudget)
@@ -682,7 +682,7 @@ func (g *batchQueue) addPrepared(ctx context.Context, parseFailures map[string]e
 	defer g.mu.Unlock()
 	g.sources, g.failures = staged, failures
 	g.sourceBytes = 0
-	for _, f := range staged.Index.Files {
+	for _, f := range staged.Files {
 		g.sourceBytes += int64(len(f.Source) + len(f.Gitlink) + len(f.Symlink))
 	}
 	g.result = result

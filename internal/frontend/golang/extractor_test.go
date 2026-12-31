@@ -129,7 +129,7 @@ func testChecker(t *testing.T, sources map[string]string) (*checker, packageView
 		files[path] = f
 	}
 	c := &checker{}
-	index := ir.NewSources(ir.NewAnalysisScope(files)).Index
+	index := ir.NewSources(ir.NewAnalysisScope(files))
 	if err := index.DeclareSources(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestCheckerStartsAtReceiverBinding(t *testing.T) {
 	if err := c.bindReceivers(t.Context(), g, g.Scope.Names, 10); err != nil {
 		t.Fatal(err)
 	}
-	if c.fset == nil || c.packages == nil || c.index == nil || c.index.Index != g.Index || c.index.contributions == nil {
+	if c.fset == nil || c.packages == nil || c.index == nil || c.index.Graph != g || c.index.contributions == nil {
 		t.Fatal("missing checker at receiver binding")
 	}
 	index := c.index
@@ -204,9 +204,9 @@ func TestCheckerLifetime(t *testing.T) {
 		t.Fatal("missing package, name or generic instance evidence")
 	}
 	ctx := t.Context()
-	g := ir.NewGraph(ir.NewAnalysisScope(c.index.Files), ir.Limits{TypeSteps: 100})
-	g.Index = c.index.Index
-	if err := g.Index.DeclareSources(ctx); err != nil {
+	g := c.index.Graph
+	g.BeginAnalysis(ir.Limits{TypeSteps: 100})
+	if err := g.DeclareSources(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.names(ctx, g, g.Scope.Names, 100); err != nil {

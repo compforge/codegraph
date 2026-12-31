@@ -12,12 +12,11 @@ import (
 // bindings without roles. Neither absent uses nor missing roles imply errors.
 // +link=component://docs/ir/README.md#声明与符号身份
 func (g *Result) Verify(ctx context.Context) error {
-	x := g.Index
-	if err := x.verifySymbols(ctx); err != nil {
+	if err := g.verifySymbols(ctx); err != nil {
 		return err
 	}
 	for path, uses := range g.Uses {
-		f, ok := x.Files[path]
+		f, ok := g.Files[path]
 		if !ok {
 			return fmt.Errorf("%s: uses outside build scope", path)
 		}
@@ -26,17 +25,17 @@ func (g *Result) Verify(ctx context.Context) error {
 				return err
 			}
 			u := &uses[i]
-			if err := x.verifyUse(&f, u); err != nil {
+			if err := g.verifyUse(&f, u); err != nil {
 				return fmt.Errorf("%s: %s use ordinal %d: %w", path, u.Form, u.Ordinal, err)
 			}
 		}
 	}
-	for _, edge := range x.Edges {
+	for _, edge := range g.Edges {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		_, source := x.Nodes[edge.Source]
-		_, target := x.Nodes[edge.Target]
+		_, source := g.Nodes[edge.Source]
+		_, target := g.Nodes[edge.Target]
 		if !source || !target {
 			return fmt.Errorf("analysis relation has unregistered endpoint: kind=%s path=%s start=%d", edge.RelationKind, edge.Path, edge.Span.Start)
 		}
@@ -44,7 +43,7 @@ func (g *Result) Verify(ctx context.Context) error {
 	return ctx.Err()
 }
 
-func (x *Index) verifySymbols(ctx context.Context) error {
+func (x *Result) verifySymbols(ctx context.Context) error {
 	count := 0
 	for path, f := range x.Files {
 		if err := ctx.Err(); err != nil {
@@ -74,7 +73,7 @@ func (x *Index) verifySymbols(ctx context.Context) error {
 	return nil
 }
 
-func (x *Index) verifyUse(f *Facts, u *Use) error {
+func (x *Result) verifyUse(f *Facts, u *Use) error {
 	if !u.validSyntax(f) || u.Owner < -1 || u.Owner >= len(f.Declarations) {
 		return fmt.Errorf("invalid syntax or owner %d", u.Owner)
 	}

@@ -331,7 +331,20 @@ Document、Directory 和物理归属没有独立的 Gap 规则。例如 `run.go`
 
 ## 事实的生命周期
 
-文档接纳后，`DocumentRef(path)` 标识图中的节点，`Index.Files[path]` 保存该节点关联的单文件 Facts。
+[`ir.Graph`](../../internal/ir/graph.go) 组合了三类数据。判断一条信息归谁持有，可以先问两个问题。
+发布结果需要它吗？能从已有事实重新算出它吗？
+
+| 持有者 | 例子 | 生命周期 |
+|---|---|---|
+| `Result` | 文档、节点、边、证据、符号组、绑定、使用点与缺口 | 求解完成后可独立校验、序列化和发布 |
+| [`Index`](../../internal/ir/index.go) | 边序号、证据总数、命名空间根、成员和构造器查找表 | 随事实更新，可从同一份 `Result` 重建 |
+| `Analysis` | 本轮作用域、到达定义、导出表、调用解析与预算 | 由使用它的分析阶段持有，随阶段或本轮求解结束释放 |
+
+例如，`Contains` 边记录类型声明与成员的关系。写入这条边时，`Index` 按成员名登记目标，
+供后续 Pass 查询。恢复检查点时，`buildIndex` 按原顺序扫描已有边，复用相同的登记逻辑，
+保持边序号稳定。Backend 只需从 `Result` 获取发布视图。
+
+文档接纳后，`DocumentRef(path)` 标识图中的节点，`Result.Files[path]` 保存该节点关联的单文件 Facts。
 同一路径只登记一次。节点记录语言、名称和源码范围，较大的 Facts 由文档表持有。
 例如，发现依赖时可以读取 `main.ts` 的导入语句，此时图中还不需要有导入目标或声明节点。
 
@@ -365,7 +378,6 @@ Document、Directory 和物理归属没有独立的 Gap 规则。例如 `run.go`
 | [`ir.CallClassification`](../../internal/ir/calls.go) | 无名称绑定的类型转换位置 | 调用分类结束后释放 |
 | [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、反向调用索引，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后，与 `Graph.Selections` 一起释放 |
 | [`ir.CallSite`](../../internal/ir/calls.go) | 词法绑定、直接导入或命名空间限定符、目标、来源和[调用点完整性](../compiler/pipeline.md#调用点完整性) | 依赖发现把目标交给 `Use.Bindings`，被调用名称的引用通过 `Graph.Invocation` 读取该调用 |
-| [`ir.Result`](../../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
 | [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则，以及各引用位置的词法绑定、直接导入项、参与标记和补充来源 | 绑定时按文档创建，依赖准备时补齐，发现使用后逐文档释放 |
 | [`ir.EmitIndex`](../../internal/ir/emit_index.go) | Selection 和 Emission 共用的精简语法、源码、实体、边和导航记录 | 直接构图时保留到 Emission 结束 |
 | `ir.View` | `EmitIndex` 以及[位置查询](../backend/README.md#按源码位置查询)和序列化所需的声明组、绑定、使用记录和诊断 | 随 `SemanticIR` 保留，可按不同准入策略重复发布 |
@@ -382,7 +394,7 @@ Document、Directory 和物理归属没有独立的 Gap 规则。例如 `run.go`
 准备结束时，直接求解与写入检查点共用一份精简过的文件表。两者都保留声明和引用序号，放开词法表、
 结构化控制流和类型推导语法。调用解析退出时，`Graph.Resolution` 同时放开本轮文件表中的值流和索引中的到达定义。
 后续 Pass 读取已求解的调用目标和引用绑定，分析计数继续累计。`Analyze` 和 `Compile` 都从 `Result` 构造 `EmitIndex`。
-`Emit` 指图后端生成节点和关系的任务，`Index` 指按文档路径、实体引用和边序号读取的已求解结果。
+`EmitIndex` 是后端按文档路径、实体引用和边序号读取已求解结果的只读视图。
 它与持久化格式共用精简的声明和使用位置记录，后端无需回调求解器，也不会通过完整 `Facts` 留住语言扩展。
 `Compile` 和 `ResumeSemanticIR` 返回的 `SemanticIR` 可以长期持有。它们与分析结果共享不可变的源码、
 实体、边和证据，按原序号保留发布与导航所需的语法字段。建图时的关系去重索引随本轮编译结束释放。Batch 仍可独立缓存单文件事实用于补料。
@@ -517,7 +529,7 @@ Frontend 用 [`Facts.Namespace`](../../internal/ir/namespace.go) 指明文档的
 跨文档的父包关系、限定名和接收者归属取决于本轮已接纳的材料，见[命名空间组织](../backend/namespaces.md#构建与名称解析)。
 
 [TypeScript 前端](../../internal/frontend/ecmascript/syntax.go)把 SDK Binder 确认属于同一符号的接口声明序号写入
-`Facts.DeclarationGroups`。[Index](../../internal/ir/nodes.go) 登记声明时建立反向索引。
+`Facts.DeclarationGroups`。[Graph](../../internal/ir/symbols.go) 登记声明时建立反向索引。
 不同作用域的同名接口仍然独立。查找 `v.title` 时先查所有声明的直接成员，再沿基类查找，
 因此一段声明里的直接属性可以遮蔽另一段引入的继承属性。
 
@@ -574,14 +586,14 @@ Package/Module、显式 Namespace 和 Class 通过相同视图按名称查找成
 词法作用域、名称遮蔽和导出规则由语言实现解释，不由 contains 自动推导。
 
 `AnalysisScope` 包含本轮材料及解析上下文。`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
-`Index.Reaching` 按文档记录各读取位置与模块出口的定义，`Facts.Lexical` 始终只保留可复用的作用域信息。
+`Analysis.Reaching` 按文档记录各读取位置与模块出口的定义，`Facts.Lexical` 始终只保留可复用的作用域信息。
 [登记源码声明](../../internal/ir/nodes.go)时，IR 根据声明签名记录 `Node.Callable`，并结合词法作用域和声明归属，
 为普通变量和常量确定 `Node.Local`。例如 namespace 直属块中的声明可属于该 namespace，嵌套块中的普通变量则属于局部。
 `InitializerOwner` 只为局部变量或常量提供可调用的直接父声明。是否把初始化依赖归给它，由[发布策略](../admission.md#局部绑定与依赖归属)决定。
 
 语言适配器逐项记录 `ImportBinding.Form` 和 `ExportItem.Form`。没有分项的导入语句使用 `Import.Form`。
 [`ModuleItems`](../../internal/ir/module_items.go) 将形式与名称分别写入 `ModuleBinding`，目标按本轮材料解析。
-`Index.ModuleResolution` 按语句读取模块状态和准备阶段的匹配目标，`Index.Exports` 保存每个模块的公开名称及目标。
+`Result.ModuleResolution` 按语句读取模块状态和准备阶段的匹配目标，`Analysis.Exports` 保存每个模块的公开名称及目标。
 模块语言通过 `Node.BoundImport()` 按导入项区分导航、类型和值目标。[Go 前端](../frontend/go.md#声明与组织)在需要解析包时从 `imports` 边查找导入目标。
 `ir.Graph.Resolution.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
 [单文件作用域分析](../frontend/README.md#单文件作用域分析)产出的 `Facts.Lexical` 供引用、调用和接收者类型线索共享。
@@ -589,9 +601,9 @@ Package/Module、显式 Namespace 和 Class 通过相同视图按名称查找成
 未知局部绑定仍需阻止同名回退，未证明的动态行为以局部缺口表达。
 
 [资源规则](../resources.md)从单文件调用参数中提取本轮路径引用。资源 Pass 将引用绑定到已接纳的 Document，
-再由 `dependency.Finalize` 将依赖及导航记录写入 Index。规则只作用于本轮构建，提取缓存和已发布的图保持不变。
+再由 `dependency.Finalize` 将依赖及导航记录写入 `Result`。规则只作用于本轮构建，提取缓存和已发布的图保持不变。
 
-`Index.AddEvidence(key, proof)` 接收一条证据，返回边在当前图中的序号。批量提交的结构关系用 `EdgeProof` 携带这两个值。
+`Graph.AddEvidence(key, proof)` 接收一条证据，返回边在当前图中的序号。批量提交的结构关系用 `EdgeProof` 携带这两个值。
 `EdgeKey` 由来源、目标、关系种类和关系出现的源码位置组成。同一个调用点可以有多份证据，
 例如调用处的类型信息与另一份文件里的实参绑定。`Edge` 保留去重后的全部证据，置信度取其中最强的一份。
 另一行对同一目标的调用有独立的边。见[关系存储](../resource.md#关系存储)。

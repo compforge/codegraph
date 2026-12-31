@@ -12,15 +12,15 @@ func (e *LimitError) Error() string {
 	return fmt.Sprintf("analysis %s limit: used=%d adding=%d limit=%d", e.Resource, e.Used, e.Adding, e.Limit)
 }
 
-func (x *Index) setLimits(limits Limits) {
+func (x *Graph) setLimits(limits Limits) {
 	x.limits = limits
 	x.reserve("Entities", 0, len(x.Nodes), limits.Entities)
 	x.reserve("Relations", 0, len(x.Edges), limits.Relations)
 	x.reserve("Evidence", 0, x.EvidenceCount, limits.Evidence)
 }
 
-func (x *Index) Err() error { return x.err }
-func (x *Index) reserve(resource string, used, adding, limit int) bool {
+func (x *Graph) Err() error { return x.err }
+func (x *Graph) reserve(resource string, used, adding, limit int) bool {
 	if x.err != nil {
 		return false
 	}
@@ -30,7 +30,7 @@ func (x *Index) reserve(resource string, used, adding, limit int) bool {
 	}
 	return true
 }
-func (x *Index) RegisterNode(e Node) {
+func (x *Graph) RegisterNode(e Node) {
 	key := e.Key()
 	if _, exists := x.Nodes[key]; !exists && !x.reserve("Entities", len(x.Nodes), 1, x.limits.Entities) {
 		return

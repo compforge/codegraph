@@ -22,7 +22,7 @@ func BenchmarkBridgeSelection(b *testing.B) {
 		{"filtered", 4, 8},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
-			index := ir.NewIndex(nil)
+			index := ir.NewSources(ir.AnalysisScope{})
 			ref := func(i int) ir.Ref { return ir.DeclarationRef("example.go", i%count) }
 			for i := range count {
 				kind := pkg.Field
@@ -38,7 +38,7 @@ func BenchmarkBridgeSelection(b *testing.B) {
 					index.Edges = append(index.Edges, ir.Edge{Edge: ref(i).To(ref(i + j)), RelationKind: relation})
 				}
 			}
-			view, err := (&ir.Result{Index: index}).EmitIndex(b.Context())
+			view, err := index.EmitIndex(b.Context())
 			if err != nil {
 				b.Fatal(err)
 			}

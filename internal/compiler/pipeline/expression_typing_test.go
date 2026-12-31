@@ -44,7 +44,7 @@ export function first(): Row {throw 0}`
 			{asserted, target}, {checked, key("first()")},
 		} {
 			fact, ok := c.Values.Lookup(tc.site)
-			if !ok || !slices.Contains(fact.Inputs, tc.source) || len(fact.Types) != 1 || c.Index.Nodes[fact.Types[0].Symbol.Anchor].Name != "Row" {
+			if !ok || !slices.Contains(fact.Inputs, tc.source) || len(fact.Types) != 1 || c.Nodes[fact.Types[0].Symbol.Anchor].Name != "Row" {
 				t.Fatalf("expression %v: %+v", tc.site, fact)
 			}
 		}
@@ -54,7 +54,7 @@ export function first(): Row {throw 0}`
 			t.Fatal("unselected position evaluated")
 		}
 		slot.Slot = 1
-		if values := c.Values.Read(slot); len(values) != 1 || c.Index.Nodes[values[0].Symbol.Anchor].Name != "Row" {
+		if values := c.Values.Read(slot); len(values) != 1 || c.Nodes[values[0].Symbol.Anchor].Name != "Row" {
 			t.Fatalf("second position: %+v", values)
 		}
 		return
@@ -155,7 +155,7 @@ export async function run() {
 		slot.Role = ir.TypeArgument
 		for _, site := range []ir.ExpressionKey{mapped, cleanup, slot} {
 			f, ok := c.Values.Lookup(site)
-			if !ok || len(f.Types) != 1 || c.Index.Nodes[f.Types[0].Symbol.Anchor].Name != "Row" {
+			if !ok || len(f.Types) != 1 || c.Nodes[f.Types[0].Symbol.Anchor].Name != "Row" {
 				t.Fatalf("result %v: %+v", site, f)
 			}
 			if site == slot && len(f.Types[0].Layers) != 0 || site != slot && !slices.Equal(f.Types[0].Layers, []ir.TypeLayer{ir.PromiseLayer}) {

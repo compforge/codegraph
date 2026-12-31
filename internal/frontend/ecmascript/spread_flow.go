@@ -90,7 +90,7 @@ func (operands receiverOperands) factoryPropertyInputs(ctx context.Context, g *i
 	if len(bs) != 1 || !ir.HasImport(bs) || v.Reassigned[bs[0].NameSite] {
 		return nil, nil
 	}
-	paths := g.Index.ModuleResolution(f.Path, bs[0].Item.Import).Match().Documents
+	paths := g.ModuleResolution(f.Path, bs[0].Item.Import).Match().Documents
 	if len(paths) != 1 || paths[0] != t.Path {
 		return nil, nil
 	}

@@ -17,18 +17,18 @@ import (
 func TestArtifactIdentity(t *testing.T) {
 	const path = "types.ts"
 	g := mergedGraph(t)
-	prop := g.Index.LiteralProperty(PropertySite{SourceLocation: SourceLocation{Path: path}}, "id")
+	prop := g.LiteralProperty(PropertySite{SourceLocation: SourceLocation{Path: path}}, "id")
 	g.Bindings = []ReferenceBinding{{Path: path, Targets: []BindingTarget{{DeclarationRef(path, 0), Constrained}, {prop, Speculative}}}}
 	g.Uses[path][0].Direct = &prop
-	f := g.Index.Files[path]
+	f := g.Files[path]
 	for _, code := range []string{"missing", "unsupported"} {
 		u := Use{UseSite: UseSite{Form: pkg.Calls, Ordinal: len(f.Calls), Owner: -1}}
-		u.Resolve(g.Index, pkg.OriginUnknown, pkg.StatusUnresolved)
+		u.Resolve(g, pkg.OriginUnknown, pkg.StatusUnresolved)
 		f.Calls = append(f.Calls, Call{Name: code})
 		g.RecordUseFinding(&u, Finding{Path: path, Code: code})
 		g.AddUse(path, u)
 	}
-	g.Index.Files[path] = f
+	g.Files[path] = f
 	want, err := g.View(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -105,8 +105,8 @@ func TestArtifactInvalidReferences(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := mergedGraph(t)
-			g.Index.Occurrences = make(map[string][]Occurrence)
-			g.Index.Occurrences["types.ts"] = []Occurrence{{UseSite: g.Uses["types.ts"][0].UseSite, Kind: pkg.UsesType}}
+			g.Occurrences = make(map[string][]Occurrence)
+			g.Occurrences["types.ts"] = []Occurrence{{UseSite: g.Uses["types.ts"][0].UseSite, Kind: pkg.UsesType}}
 			var buf bytes.Buffer
 			v, err := g.View(t.Context())
 			if err != nil {
@@ -138,12 +138,11 @@ func TestCheckpointIndex(t *testing.T) {
 	g.Uses = nil
 	g.DiscoveryFor("types.ts")
 	g.Resolution.Inputs.Plans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
-	x := g.Index
-	last := len(x.Edges) - 1
-	key := x.Edges[last].Key()
-	proof := Evidence{Basis: "additional", Confidence: x.Edges[last].Confidence}
-	x.AddEvidence(key, proof)
-	limits := Limits{Entities: len(x.Nodes), Relations: len(x.Edges), Evidence: x.EvidenceCount}
+	last := len(g.Edges) - 1
+	key := g.Edges[last].Key()
+	proof := Evidence{Basis: "additional", Confidence: g.Edges[last].Confidence}
+	g.AddEvidence(key, proof)
+	limits := Limits{Entities: len(g.Nodes), Relations: len(g.Edges), Evidence: g.EvidenceCount}
 	decode := func() (*Graph, error) {
 		t.Helper()
 		var buf bytes.Buffer
@@ -156,27 +155,26 @@ func TestCheckpointIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	y := got.Index
-	if !got.Plan.DemandDriven || !slices.Equal(got.Scope.Names, g.Scope.Names) || y.Occurrences != nil || !reflect.DeepEqual(y.Edges, x.Edges) {
+	if !got.Plan.DemandDriven || !slices.Equal(got.Scope.Names, g.Scope.Names) || got.Occurrences != nil || !reflect.DeepEqual(got.Edges, g.Edges) {
 		t.Fatal("restored graph lost plan, order or stage")
 	}
-	y.AddEvidence(key, proof)
-	if id, ok := y.EdgeID(key); !ok || id != last || y.Err() != nil || y.EvidenceCount != x.EvidenceCount {
+	got.AddEvidence(key, proof)
+	if id, ok := got.EdgeID(key); !ok || id != last || got.Err() != nil || got.EvidenceCount != g.EvidenceCount {
 		t.Fatal("old edge or proof charged twice")
 	}
 	proof.Basis = "new"
-	y.AddEvidence(key, proof)
-	if !errors.Is(y.Err(), ErrEvidenceLimit) {
-		t.Fatal(y.Err())
+	got.AddEvidence(key, proof)
+	if !errors.Is(got.Err(), ErrEvidenceLimit) {
+		t.Fatal(got.Err())
 	}
-	x.Occurrences = map[string][]Occurrence{"types.ts": {{UseSite: site, Kind: pkg.UsesType}}}
+	g.Occurrences = map[string][]Occurrence{"types.ts": {{UseSite: site, Kind: pkg.UsesType}}}
 	if _, err := decode(); err == nil {
 		t.Fatal("accepted finalized navigation")
 	}
-	x.Occurrences = nil
+	g.Occurrences = nil
 	limits.Relations++
-	limits.Evidence += len(x.Edges[0].Evidence)
-	x.Edges = append(x.Edges, x.Edges[0])
+	limits.Evidence += len(g.Edges[0].Evidence)
+	g.Edges = append(g.Edges, g.Edges[0])
 	if _, err := decode(); err == nil {
 		t.Fatal("accepted duplicate edge")
 	}

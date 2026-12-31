@@ -25,7 +25,7 @@ func RefineUses(ctx context.Context, g *ir.Graph) error {
 						b.Roles = ir.RoleRead
 					case ir.CallTargetUse:
 						b.Roles = ir.RoleRead
-						if g.Index.Nodes[b.Target].IsType() {
+						if g.Nodes[b.Target].IsType() {
 							b.Roles = ir.RoleType
 						}
 					}
@@ -33,7 +33,7 @@ func RefineUses(ctx context.Context, g *ir.Graph) error {
 				if b.Roles != 0 && b.Roles&(ir.RoleRead|ir.RoleWrite) == 0 {
 					continue
 				}
-				if isCapture(g.Index, ir.SourceRef(path, u.Owner), b.Target) {
+				if isCapture(g, ir.SourceRef(path, u.Owner), b.Target) {
 					if b.Roles == 0 {
 						b.Roles = ir.RoleRead
 					}
@@ -48,7 +48,7 @@ func RefineUses(ctx context.Context, g *ir.Graph) error {
 	return nil
 }
 
-func isCapture(x *ir.Index, source, destination ir.Ref) bool {
+func isCapture(x *ir.Graph, source, destination ir.Ref) bool {
 	if !source.IsDeclaration() || !destination.IsDeclaration() || source.Path != destination.Path {
 		return false
 	}

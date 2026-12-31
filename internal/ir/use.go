@@ -94,7 +94,7 @@ func (g *Graph) RecordUseFinding(u *Use, finding Finding) {
 
 // +spec=Multiple declarations or proofs of one symbol resolve a single use.
 // +link=component://docs/ir/README.md#声明与符号身份
-func (u *Use) Resolve(x *Index, origin pkg.TargetOrigin, status pkg.ResolutionStatus) {
+func (u *Use) Resolve(x *Graph, origin pkg.TargetOrigin, status pkg.ResolutionStatus) {
 	if len(u.Bindings) > 0 {
 		origin, status = pkg.OriginRepository, x.repositoryStatus(u.Bindings)
 	} else if origin.OutsideRepository() {
@@ -103,7 +103,7 @@ func (u *Use) Resolve(x *Index, origin pkg.TargetOrigin, status pkg.ResolutionSt
 	u.Resolution = pkg.Resolution{Origin: origin, Status: status}
 }
 
-func (x *Index) repositoryStatus(bindings []UseBinding) pkg.ResolutionStatus {
+func (x *Result) repositoryStatus(bindings []UseBinding) pkg.ResolutionStatus {
 	for _, b := range bindings[1:] {
 		if !x.sameTarget(bindings[0].Target, b.Target) {
 			return pkg.StatusAmbiguous

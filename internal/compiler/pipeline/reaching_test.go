@@ -13,7 +13,6 @@ import (
 func TestReachingDefinitionsBeforeLinking(t *testing.T) {
 	const src = "from a import run as x\nif flag:\n    from b import run as x\n    x()\nx()\n"
 	c := startProgram(t, map[string]string{"app.py": src, "a.py": "def run(): pass", "b.py": "def run(): pass"})
-	x := c.Index
 	token := func(start int) ir.Span { return ir.Span{Start: start, End: start + 1} }
 	first, second := token(strings.Index(src, "x")), token(strings.LastIndex(src, "as x")+3)
 	inside, after := token(strings.Index(src, "x()")), token(strings.LastIndex(src, "x()"))
@@ -26,12 +25,12 @@ func TestReachingDefinitionsBeforeLinking(t *testing.T) {
 			if len(c.Preparation.GuardFlows) != 0 {
 				t.Fatal("unguarded control flow retained after solving")
 			}
-			for _, item := range x.ModuleItems["app.py"] {
-				if x.Nodes[item.Ref].BoundImport() != nil {
+			for _, item := range c.ModuleItems["app.py"] {
+				if c.Nodes[item.Ref].BoundImport() != nil {
 					t.Fatal("linked import before reaching definitions")
 				}
 			}
-			rd := x.Reaching["app.py"]
+			rd := c.Reaching["app.py"]
 			if len(c.Preparation.ExportRules) != 0 || len(c.Resolution.Names) != 0 {
 				t.Fatal("linked names before definitions")
 			}
@@ -83,8 +82,8 @@ func TestTypeScriptFlowStages(t *testing.T) {
 				}
 			case "inference":
 				steps = c.Values.Steps
-				if steps == 0 || len(c.Preparation.GuardFlows) != 0 || len(c.Index.Reaching) != 0 || len(c.Calls) != 0 {
-					t.Fatalf("inference steps=%d flow=%v reaching=%v calls=%v", steps, c.Preparation.GuardFlows, c.Index.Reaching, c.Calls)
+				if steps == 0 || len(c.Preparation.GuardFlows) != 0 || len(c.Reaching) != 0 || len(c.Calls) != 0 {
+					t.Fatalf("inference steps=%d flow=%v reaching=%v calls=%v", steps, c.Preparation.GuardFlows, c.Reaching, c.Calls)
 				}
 				checkSourceMember(t, c, "app.ts", method(outer).Start, "lib.ts", "Event", "send")
 				typ := c.Values.Read(ir.ExpressionKey{Path: "app.ts", Span: outer})
@@ -97,14 +96,14 @@ func TestTypeScriptFlowStages(t *testing.T) {
 					t.Fatalf("%s prematurely resolved calls %+v", step.name, sites)
 				}
 				if step.name == "classify applications" {
-					if len(c.Preparation.GuardFlows) != 0 || len(c.Index.Reaching) != 0 {
+					if len(c.Preparation.GuardFlows) != 0 || len(c.Reaching) != 0 {
 						t.Fatal("unexpected early control flow")
 					}
 				} else {
 					if len(c.Preparation.GuardFlows) != 0 {
 						t.Fatal("retained CFG after computing reaching definitions")
 					}
-					uses := c.Index.Reaching["app.ts"].Uses
+					uses := c.Reaching["app.ts"].Uses
 					if uses[inner].MayBeUnbound || uses[outer].MayBeUnbound || !slices.Equal(uses[inner].Sites, []ir.Span{variable}) || !slices.Equal(uses[outer].Sites, []ir.Span{param}) {
 						t.Fatalf("wrong definitions %v", uses)
 					}
@@ -150,7 +149,7 @@ func TestReassignedReceiverDefinitions(t *testing.T) {
 			if step.name != "reaching definitions" {
 				continue
 			}
-			got := c.Index.Reaching["app.ts"].Uses[token("x.save")]
+			got := c.Reaching["app.ts"].Uses[token("x.save")]
 			if got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{token("x = first"), token("x = second")}) {
 				t.Fatalf("demand=%v: %+v", demand, got)
 			}

@@ -57,7 +57,7 @@ func (m *ModuleCallInputs) Validate(ctx context.Context, g *Graph) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !g.Index.validLocation(&at) {
+		if !g.validLocation(&at) {
 			return fmt.Errorf("%s: invalid shadowed callee %v", at.Path, at.Span)
 		}
 	}
@@ -65,7 +65,7 @@ func (m *ModuleCallInputs) Validate(ctx context.Context, g *Graph) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !g.Index.validLocation(&at) || !g.Index.validOperands(targets) {
+		if !g.validLocation(&at) || !g.validOperands(targets) {
 			return fmt.Errorf("%s: invalid receiver annotation %v", at.Path, at.Span)
 		}
 	}
@@ -73,7 +73,7 @@ func (m *ModuleCallInputs) Validate(ctx context.Context, g *Graph) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if key.Name == "" || b.LookupWidth < 0 || !g.Index.validLocation(&key.SourceLocation) || !g.Index.validOperands(b.Targets) {
+		if key.Name == "" || b.LookupWidth < 0 || !g.validLocation(&key.SourceLocation) || !g.validOperands(b.Targets) {
 			return fmt.Errorf("%s: invalid receiver name %v", key.Path, key.Span)
 		}
 	}

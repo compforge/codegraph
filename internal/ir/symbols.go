@@ -13,7 +13,7 @@ type Symbol struct {
 	Declarations []Ref
 }
 
-func (x *Index) SymbolOf(r Ref) Symbol {
+func (x *Result) SymbolOf(r Ref) Symbol {
 	return symbolOf(x.groups, r)
 }
 
@@ -27,7 +27,7 @@ func symbolOf(groups map[Ref]*Symbol, r Ref) Symbol {
 // IsOverloadSignature distinguishes a navigable signature from its callable
 // group's implementation, which is the only dispatch target.
 // +link=component://docs/ir/README.md#声明与符号身份
-func (x *Index) IsOverloadSignature(r Ref) bool {
+func (x *Result) IsOverloadSignature(r Ref) bool {
 	group := x.groups[r]
 	if group == nil || group.ID.Anchor == r {
 		return false
@@ -39,11 +39,11 @@ func (x *Index) IsOverloadSignature(r Ref) bool {
 // +spec=Only declarations grouped by the frontend share a target. Keep the
 // original Ref for navigation, evidence, and independently named source items.
 // +link=component://docs/ir/README.md#声明与符号身份
-func (x *Index) sameTarget(a, b Ref) bool {
+func (x *Result) sameTarget(a, b Ref) bool {
 	return a == b || x.SymbolOf(a).ID == x.SymbolOf(b).ID
 }
 
-func (x *Index) declareSymbols(f Facts) error {
+func (x *Result) declareSymbols(f Facts) error {
 	for n, group := range f.DeclarationGroups {
 		if len(group) < 2 {
 			return fmt.Errorf("%s: declaration group %d has %d members", f.Path, n, len(group))

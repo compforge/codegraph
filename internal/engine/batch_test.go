@@ -246,7 +246,7 @@ func TestDocumentAdmissionBudget(t *testing.T) {
 	if err := b.Add(f, f); err != nil {
 		t.Fatal(err)
 	}
-	if len(b.sources.Index.Nodes) != 2 || len(b.sources.Scope.Names) != 1 || len(b.sources.Index.Files["main.ts"].Declarations) != 0 || len(f.raw.Declarations) == 0 {
+	if len(b.sources.Nodes) != 2 || len(b.sources.Scope.Names) != 1 || len(b.sources.Files["main.ts"].Declarations) != 0 || len(f.raw.Declarations) == 0 {
 		t.Fatal("admission duplicated the document or changed the extracted facts")
 	}
 	published, report, err := b.Analyze(t.Context())

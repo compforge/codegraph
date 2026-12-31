@@ -14,7 +14,7 @@ import (
 // used exclusively outside the selected callable's local dependency group.
 // +link=component://docs/scheduler.md#按声明查找直接调用
 func CalleeImports(ctx context.Context, g *ir.Graph, caller ir.Ref) (ir.ImportDemand, error) {
-	return module.ImportDemand(ctx, g.Index.Files[caller.Path], caller.Declaration)
+	return module.ImportDemand(ctx, g.Files[caller.Path], caller.Declaration)
 }
 
 // CallableAt locates a unique declaration before choosing a search direction.

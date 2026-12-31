@@ -72,10 +72,10 @@ func (r copyReader) copiedField(path string, at Span, key string, spread Span, s
 			root := v.Origins[at].Root
 			slot := ir.FlowVariable{Receiver: root, Name: key, Scope: s.Scopes[root]}
 			load := ir.FlowAccess{Variable: slot, Span: spread, Kind: ir.LoadName, Snapshot: true}
-			defs, ok := r.graph.Index.Reaching[path].Snapshots[load]
+			defs, ok := r.graph.Reaching[path].Snapshots[load]
 			if ok && r.normal.End != 0 && contains(r.normal, spread) {
 				load.NormalOnly = true
-				defs, ok = r.graph.Index.Reaching[path].Snapshots[load]
+				defs, ok = r.graph.Reaching[path].Snapshots[load]
 				if !ok {
 					return gap, nil
 				}

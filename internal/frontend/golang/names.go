@@ -98,7 +98,7 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 				}
 				if ref.Path == name {
 					confidence, basis = ir.Exact, "lexical_binding"
-				} else if result.Index.Roots[ref.Path] != result.Index.Roots[name] {
+				} else if result.Roots[ref.Path] != result.Roots[name] {
 					basis = "imported_name"
 				}
 				checked := []bindingTarget{{Ref: ref, Confidence: confidence}}

@@ -122,7 +122,7 @@ func (p *receiverFlow) argumentValues(fn Span, access ir.FlowAccess) ([]tsprogra
 	if err := p.prepareWrites(); err != nil {
 		return nil, false, err
 	}
-	defs := p.graph.Index.Reaching[p.path].Snapshots[access]
+	defs := p.graph.Reaching[p.path].Snapshots[access]
 	root, key := access.Variable.Receiver, access.Variable.Name
 	if len(defs.Sites) == 1 && defs.Sites[0] == root && !defs.MayBeUnbound {
 		return nil, false, nil

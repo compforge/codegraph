@@ -28,7 +28,7 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 					// only the shared field is a reference target.
 					if selected.ProjectedOperand {
 						values := binding.SelectUse(g.Scope.Files, selected, ref.UseKind())
-						materializeProperties(g.Index, values, ref.Name, nil)
+						materializeProperties(g, values, ref.Name, nil)
 					}
 					selected = declaration
 				}
@@ -45,12 +45,12 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 				for _, match := range use.Members {
 					b.Targets = append(b.Targets, match.BindingTarget)
 				}
-				materializeProperties(g.Index, use, ref.Name, &b.Targets)
-				if err := g.Index.Err(); err != nil {
+				materializeProperties(g, use, ref.Name, &b.Targets)
+				if err := g.Err(); err != nil {
 					return err
 				}
 				if len(b.Targets) > 1 && len(b.Targets) > len(use.Members) {
-					b.Targets = g.Index.UniqueBindingTargets(b.Targets)
+					b.Targets = g.UniqueBindingTargets(b.Targets)
 				}
 			} else if g.Preparation.DynamicReceivers[at] {
 				b.Reason = "dynamic_receiver"
@@ -65,9 +65,9 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 
 // Materialize only after every required union branch has passed binding.SelectUse.
 // Different instantiations or spreads can lead back to the same key.
-func materializeProperties(index *ir.Index, s ir.Selection, name string, targets *[]ir.BindingTarget) {
+func materializeProperties(g *ir.Graph, s ir.Selection, name string, targets *[]ir.BindingTarget) {
 	if s.Property != nil {
-		ref := index.LiteralProperty(*s.Property, name)
+		ref := g.LiteralProperty(*s.Property, name)
 		if targets != nil {
 			*targets = append(*targets, ir.BindingTarget{
 				Ref:        ref,
@@ -76,6 +76,6 @@ func materializeProperties(index *ir.Index, s ir.Selection, name string, targets
 		}
 	}
 	for _, part := range s.Parts {
-		materializeProperties(index, part, name, targets)
+		materializeProperties(g, part, name, targets)
 	}
 }

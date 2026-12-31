@@ -20,7 +20,7 @@ func (a *AliasBinding) direct() bool {
 
 // DirectTypeAlias reads one unambiguous hop from the current graph.
 // The target may itself be an alias with no known terminal declaration.
-func (x *Index) DirectTypeAlias(ref Ref) (BindingTarget, bool) {
+func (x *Result) DirectTypeAlias(ref Ref) (BindingTarget, bool) {
 	a := x.Nodes[ref].Alias
 	if !a.direct() {
 		return BindingTarget{}, false
@@ -31,7 +31,7 @@ func (x *Index) DirectTypeAlias(ref Ref) (BindingTarget, bool) {
 
 // ResolveTypeAlias follows only direct name bindings. A missing link,
 // conflicting targets or a cycle cannot establish a terminal declaration.
-func (x *Index) ResolveTypeAlias(ref Ref) (Ref, bool) {
+func (x *Result) ResolveTypeAlias(ref Ref) (Ref, bool) {
 	if x.Nodes[ref].NodeKind != pkg.TypeAlias {
 		return Ref{}, false
 	}
@@ -50,7 +50,7 @@ func (x *Index) ResolveTypeAlias(ref Ref) (Ref, bool) {
 // +spec=Preserve the named declaration on each hop. The ordinary type
 // use still owns the occurrence and the sole dependency contribution.
 // +link=component://docs/compiler/analysis.md#直接类型别名
-func (x *Index) bindTypeAlias(source Ref, span Span, targets []BindingTarget) {
+func (x *Graph) bindTypeAlias(source Ref, span Span, targets []BindingTarget) {
 	n := x.Nodes[source]
 	if n.NodeKind != pkg.TypeAlias {
 		return
@@ -73,7 +73,7 @@ func ambiguousAlias() *AliasBinding {
 	return &AliasBinding{Resolution: pkg.Resolution{Origin: pkg.OriginRepository, Status: pkg.StatusAmbiguous}}
 }
 
-func (x *Index) indexTypeAlias(id int) {
+func (x *Graph) recordTypeAlias(id int) {
 	e := &x.Edges[id]
 	n := x.Nodes[e.Source]
 	if n.NodeKind != pkg.TypeAlias {
@@ -113,7 +113,7 @@ func (a *AliasBinding) gaps(ctx graph.GapContext) iter.Seq[graph.Gap] {
 // CompleteTypeAlias runs when discovery has classified the RHS origin.
 // A checked builtin or library name needs no repository edge.
 func (g *Graph) CompleteTypeAlias(ref Ref, origin pkg.TargetOrigin) {
-	n := g.Index.Nodes[ref]
+	n := g.Nodes[ref]
 	if n.NodeKind != pkg.TypeAlias {
 		return
 	}
@@ -125,5 +125,5 @@ func (g *Graph) CompleteTypeAlias(ref Ref, origin pkg.TargetOrigin) {
 		n.Alias = &AliasBinding{Resolution: pkg.Resolution{Origin: origin, Status: status}}
 	}
 	n.Level = graph.EvaluateLevel(n, g.Plan.gapContext())
-	g.Index.Nodes[ref] = n
+	g.Nodes[ref] = n
 }
