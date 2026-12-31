@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"runtime"
 	"time"
@@ -11,6 +9,7 @@ import (
 	cg "github.com/compforge/codegraph"
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/pkg/analysis"
+	"github.com/compforge/codegraph/tests/verifier/internal/graphdigest"
 )
 
 type documents map[string]cg.Document
@@ -103,21 +102,16 @@ func measure(ctx context.Context, docs []cg.Document, level analysis.Level, mode
 
 	m.record("graph", 0)
 	m.Allocated = m.last - m.baseline
-	export := []any{g.Nodes(), g.Relations(), g.SymbolIDs(), g.DocumentDependencies(), g.DirectoryDependencies()}
+	export := graphdigest.Capture(g)
 	m.record("export", 0)
 	n := len(m.Stages)
 	m.ExportDelta = int64(m.Stages[n-1].Heap) - int64(m.Stages[n-2].Heap)
 
 	// Hash the measured exports after sampling. Execution statistics vary by run.
-	report := g.Report()
-	hash := sha256.New()
-	enc := json.NewEncoder(hash)
-	for _, v := range append(export, report.Documents, report.Diagnostics, report.Remarks) {
-		if err := enc.Encode(v); err != nil {
-			return result{}, err
-		}
+	m.Digest, err = export.Digest(g.Report())
+	if err != nil {
+		return result{}, err
 	}
-	m.Digest = fmt.Sprintf("%x", hash.Sum(nil))
 	return m.result, nil
 }
 

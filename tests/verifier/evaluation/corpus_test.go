@@ -61,6 +61,34 @@ type runReport struct {
 	Evaluation        *evaluation       `json:"evaluation,omitempty"`
 }
 
+func selectedRepositories(t testing.TB) []repository {
+	t.Helper()
+	repos, err := repositories(os.DirFS(projectsDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := map[string]bool{}
+	for _, name := range strings.Split(*corpusNames, ",") {
+		selected[name] = true
+	}
+	for name := range selected {
+		known := name == "all"
+		for _, repo := range repos {
+			known = known || name == repo.Name
+		}
+		if !known {
+			t.Fatalf("unknown corpus repository %q", name)
+		}
+	}
+	var result []repository
+	for _, repo := range repos {
+		if selected["all"] || selected[repo.Name] {
+			result = append(result, repo)
+		}
+	}
+	return result
+}
+
 // +case:id=go-corpus,expect=`Pinned source facts are measured against compiler facts, with gaps and unknowns retained`
 func TestRepositories(t *testing.T) {
 	if *corpusNames == "" {
@@ -88,30 +116,11 @@ func TestRepositories(t *testing.T) {
 			t.Fatal("evidence source directory must differ from output directory")
 		}
 	}
-	repos, err := repositories(os.DirFS(projectsDir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	selected := map[string]bool{}
-	for _, name := range strings.Split(*corpusNames, ",") {
-		selected[name] = true
-	}
-	for name := range selected {
-		known := name == "all"
-		for _, repo := range repos {
-			known = known || name == repo.Name
-		}
-		if !known {
-			t.Fatalf("unknown corpus repository %q", name)
-		}
-	}
 	// Only reports produced by this invocation contribute to the scorecard.
 	// Write a running snapshot first so an interrupted run cannot look complete.
 	var reports []runReport
-	for _, repo := range repos {
-		if selected["all"] || selected[repo.Name] {
-			reports = append(reports, runReport{Status: "not_run", Input: InputIdentity{Repository: repo}})
-		}
+	for _, repo := range selectedRepositories(t) {
+		reports = append(reports, runReport{Status: "not_run", Input: InputIdentity{Repository: repo}})
 	}
 	started := time.Now().UTC()
 	writeScorecard(t, *reportDir, reports, started, false)
