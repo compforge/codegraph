@@ -83,6 +83,12 @@ func TestModuleResolutionAcrossBatches(t *testing.T) {
 		paths   []string
 		sources []string
 	}{
+		{"go-package", []string{"lib/z.go", "lib/a.go", "other.go", "go.mod"}, []string{
+			"package lib\nfunc Run() {}", "package lib\nfunc Other() { Run() }", "package main", "module example.org/demo\n",
+		}},
+		{"python-parent", []string{"p/work.py", "p/other.py", "p/__init__.py", "p/__init__.pyi"}, []string{
+			"def run(): pass\n", "def other(): pass\n", "", "",
+		}},
 		{"nested-members", []string{"z.ts", "a.ts", "client.ts", "more.ts"}, []string{
 			"export class Work { constructor() {} run() {} }", "export {Work} from './z'",
 			"import {Work} from './a'; export function start(){const w = new Work(); w.run()}", "export const extra = 1",

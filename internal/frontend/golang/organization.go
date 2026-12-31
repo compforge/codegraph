@@ -6,7 +6,6 @@ import (
 	"go/types"
 	"path"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -34,50 +33,47 @@ type NamespaceIndex struct {
 	names map[ir.SourceLocation]ir.NameBinding
 }
 
-func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organization, error) {
-	units := map[ir.NamespaceKey]ir.Node{}
-	roots := map[string]ir.Ref{}
-	var edges []Edge
-	for _, p := range scope.Names {
+// A package can be qualified by a caller hint or by a newly admitted
+// go.mod. Neither the module owner nor the import path defines its identity.
+func Organize(ctx context.Context, x *ir.Index, paths []string) error {
+	for _, p := range paths {
 		if err := ctx.Err(); err != nil {
-			return ir.Organization{}, err
+			return err
 		}
-		f := scope.Files[p]
-		if f.Package == "" {
+		ref, ok := x.Roots[p]
+		if !ok {
 			continue
 		}
-		anchor := path.Dir(p)
-		key := ir.NamespaceKey{Language: f.Language, Kind: "Package", Anchor: anchor, Name: f.Package}
-		u, ok := units[key]
-		if !ok {
-			u = key.Node(scope.Resolution.GoPackage(anchor, f.Package))
-			units[key] = u
+		unit := x.Nodes[ref]
+		qualified, module := x.Resolution.GoPackage(path.Dir(p), unit.Name)
+		if unit.QualifiedName != qualified {
+			unit.QualifiedName = qualified
+			x.RegisterNode(unit)
 		}
-		if root, module, ok := scope.Resolution.GoModule(anchor); ok {
-			mk := moduleKey(root, module)
-			owner, found := units[mk]
-			if !found {
-				owner = mk.Node(module)
-				units[mk] = owner
-			}
-			// A manifest declaration supplies ownership evidence when present;
-			// caller context remains usable for deliberately partial source graphs.
-			edge := Edge{Edge: owner.Ref.To(u.Ref), RelationKind: "contains", Confidence: "exact", Basis: "module_context", Path: p, Span: f.PackageSpan}
-			if manifest := scope.Files[path.Join(root, "go.mod")]; manifest.Manifest != nil && manifest.Manifest.Name == module {
-				edge.Basis = "source_manifest"
-				edge.Evidence = []ir.Evidence{{Basis: "source_manifest", Confidence: "exact", Location: &ir.SourceLocation{Path: manifest.Path, Span: manifest.Manifest.NameSpan}}}
-			}
-			edges = append(edges, edge)
+		if module.Kind == "" {
+			continue
 		}
-		roots[p] = u.Ref
-		edges = append(edges, Edge{Edge: ir.DocumentRef(p).To(u.Ref), RelationKind: "declares", Confidence: "exact", Basis: "source_namespace", Path: p, Span: f.PackageSpan})
+		// A manifest already contributed the module. Hints supply a root
+		// only for the current solve and have no source declaration.
+		manifest := x.Files[path.Join(module.Anchor, "go.mod")]
+		edge := Edge{RelationKind: "contains", Confidence: ir.Exact, Basis: "module_context", Path: p, Span: x.Files[p].Namespace.Span}
+		if manifest.Manifest != nil && manifest.Manifest.Name == module.Name {
+			edge.Edge = x.Roots[manifest.Path].To(ref)
+			edge.Basis = "source_manifest"
+			edge.Evidence = []ir.Evidence{{Basis: edge.Basis, Confidence: ir.Exact, Location: &ir.SourceLocation{Path: manifest.Path, Span: manifest.Manifest.NameSpan}}}
+		} else {
+			owner := module.Node(module.Name)
+			if _, exists := x.Nodes[owner.Ref]; !exists {
+				x.RegisterNode(owner)
+			}
+			edge.Edge = owner.Ref.To(ref)
+		}
+		x.Add(edge)
+		if err := x.Err(); err != nil {
+			return err
+		}
 	}
-	out := make([]ir.Node, 0, len(units))
-	for _, unit := range units {
-		out = append(out, unit)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Ref.SyntheticKey() < out[j].Ref.SyntheticKey() })
-	return ir.Organization{Nodes: out, Roots: roots, Edges: edges}, nil
+	return nil
 }
 
 func (x *packageIndex) ScopeFiles(f ir.Facts) []string {

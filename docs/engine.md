@@ -88,6 +88,7 @@ Frontend 从文档提取声明、导入和使用位置。文档通过接纳检�
 此时依赖发现就可以读取导入位置和[项目配置](frontend/README.md#manifest-格式)。
 Compiler 的 `declarations` Pass 只为新文档登记[声明和单文件结构关系](ir/README.md#声明与符号身份)。
 例如类和类体内的方法一起进入图，后续批次可以直接查询该类的成员和构造器。
+文档的组织根和顶层成员同样跨批保留。即使没有普通声明，`go.mod` 也可以贡献 Module，空的 `__init__.py` 也可以贡献 Package。
 同一文档的导入目标可能随补料变化，`module items` Pass 为本轮求解单独建立导入导出项。
 
 例如接纳 `src/lib/run.go` 后，图中就有 `src/lib`、`src` 和根目录 `.`。

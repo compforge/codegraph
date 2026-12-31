@@ -74,12 +74,6 @@ func TestDiscoveryWithoutCallPasses(t *testing.T) {
 	}
 }
 
-type organizerFunc func(context.Context, ir.AnalysisScope) (ir.Organization, error)
-
-func (f organizerFunc) Organize(c context.Context, s ir.AnalysisScope) (ir.Organization, error) {
-	return f(c, s)
-}
-
 // A synthetic language participates through the same contracts as built-ins.
 // Its out-of-line member is visible to both languages after the receivers pass.
 func TestLanguageStagesAndSharedMembership(t *testing.T) {
@@ -90,6 +84,11 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 		"b.probe": {Path: "b.probe", Language: "beta", Declarations: []ir.Declaration{
 			{Name: "run", Kind: "method", Parent: -1, Receiver: "C"},
 		}},
+	}
+	for p, f := range files {
+		key := ir.NamespaceKey{Language: f.Language, Kind: pkg.Package, Name: f.Language, Anchor: p}
+		f.Namespace = key.Declare(f.Language, ir.Span{}, "source_namespace")
+		files[p] = f
 	}
 	owner, member := ir.DeclarationRef("a.probe", 1), ir.DeclarationRef("b.probe", 0)
 	var events []string
@@ -123,12 +122,13 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 			PrepareCalls: []extension.Pass{run("calls")},
 		}
 		return adapters.Adapter{
-			Organizer: organizerFunc(func(ctx context.Context, s ir.AnalysisScope) (ir.Organization, error) {
+			Organizer: func(ctx context.Context, x *ir.Index, paths []string) error {
 				events = append(events, "organize:"+name)
-				p := s.Names[0]
-				key := "package:" + name
-				return ir.Organization{Nodes: []ir.Node{{Node: ir.SyntheticRef(key).Node(), NodeKind: "Package", Name: name, Language: name}}, Roots: map[string]ir.Ref{p: ir.SyntheticRef(key)}, Edges: []ir.Edge{{Edge: ir.DocumentRef(p).To(ir.SyntheticRef(key)), RelationKind: "declares", Path: p}}}, nil
-			}),
+				if len(x.Roots) != 2 || len(paths) != 1 {
+					t.Fatal("missing roots before organization")
+				}
+				return nil
+			},
 			Pipeline: fixedPipeline(pipeline),
 		}
 	}
@@ -146,7 +146,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 		t.Fatalf("pass barriers: %v", events)
 	}
 	ns := ir.DeclarationRef("a.probe", 0)
-	if got := index.Namespace(ir.SyntheticRef("package:alpha")).Members("N"); !reflect.DeepEqual(got, []ir.Ref{ns}) {
+	if got := index.Namespace(index.Roots["a.probe"]).Members("N"); !reflect.DeepEqual(got, []ir.Ref{ns}) {
 		t.Fatalf("declared namespace membership: %v", got)
 	}
 	if got := index.Namespace(ns).Members("C"); !reflect.DeepEqual(got, []ir.Ref{owner}) {
@@ -195,12 +195,12 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 				}[id]
 				pipeline.State = state
 				return adapters.Adapter{
-					Organizer: organizerFunc(func(context.Context, ir.AnalysisScope) (ir.Organization, error) {
+					Organizer: func(context.Context, *ir.Index, []string) error {
 						if id == "organize" {
-							return ir.Organization{}, failure
+							return failure
 						}
-						return ir.Organization{}, nil
-					}),
+						return nil
+					},
 					Pipeline: fixedPipeline(pipeline),
 				}
 			}
@@ -227,18 +227,19 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 		}},
 		"b.probe": {Path: "b.probe", Language: "beta"},
 	}
-	root, child := ir.DeclarationRef("a.probe", 0), ir.SyntheticRef("module:b")
+	root := ir.DeclarationRef("a.probe", 0)
+	a, b := files["a.probe"], files["b.probe"]
+	a.Namespace = &ir.NamespaceDeclaration{Root: root}
+	b.Namespace = ir.NamespaceKey{Language: "beta", Kind: pkg.Module, Name: "B", Anchor: b.Path}.Declare("B", ir.Span{Start: 2, End: 4}, "source_namespace")
+	files[a.Path], files[b.Path] = a, b
+	child := b.Namespace.Root
 	lookup := func(name string) adapters.Adapter {
-		return adapters.Adapter{Organizer: organizerFunc(func(context.Context, ir.AnalysisScope) (ir.Organization, error) {
+		return adapters.Adapter{Organizer: func(ctx context.Context, x *ir.Index, paths []string) error {
 			if name == "alpha" {
-				return ir.Organization{Roots: map[string]ir.Ref{"a.probe": root}, Edges: []ir.Edge{
-					{Edge: root.To(child), RelationKind: "contains", Path: "a.probe"},
-				}}, nil
+				x.Add(ir.Edge{Edge: root.To(child), RelationKind: pkg.Contains, Path: a.Path})
 			}
-			return ir.Organization{Nodes: []ir.Node{{Node: child.Node(), NodeKind: "Module", Name: "B", Language: name}}, Roots: map[string]ir.Ref{"b.probe": child}, Edges: []ir.Edge{
-				{Edge: ir.DocumentRef("b.probe").To(child), RelationKind: "declares", Path: "b.probe", Span: ir.Span{Start: 2, End: 4}},
-			}}, nil
-		})}
+			return nil
+		}}
 	}
 	model, err := buildFixture(context.Background(), ir.NewAnalysisScope(files), 6, 9, 100, lookup)
 	if err != nil {

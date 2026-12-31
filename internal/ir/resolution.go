@@ -264,13 +264,18 @@ func (r ResolutionContext) GoModule(dir string) (root, module string, ok bool) {
 	return "", "", false
 }
 
-func (r ResolutionContext) GoPackage(dir, pkg string) string {
+func GoModuleKey(root, name string) NamespaceKey {
+	return NamespaceKey{Language: "go", Kind: pkg.Module, Anchor: root, Name: name}
+}
+
+// GoPackage resolves qualification and ownership against the same module.
+func (r ResolutionContext) GoPackage(dir, pkg string) (string, NamespaceKey) {
 	if root, name, ok := r.GoModule(dir); ok {
 		suffix := dir
 		if root != "." {
 			suffix = strings.TrimPrefix(strings.TrimPrefix(dir, root), "/")
 		}
-		return path.Join(name, suffix)
+		return path.Join(name, suffix), GoModuleKey(root, name)
 	}
-	return dir + ":" + pkg
+	return dir + ":" + pkg, NamespaceKey{}
 }

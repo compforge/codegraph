@@ -31,8 +31,11 @@ Document 可以与类型不同。方法通过 contains 归属接收者类型，�
 
 ## 构建与名称解析
 
-语言 Organizer 解释源码和 document path，给出实体、Document 的语义根以及组织关系。
-公共构图层把语义根发布为 in_namespace，全部实体登记后形成成员视图，
+Frontend 从单个文档提取组织根，Compiler 在[声明阶段](../ir/README.md#声明与符号身份)将根、文件贡献和顶层成员登记到 Semantic Graph。
+JS、TS 和 TSX 的文件 Module 到这里就有了完整的组织关系。
+跨文档的组织规则由 `Organizer` 在本轮图上执行。[Go](../../internal/frontend/golang/organization.go) 根据当前模块上下文确定包的导入路径和所属 Module，
+[Python](../../internal/frontend/python/organization.go) 根据已接纳的初始化文件确定父包和限定名。
+补入 `go.mod` 或 `__init__.py` 可以改变这些结果，已有的 Package 或 Module 仍沿用原来的身份。
 Go 的 receivers Pass 补充跨文件接收者归属。组织与 Class 共用成员查询入口，源码贡献从 declares 读取。
 成员索引和已绑定的 extends 供后续引用与调用解析使用，阶段接口见[编译顺序](../compiler/pipeline.md#编译顺序)。
 

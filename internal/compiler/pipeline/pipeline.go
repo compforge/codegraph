@@ -43,7 +43,6 @@ func (c *compilation) preparationPhases() []phase {
 		{name: "declarations", run: c.Index.DeclareSources},
 		{name: "module items", run: c.moduleItems},
 		{name: "organization", run: c.organize},
-		{name: "structure", run: c.structure},
 	}}}
 	if c.Plan.StructureOnly {
 		return phases

@@ -167,7 +167,7 @@ func TestIncrementalMembers(t *testing.T) {
 	check(work.Index)
 	stage := g.StageSources()
 	extra := SyntheticRef("extra")
-	stage.Index.RegisterNodes(Organization{Nodes: []Node{{Node: extra.Node(), Name: "run", NodeKind: pkg.Constructor}}})
+	stage.Index.RegisterNode(Node{Node: extra.Node(), Name: "run", NodeKind: pkg.Constructor})
 	stage.Index.Add(Edge{Edge: owner.To(extra), RelationKind: pkg.Contains})
 	if len(stage.Index.Namespace(owner).Members("run")) != 2 || len(stage.Index.Constructors(owner)) != 2 {
 		t.Fatal("missing staged member")

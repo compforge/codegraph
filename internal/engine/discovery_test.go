@@ -418,10 +418,15 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	if first.result.Index.Nodes[ref].Location != doc.Location || loc == nil || first.result.Index.Nodes[symbol].Location != loc {
 		t.Fatal("the declaration pass did not retain the source declaration")
 	}
-	if len(x.Nodes) != 3 || len(x.Edges) != 2 || x.Edges[1].RelationKind != pkg.Encloses || x.Edges[0].RelationKind != pkg.Declares || x.Edges[0].Target != symbol || x.EvidenceCount != 2 {
+	root := x.Roots[ref.Path]
+	if len(x.Nodes) != 4 || len(x.Edges) != 5 || x.EvidenceCount != 5 || x.Nodes[root].NodeKind != pkg.Module || !slices.Equal(x.Namespace(root).Members("main"), []ir.Ref{symbol}) {
 		t.Fatalf("unexpected source graph after solving: nodes=%d edges=%v", len(x.Nodes), x.Edges)
 	}
-	proof := &x.Edges[0].Evidence[0]
+	id, ok := x.EdgeID(ir.Edge{Edge: ref.To(root), RelationKind: pkg.InNamespace, Path: ref.Path, Span: doc.Location.Span})
+	if !ok {
+		t.Fatal("missing document namespace")
+	}
+	proof := &x.Edges[id].Evidence[0]
 	item := ir.ImportItemRef(ref.Path, 0, 0)
 	if first.result.Index.Nodes[item].Binding.ModuleStatus() != ir.ModuleMissing {
 		t.Fatal("missing module expected before lib.ts arrives")
@@ -443,10 +448,10 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	line, _, _ := strings.Cut(trace.String(), "\n")
-	if !strings.Contains(line, `pass="declarations"`) || !strings.Contains(line, "entities=+1 edges=+2") {
-		t.Fatalf("expected only the new function: %s", line)
+	if !strings.Contains(line, `pass="declarations"`) || !strings.Contains(line, "entities=+2 edges=+5") {
+		t.Fatalf("expected only the new module and function: %s", line)
 	}
-	if x.Nodes[symbol].Location != loc || &x.Edges[0].Evidence[0] != proof {
+	if x.Roots[ref.Path] != root || x.Nodes[symbol].Location != loc || &x.Edges[id].Evidence[0] != proof {
 		t.Fatal("replaced a source declaration or its evidence")
 	}
 	if first.result.Index.Nodes[item].Binding.ModuleStatus() != ir.ModuleMissing || x.Nodes[item].Binding.ModuleStatus() != ir.ModuleResolved {

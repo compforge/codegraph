@@ -30,7 +30,7 @@ func (x *Index) reserve(resource string, used, adding, limit int) bool {
 	}
 	return true
 }
-func (x *Index) registerNode(e Node) {
+func (x *Index) RegisterNode(e Node) {
 	key := e.Key()
 	if _, exists := x.Nodes[key]; !exists && !x.reserve("Entities", len(x.Nodes), 1, x.limits.Entities) {
 		return

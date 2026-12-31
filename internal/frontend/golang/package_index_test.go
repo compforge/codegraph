@@ -26,14 +26,16 @@ func TestPackageIndex(t *testing.T) {
 	})
 	root := ir.SyntheticRef("lib")
 	foreign := ir.SyntheticRef("other")
-	x.RegisterNodes(ir.Organization{Roots: map[string]Ref{lib: root, test: root, other: foreign}, Nodes: []ir.Node{{Node: root.Node(), NodeKind: "Package", Name: "lib"}}})
+	x.Roots = map[string]Ref{lib: root, test: root, other: foreign}
+	x.RegisterNode(ir.Node{Node: root.Node(), NodeKind: "Package", Name: "lib"})
 	item := ir.ImportItemRef(app, 0, -1)
 	add := func(path string, kind pkg.RelationKind, from, to Ref, at int) {
 		x.Add(Edge{Edge: from.To(to), RelationKind: kind, Path: path, Span: ir.Span{Start: at, End: at + 1}, Confidence: ir.Exact})
 	}
 	add(lib, pkg.Declares, ir.DocumentRef(lib), ir.DeclarationRef(lib, 0), 1)
-	add(lib, pkg.Declares, ir.DocumentRef(lib), root, 2)
+	// Admit the test file first. SDK and fallback lookup still use path order.
 	add(test, pkg.Declares, ir.DocumentRef(test), root, 3)
+	add(lib, pkg.Declares, ir.DocumentRef(lib), root, 2)
 	add(other, pkg.Declares, ir.DocumentRef(other), foreign, 4)
 	add(app, pkg.Imports, ir.DocumentRef(app), root, 5)
 	add(app, pkg.Imports, item, root, 5)

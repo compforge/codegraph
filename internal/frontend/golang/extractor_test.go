@@ -32,7 +32,7 @@ func Use() { outer(inner[int](1)) }
 		t.Fatal("extraction retained unused call or reference slots")
 	}
 	text := func(s Span) string { return src[s.Start:s.End] }
-	if text(f.PackageSpan) != "package client" || len(f.Imports) != 1 || f.Imports[0].Alias != "pkg" || f.Imports[0].Binding != "lib" || text(f.Imports[0].Span) != `pkg "example.org/lib"` {
+	if text(f.Namespace.Span) != "package client" || len(f.Imports) != 1 || f.Imports[0].Alias != "pkg" || f.Imports[0].Binding != "lib" || text(f.Imports[0].Span) != `pkg "example.org/lib"` {
 		t.Fatal(f.Imports)
 	}
 	if len(f.Declarations) != 5 {
@@ -128,21 +128,15 @@ func testChecker(t *testing.T, sources map[string]string) (*checker, packageView
 		}
 		files[path] = f
 	}
-	scope := ir.NewAnalysisScope(files)
-	org, err := (Adapter{}).Organize(ctx, scope)
-	if err != nil {
-		t.Fatal(err)
-	}
 	c := &checker{}
 	index := ir.NewSources(ir.NewAnalysisScope(files)).Index
-	index.RegisterNodes(org)
-	for _, e := range org.Edges {
-		index.Add(e)
+	if err := index.DeclareSources(ctx); err != nil {
+		t.Fatal(err)
 	}
 	if err := c.init(ctx, index); err != nil {
 		t.Fatal(err)
 	}
-	return c, packageView{root: org.Roots["a.go"]}
+	return c, packageView{root: index.Roots["a.go"]}
 }
 
 // +case=An omitted embedding can supply a missing method, but ambiguity

@@ -26,10 +26,6 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 		if err := x.DeclareSources(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		x.Roots[f.Path] = ir.DocumentRef(f.Path)
-		if err := x.AttachNamespaceMembers(context.Background(), []string{f.Path}); err != nil {
-			t.Fatal(err)
-		}
 		g := &ir.Graph{Result: ir.Result{Index: x}, Scope: ir.NewAnalysisScope(files)}
 		if err := g.IndexHierarchy(t.Context()); err != nil {
 			t.Fatal(err)

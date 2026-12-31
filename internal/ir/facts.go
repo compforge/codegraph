@@ -188,7 +188,7 @@ type Facts struct {
 	StructuredFlow          StructuredFlow
 	Values                  *ValueFlow
 	MemberReceivers         map[Span]Span // Member name token to its immediate receiver.
-	PackageSpan             Span
+	Namespace               *NamespaceDeclaration
 	Source                  []byte
 	LineStarts              []int
 	Declarations            []Declaration

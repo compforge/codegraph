@@ -69,7 +69,7 @@ func selectDependencyBridges(ctx context.Context, nodes map[string]pkg.Node, rel
 	core := selection{}
 	for id, n := range nodes {
 		ref := ir.SyntheticRef(id)
-		index.RegisterNodes(ir.Organization{Nodes: []ir.Node{{Node: ref.Node(), NodeKind: n.Kind, Local: local[id]}}})
+		index.RegisterNode(ir.Node{Node: ref.Node(), NodeKind: n.Kind, Local: local[id]})
 		if _, ok := selected[id]; ok {
 			core[ref] = coreSelection
 		}

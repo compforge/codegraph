@@ -26,10 +26,12 @@ func TestAliasMemberLookup(t *testing.T) {
 	g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
 	owner, account, user := DeclarationRef("api", 0), DeclarationRef("api", 1), DeclarationRef("user", 0)
 	child, field := DeclarationRef("child", 0), DeclarationRef("user", 1)
-	g.Index.RegisterNodes(Organization{Nodes: []Node{
+	for _, node := range []Node{
 		{Node: owner.Node(), NodeKind: "TypeAlias"}, {Node: account.Node(), NodeKind: "TypeAlias"},
 		{Node: user.Node(), NodeKind: "Class"}, {Node: field.Node(), Name: "id", NodeKind: "Field"},
-	}})
+	} {
+		g.Index.RegisterNode(node)
+	}
 	g.Index.Add(Edge{Edge: user.To(field), RelationKind: "contains", Confidence: Exact})
 	addClause(g, Edge{Edge: child.To(user), RelationKind: "extends", Confidence: Exact})
 	if err := g.IndexHierarchy(t.Context()); err != nil {
@@ -78,7 +80,7 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 	}
 	build := func() *TypeHierarchy {
 		g := NewGraph(NewAnalysisScope(map[string]Facts{"a": f}), Limits{})
-		g.Index.RegisterNodes(Organization{Nodes: []Node{{Node: method.Node(), Name: "run"}}})
+		g.Index.RegisterNode(Node{Node: method.Node(), Name: "run"})
 		g.Index.Add(Edge{Edge: d.To(method), RelationKind: "contains", Confidence: Exact, Basis: "member"})
 		for _, e := range edges {
 			addClause(g, e)
@@ -115,7 +117,7 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 func TestHierarchySeparatesClausesFromMethodContracts(t *testing.T) {
 	g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
 	class, contract, method := DeclarationRef("types", 0), DeclarationRef("types", 1), DeclarationRef("types", 2)
-	g.Index.RegisterNodes(Organization{Nodes: []Node{{Node: method.Node(), Name: "send"}}})
+	g.Index.RegisterNode(Node{Node: method.Node(), Name: "send"})
 	g.Index.Add(Edge{Edge: contract.To(method), RelationKind: "contains", Confidence: Exact})
 	addClause(g, Edge{Edge: class.To(contract), RelationKind: "implements", Confidence: Exact})
 	if err := g.IndexHierarchy(t.Context()); err != nil {

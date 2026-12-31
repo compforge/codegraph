@@ -1,7 +1,7 @@
 package ir
 
 import (
-	"context"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -31,68 +31,43 @@ func (n Namespace) AllMembers(yield func(string, Ref) bool) {
 	}
 }
 
-// AttachNamespaces publishes the organizer's document context as a graph fact.
-// A root may be a declaration or a synthetic entity; source-location shape is
-// not evidence of ownership. Language adapters determine roots, not path splitting.
-func (x *Index) AttachNamespaces(ctx context.Context, names []string, contributions []Edge) error {
-	// Collect per-document spans as organizers contribute edges. A shared
-	// package can have a different declaration site in every document.
-	spans := map[string]Span{}
-	for _, edge := range contributions {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		x.Add(edge)
-		if edge.RelationKind == pkg.Declares && edge.Source == DocumentRef(edge.Path) && x.Roots[edge.Path] == edge.Target {
-			if _, exists := spans[edge.Path]; !exists {
-				spans[edge.Path] = edge.Span
-			}
-		}
-	}
-	for _, p := range names {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		root, ok := x.Roots[p]
-		if !ok {
-			continue
-		}
-		span, located := spans[p]
-		if root.IsDeclaration() && root.Path == p {
-			if loc := x.Nodes[root].Location; loc != nil {
-				span, located = loc.Span, true
-			}
-		}
-		if !located {
-			span = Span{End: len(x.Files[p].Source)}
-		}
-		x.Add(Edge{Edge: DocumentRef(p).To(root), RelationKind: pkg.InNamespace, Path: p, Span: span, Confidence: Exact, Basis: "document_namespace"})
-	}
-	return nil
+// NamespaceDeclaration describes the document's own root. A source
+// declaration already has a node and a declares edge. A synthetic root
+// can have contributions from several documents.
+type NamespaceDeclaration struct {
+	Root                          Ref
+	Kind                          pkg.NodeKind
+	Name, QualifiedName, Language string
+	Span                          Span
+	Basis                         string
 }
 
-// AttachNamespaceMembers resolves ownership that depends on this solve's
-// organization. Receiver methods acquire owners during binding.
-func (x *Index) AttachNamespaceMembers(ctx context.Context, names []string) error {
-	for _, p := range names {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		f := x.Files[p]
-		x.attachExports(f)
-		owner, ok := x.Roots[p]
-		if !ok {
-			continue
-		}
-		for i, d := range f.Declarations {
-			if d.Parent >= 0 || d.Receiver != "" {
-				continue
-			}
-			target := DeclarationRef(p, i)
-			if owner != target {
-				x.Add(Edge{Edge: owner.To(target), RelationKind: pkg.Contains, Confidence: Exact, Basis: "namespace_member", Path: p, Span: d.Span})
-			}
-		}
+func (k NamespaceKey) Declare(qualifiedName string, span Span, basis string) *NamespaceDeclaration {
+	return &NamespaceDeclaration{Root: k.Ref(), Kind: k.Kind, Name: k.Name, QualifiedName: qualifiedName, Language: k.Language, Span: span, Basis: basis}
+}
+
+// +spec=Only ownership fixed by the document survives a solve. Parent
+// packages and display qualification can change as more documents arrive.
+// +link=component://docs/ir/README.md#声明与符号身份
+func (x *Index) declareNamespace(path string, f Facts) error {
+	ns := f.Namespace
+	if ns == nil {
+		return nil
 	}
-	return nil
+	root := ns.Root
+	span := ns.Span
+	if root.IsDeclaration() {
+		if root.Path != path || root.Declaration < 0 || root.Declaration >= len(f.Declarations) {
+			return fmt.Errorf("%s: invalid namespace root %v", path, root)
+		}
+		span = f.Declarations[root.Declaration].Span
+	} else {
+		if _, ok := x.Nodes[root]; !ok {
+			x.RegisterNode(Node{Node: root.Node(), NodeKind: ns.Kind, Language: ns.Language, Name: ns.Name, QualifiedName: ns.QualifiedName})
+		}
+		x.Add(Edge{Edge: DocumentRef(path).To(root), RelationKind: pkg.Declares, Path: path, Span: span, Confidence: Exact, Basis: ns.Basis})
+	}
+	x.Roots[path] = root
+	x.Add(Edge{Edge: DocumentRef(path).To(root), RelationKind: pkg.InNamespace, Path: path, Span: span, Confidence: Exact, Basis: "document_namespace"})
+	return x.Err()
 }

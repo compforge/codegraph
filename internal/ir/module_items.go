@@ -122,6 +122,7 @@ func (x *Index) DeclareModuleItems(ctx context.Context, names []string) error {
 			return err
 		}
 		x.addModuleItems(x.Files[p])
+		x.attachExports(x.Files[p])
 		if err := x.Err(); err != nil {
 			return err
 		}
@@ -151,7 +152,7 @@ func (x *Index) addModuleItems(f Facts) {
 		if item.NameSpan.End > item.NameSpan.Start {
 			e.NameLocation = &SourceLocation{Path: f.Path, Span: item.NameSpan}
 		}
-		x.registerNode(e)
+		x.RegisterNode(e)
 		x.Add(Edge{Edge: item.Ref.To(SourceRef(f.Path, item.Owner)), RelationKind: "occurs_in", Confidence: Exact, Basis: "source_module_item", Path: f.Path, Span: item.Span})
 	}
 }

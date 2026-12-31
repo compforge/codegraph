@@ -13,8 +13,6 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-type Adapter struct{}
-
 // Extract uses one Go syntax tree for declarations, lexical binding and calls.
 // +spec=The parse budget applies to parsing only. go/parser cannot be interrupted,
 // so check both sides of the call and discard late or incomplete trees.
@@ -34,7 +32,9 @@ func Extract(ctx context.Context, f ir.Facts, timeout time.Duration) (ir.Facts, 
 		return f, fmt.Errorf("parse %s: incomplete syntax tree: %w", f.Path, err)
 	}
 	f.Package = file.Name.Name
-	f.PackageSpan = Span{Start: fset.Position(file.Package).Offset, End: fset.Position(file.Name.End()).Offset}
+	span := Span{Start: fset.Position(file.Package).Offset, End: fset.Position(file.Name.End()).Offset}
+	key := ir.NamespaceKey{Language: f.Language, Kind: "Package", Anchor: path.Dir(f.Path), Name: f.Package}
+	f.Namespace = key.Declare(f.Package, span, "source_namespace")
 	for _, spec := range file.Imports {
 		name, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
