@@ -115,6 +115,10 @@ func TestModuleResolutionAcrossBatches(t *testing.T) {
 			"import {run} from 'lib'; export function start(){run()}",
 			"export function run(){}", "export const spare=1", `{"name":"lib","exports":"./start.ts"}`,
 		}},
+		{"overloads", []string{"z.ts", "a.ts", "consumer.ts", "extra.ts"}, []string{
+			"export function run(n: number): number; export function run(n: string): string; export function run(n: any){return n}",
+			"export {run} from './z'", "import {run} from './a'; export function test(){return run(1)}", "export const other=1",
+		}},
 		{"python-project", []string{"app/main.py", "app/pyproject.toml", "other/jobs.py", "app/src/jobs.pyi"}, []string{
 			"from jobs import run\ndef entry(): return run()\n", "[project]\nname='app'\n", "def run(): pass\n", "def run(): ...\n",
 		}},
@@ -128,7 +132,7 @@ func TestModuleResolutionAcrossBatches(t *testing.T) {
 				files[p] = tc.sources[i]
 			}
 			session, source := dependencySession(t, files, nil, Options{})
-			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
+			for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 				for _, order := range [][]int{{0, 1, 2, 3}, {3, 0, 1, 2}} {
 					req := analysis.Request{Level: level, Goal: analysis.All}
 					for _, i := range order {

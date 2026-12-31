@@ -151,7 +151,7 @@ def poll(c):
 
 | Phase | 执行顺序 | 交付的语义事实 |
 |---|---|---|
-| Declaration Analysis | declarations → organization → structure | 声明身份、组织根、名称空间和成员索引 |
+| Declaration Analysis | declarations → module items → organization → structure | 声明身份、组织根、名称空间和成员索引 |
 | Module Preparation | `Prepare` → link exports | 各单元的局部事实、模块目标和共享导出表 |
 | Type Hierarchy | `Link` → hierarchy | 导入绑定、接收者归属和类型层次索引 |
 | Binding and Inference | `Bind` → classify applications | 名称、成员选择、引用目标和调用分类 |
@@ -249,7 +249,8 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 
 | Pass | 读取 | 产生 |
 |---|---|---|
-| declarations | 已登记的 Document 节点及单文件 Facts | 声明节点、声明组、`declares` 边及导入导出项 |
+| declarations | 新接纳且含声明的 Document 及其 Facts | 跨批复用的声明节点、声明组和 `declares` 边 |
+| module items | 当前所有文档的导入导出语法 | 本轮独立的导入导出项和绑定位置 |
 | organization | 语言和模块上下文 | Package、Module 等组织实体及根 |
 | structure | 声明、组织根 | 名称空间、词法嵌套、直接成员索引 |
 | reaching definitions | [StructuredFlow](analysis.md#结构化控制流) 中的执行体、读写、分支、异常处理和跳转 | 读取位置和模块出口的定义集合（含[稳定闭包捕获](analysis.md#闭包捕获)）、可能未赋值的路径、函数摘要和路径条件所需的 CFG |

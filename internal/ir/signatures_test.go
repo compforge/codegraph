@@ -10,7 +10,7 @@ func TestDeclarationSignatures(t *testing.T) {
 	d := Declaration{Kind: "function", Name: "read", Parent: -1}
 	f := Facts{Path: path, Declarations: []Declaration{d, d, d}, DeclarationGroups: [][]int{{0, 1, 2}}}
 	g := NewGraph(NewAnalysisScope(map[string]Facts{path: f}), Limits{})
-	if err := g.Index.DeclareSources(t.Context(), g.Scope.Names); err != nil {
+	if err := g.Index.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	impl, first, second := DeclarationRef(path, 0), DeclarationRef(path, 1), DeclarationRef(path, 2)

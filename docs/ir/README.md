@@ -254,10 +254,15 @@ Document、Directory 和物理归属没有独立的 Gap 规则。例如 `run.go`
 - 文档接纳时，[模块索引](../../internal/ir/providers.go)登记模块根、包名和输出目录。包名与输出目录通过 `DocumentRef` 找到配置文档，
   Frontend 再从该文档的 Facts 读取入口声明和路径匹配规则。
 - `AnalysisScope.DocumentTags` 按文档路径保存当前标签策略的分类结果。后续求解沿用这些标签，同一份 Facts 在另一个 Batch 中可以有不同标签。
+- [声明 Pass](../../internal/ir/nodes.go) 按文档处理待登记的声明。路径和内容在一次请求内固定，
+  已完成的声明节点、单文件声明组和 `declares` 边可以随图保留。新文档的加入顺序与 Frontend 的路径排序互相独立。
 
-[开始求解](../../internal/ir/graph.go)时，已有的 Document 和 Directory 节点都计入本轮实体预算，共享目录只计一次。
-Compiler 在这些节点上补充声明和关系。后续还要接纳文档时，
-[中间求解](../resource.md#文档顺序与资源开销)隔离可变的节点表，保留原始 Facts 供下一批使用。
+例如先读 `app.ts`，再读它导入的 `lib.ts`。第二次求解沿用 `app.ts` 的声明和源码证据，只登记 `lib.ts` 的声明。
+两次求解各自持有导入项的绑定、签名推导和命名空间关系。补入 `lib.ts` 后，先前发布的导入缺口仍属于第一份结果。
+见[分批求解测试](../../internal/engine/discovery_test.go)和[声明复用与回滚测试](../../internal/ir/declarations_test.go)。
+
+[开始求解](../../internal/ir/graph.go)时，已保留的节点、关系和证据计入本轮预算，每项只计一次。
+[中间求解](../resource.md#文档顺序与资源开销)隔离可变的节点表和关系表。
 
 [普通 CFG](../resource.md#控制流图的生命周期) 在求完到达定义后释放。带守卫的基本块保留到路径条件求解完成，
 表达式缓存在进入调用解析前释放。直接构建和检查点恢复共用这个边界，释放缓存不重置已经消耗的分析步数。

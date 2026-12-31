@@ -83,6 +83,11 @@ func (x *Index) edgeSlot(key EdgeKey) (uint64, int, bool) {
 	}
 }
 
+func (x *Index) appendEdge(slot uint64, e Edge) {
+	x.edgeIDs[slot] = len(x.Edges)
+	x.Edges = append(x.Edges, e)
+}
+
 func (x *Index) registerEdge(e Edge) bool {
 	slot, i, exists := x.edgeSlot(e.Key())
 	if !exists {
@@ -90,10 +95,9 @@ func (x *Index) registerEdge(e Edge) bool {
 			return false
 		}
 		i = len(x.Edges)
-		x.edgeIDs[slot] = i
 		c := e
 		c.Evidence = nil
-		x.Edges = append(x.Edges, c)
+		x.appendEdge(slot, c)
 	}
 	proofs := e.Evidence
 	if len(proofs) == 0 {

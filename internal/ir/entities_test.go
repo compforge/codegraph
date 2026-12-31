@@ -45,7 +45,7 @@ func TestDeclarationLocality(t *testing.T) {
 	f.Lexical.Add(Binding{Name: "alias", Scope: 0, Target: 1})
 	f.Lexical.Add(Binding{Name: "shadow", Scope: anon, Target: -1})
 	x := NewSources(NewAnalysisScope(map[string]Facts{f.Path: f})).Index
-	if err := x.DeclareSources(t.Context(), []string{f.Path}); err != nil {
+	if err := x.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	index, err := (&Result{Index: x}).EmitIndex(t.Context())

@@ -25,7 +25,7 @@ func TestPhysicalParents(t *testing.T) {
 	if got := slices.Collect(g.Scope.DocumentsIn("a/b")); !slices.Equal(got, []string{f.Path}) {
 		t.Fatal("staged document leaked", got)
 	}
-	if err := g.Index.DeclareSources(t.Context(), g.Scope.Names); err != nil {
+	if err := g.Index.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	v, err := g.EmitIndex(t.Context())

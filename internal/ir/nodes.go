@@ -68,6 +68,9 @@ func NewAnalysisScope(files map[string]Facts) AnalysisScope {
 // and source contributions are projections of these same relations.
 type Index struct {
 	*documentIndex
+	source              *Index // retained only until the declaration pass
+	pendingDeclarations []string
+
 	groups        map[Ref]*Symbol
 	limits        Limits
 	err           error
@@ -166,6 +169,9 @@ func (x *Index) Constructors(class Ref) []Ref { return x.constructors[class] }
 func (g *Graph) registerDocument(p string, f Facts) {
 	x := g.Index
 	ref := DocumentRef(p)
+	if len(f.Declarations) != 0 || len(f.DeclarationGroups) != 0 {
+		x.pendingDeclarations = append(x.pendingDeclarations, p)
+	}
 	g.Scope.Resolution.Providers.register(ref, f.ImportConfig)
 	dir, _ := ref.ParentDirectory()
 	g.Scope.documentsByDir[dir.Path] = append(g.Scope.documentsByDir[dir.Path], p)
@@ -181,12 +187,49 @@ func (g *Graph) registerDocument(p string, f Facts) {
 	x.registerNode(Node{Node: ref.Node(), NodeKind: pkg.DocumentNodeKind, Name: path.Base(p), Language: f.Language, Location: &SourceLocation{Path: p, Span: Span{End: len(f.Source)}}})
 }
 
-// DeclareSources attaches symbols and module items to admitted documents.
-func (x *Index) DeclareSources(ctx context.Context, names []string) error {
-	for _, p := range names {
-		if err := x.Err(); err != nil {
-			return err
+// DeclareSources consumes just the documents registered since the last
+// successful declaration pass. A failed solve can discard its private work.
+func (x *Index) DeclareSources(ctx context.Context) error {
+	if err := x.Err(); err != nil {
+		return err
+	}
+	start := len(x.Edges)
+	if err := x.declareDocuments(ctx); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if x.source != nil {
+		x.source.retainDeclarations(x, start)
+		x.source = nil
+	}
+	x.pendingDeclarations = nil
+	return nil
+}
+
+// +spec=Each source declaration contributes one node and one declares edge.
+// Retain only this delta before module items or solve-specific attributes exist.
+// +link=component://docs/ir/README.md#声明与符号身份
+func (source *Index) retainDeclarations(work *Index, start int) {
+	if source.groups == nil && work.groups != nil {
+		source.groups = make(map[Ref]*Symbol)
+	}
+	for _, e := range work.Edges[start:] {
+		ref := e.Target
+		source.Nodes[ref] = work.Nodes[ref]
+		if group := work.groups[ref]; group != nil {
+			source.groups[ref] = group
 		}
+		slot, _, _ := source.edgeSlot(e.Key())
+		source.appendEdge(slot, e)
+		source.EvidenceCount += len(e.Evidence)
+	}
+	source.pendingDeclarations = nil
+}
+
+func (x *Index) declareDocuments(ctx context.Context) error {
+	for _, p := range x.pendingDeclarations {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -194,9 +237,11 @@ func (x *Index) DeclareSources(ctx context.Context, names []string) error {
 		if err := x.declareSymbols(f); err != nil {
 			return err
 		}
-		x.addModuleItems(f)
 		scopes := declarationScopes(f)
 		for i, d := range f.Declarations {
+			if err := x.Err(); err != nil {
+				return err
+			}
 			kind := ConcreteKind(d.Kind)
 			if kind == "" {
 				return fmt.Errorf("%s: unsupported declaration kind %q", p, d.Kind)
@@ -217,7 +262,7 @@ func (x *Index) DeclareSources(ctx context.Context, names []string) error {
 			x.Add(Edge{Edge: DocumentRef(p).To(ref), RelationKind: "declares", Confidence: "exact", Basis: "source_declaration", Path: p, Span: d.Span})
 		}
 	}
-	return nil
+	return x.Err()
 }
 
 // A declaration can contribute more than one binding. The first one

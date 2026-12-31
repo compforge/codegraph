@@ -212,7 +212,7 @@ func TestCheckerLifetime(t *testing.T) {
 	ctx := t.Context()
 	g := ir.NewGraph(ir.NewAnalysisScope(c.index.Files), ir.Limits{TypeSteps: 100})
 	g.Index = c.index.Index
-	if err := g.Index.DeclareSources(ctx, g.Scope.Names); err != nil {
+	if err := g.Index.DeclareSources(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.names(ctx, g, g.Scope.Names, 100); err != nil {
