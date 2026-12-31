@@ -32,17 +32,17 @@ func TestLocalAdmissionSteps(t *testing.T) {
 	}
 	ref := func(i int) ir.Ref { return ir.DeclarationRef(path, i) }
 	x.Add(ir.Edge{Edge: ref(3).To(ref(4)), RelationKind: pkg.Captures})
-	// Seven entities, six declarations, four locals and seven relations.
+	// Eight entities including the root directory, six declarations, four locals and seven relations.
 	// The capture takes two propagation steps under either bridge policy.
 	for _, tc := range []struct {
 		name   string
 		policy Policy
 		steps  int
 	}{
-		{"all", Policy{}, 7},
-		{"globals", Policy{GlobalVariablesOnly: true}, 13},
-		{"bridges", Policy{IncludeDependencyBridges: true}, 29},
-		{"fold", Policy{GlobalVariablesOnly: true, IncludeDependencyBridges: true, NodeKinds: []pkg.NodeKind{pkg.Function}}, 33},
+		{"all", Policy{}, 8},
+		{"globals", Policy{GlobalVariablesOnly: true}, 14},
+		{"bridges", Policy{IncludeDependencyBridges: true}, 30},
+		{"fold", Policy{GlobalVariablesOnly: true, IncludeDependencyBridges: true, NodeKinds: []pkg.NodeKind{pkg.Function}}, 34},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			view, err := (&ir.Result{Index: x}).EmitIndex(t.Context())

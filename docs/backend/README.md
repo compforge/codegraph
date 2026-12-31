@@ -79,7 +79,7 @@ run → send                 calls               calls
 `binds_to` 则指向修饰器定义或导入项。见[关系与证据](relations.md#源码使用与目标绑定)。
 
 [诊断转换](../../internal/backend/emission/diagnostics.go)保留位置与原因，内部使用形式映射到公共关系种类。
-[目录](../../internal/backend/emission/directory.go)和[符号链接](../../internal/backend/emission/symlink.go)依据已提供的材料生成。
+[物理归属](../../internal/backend/emission/directory.go)和[符号链接](../../internal/backend/emission/symlink.go)共享 IR 中的目录身份。解析失败的路径仅参与发布。
 公共节点、关系与证据分别受[发布预算](../analysis.md#构建预算)限制。失败时整批结果丢弃。
 
 ## 索引与发布

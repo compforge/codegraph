@@ -217,7 +217,7 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 	// A resource Document is a dependency endpoint for a local resource initializer.
 	// Other document context remains outside dependency bridge admission.
 	edgeCapacity := 0
-	for edge := range s.index.Edges() {
+	for edge := range s.index.SourceEdges() {
 		if err := s.step(ctx); err != nil {
 			return err
 		}

@@ -93,7 +93,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	for ref := range index.NodeInfos() {
 		entities[ref] = index.Node(ref)
 	}
-	edges := slices.Collect(index.Edges())
+	edges := slices.Collect(index.SourceEdges())
 	bindings := append([]ir.Binding(nil), facts.raw.Lexical.Bindings...)
 	opts := Options{Admission: AnalysisAdmission()}
 	if err := defaults(&opts); err != nil {
@@ -117,7 +117,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 				t.Fatal("publication mutated entity", ref)
 			}
 		}
-		if !reflect.DeepEqual(slices.Collect(index.Edges()), edges) || !reflect.DeepEqual(facts.raw.Lexical.Bindings, bindings) {
+		if !reflect.DeepEqual(slices.Collect(index.SourceEdges()), edges) || !reflect.DeepEqual(facts.raw.Lexical.Bindings, bindings) {
 			t.Fatal("publication mutated semantics")
 		}
 		current := analysis.SelectionReport{Steps: selected.Report.Steps}

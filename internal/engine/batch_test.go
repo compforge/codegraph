@@ -234,10 +234,10 @@ func TestComponentInputs(t *testing.T) {
 }
 
 // +case=Repeated external facts admit a single document. Projecting a
-// file-only document consumes one entity and leaves the extractor intact.
+// file-only document consumes one entity plus its root directory and leaves the extractor intact.
 // +link=component://docs/engine.md#按批次执行分析
 func TestDocumentAdmissionBudget(t *testing.T) {
-	b, err := NewBatch("snapshot", Options{Admission: &AdmissionPolicy{ParseTags: []Tag{}}, Resources: ResourcePolicy{Analysis: AnalysisLimits{Entities: 1}}})
+	b, err := NewBatch("snapshot", Options{Admission: &AdmissionPolicy{ParseTags: []Tag{}}, Resources: ResourcePolicy{Analysis: AnalysisLimits{Entities: 2}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,11 +246,11 @@ func TestDocumentAdmissionBudget(t *testing.T) {
 	if err := b.Add(f, f); err != nil {
 		t.Fatal(err)
 	}
-	if len(b.sources.Index.Nodes) != 1 || len(b.sources.Scope.Names) != 1 || len(b.sources.Index.Files["main.ts"].Declarations) != 0 || len(f.raw.Declarations) == 0 {
+	if len(b.sources.Index.Nodes) != 2 || len(b.sources.Scope.Names) != 1 || len(b.sources.Index.Files["main.ts"].Declarations) != 0 || len(f.raw.Declarations) == 0 {
 		t.Fatal("admission duplicated the document or changed the extracted facts")
 	}
 	published, report, err := b.Analyze(t.Context())
-	if err != nil || report.Analysis.Entities != 1 {
+	if err != nil || report.Analysis.Entities != 2 {
 		t.Fatalf("entities=%d err=%v", report.Analysis.Entities, err)
 	}
 	if err := b.Add(extractTestFacts(t, extractor, "other.ts", "export const other=1")); err != nil {

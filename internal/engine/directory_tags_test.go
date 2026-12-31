@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/graph"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -175,6 +176,9 @@ func TestDirectoryBudgetRollback(t *testing.T) {
 		if _, err = b.addDocumentsSync(ctx, Document{Path: "a/b/new.unknown"}); !errors.Is(err, ErrBuildBudget) {
 			t.Fatal(err)
 		}
+		if _, exists := b.sources.Index.Nodes[ir.DirectoryRef("a")]; exists || len(slices.Collect(b.sources.Scope.DocumentsIn("a/b"))) != 0 {
+			t.Fatal("failed admission leaked a directory")
+		}
 		if b.Result() != old {
 			t.Fatal("failed structure build published")
 		}
@@ -242,5 +246,49 @@ func TestDocumentTagReuse(t *testing.T) {
 				t.Fatalf("document=%v classifications=%d", d, seen)
 			}
 		}
+	}
+}
+
+// +case=Only admitted documents establish semantic directories. Publication
+// can still locate parse failures, including links to their directories.
+// +link=component://docs/ir/README.md#物理归属
+func TestDirectoryProjection(t *testing.T) {
+	ctx := t.Context()
+	s, err := Compile(ctx, "layout", []Document{
+		{Path: "src/lib/run.go", Content: []byte("package lib\nfunc Run() {}")},
+		{Path: "src/bad/broken.ts", Content: []byte("function {")},
+		{Path: "link", Symlink: "src/bad"},
+	}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.view.HasNode(ir.DirectoryRef("src/lib")) || s.view.HasNode(ir.DirectoryRef("src/bad")) {
+		t.Fatal("semantic scope includes incorrect directories")
+	}
+	g, err := s.Publish(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, _ := g.Document("link")
+	bad, _ := g.Document("src/bad/broken.ts")
+	dir, ok := g.Directory("src/bad")
+	if !ok {
+		t.Fatal("missing parent of failed document")
+	}
+	for id, kind := range map[string]pkg.RelationKind{link.ID: pkg.LinksTo, bad.ID: pkg.LocatedIn} {
+		if r := g.RelationsFrom(id, kind); len(r) != 1 || r[0].Target != dir.ID {
+			t.Fatalf("%s: %v", kind, r)
+		}
+	}
+	filtered, err := s.Publish(ctx, &AdmissionPolicy{NodeKinds: []pkg.NodeKind{pkg.Function, pkg.DirectoryNodeKind}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := filtered.Find("src/lib/run.go", pkg.Function, "Run")
+	if len(run) != 1 || len(filtered.RelationsFrom(run[0].ID, pkg.LocatedIn)) != 0 {
+		t.Fatal("a hidden document cannot be bypassed")
+	}
+	if _, ok := filtered.Directory("src/bad"); !ok {
+		t.Fatal("directory selection depended on document selection")
 	}
 }

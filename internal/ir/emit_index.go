@@ -122,8 +122,8 @@ var (
 
 func (v EmitIndex) Nodes() iter.Seq[Ref] { return maps.Keys(v.nodes) }
 
-// Directional queries scan the canonical edge table without retaining a
-// per-entity index. Whole-graph consumers should range over Edges once.
+// Directional queries include physical parents as well as source edges.
+// Whole-graph consumers can read PhysicalParent while visiting each node.
 func (v EmitIndex) Outgoing(ref Ref) iter.Seq[EdgeView] {
 	return v.incident(ref, false)
 }
@@ -136,6 +136,18 @@ func (v EmitIndex) incident(ref Ref, incoming bool) iter.Seq[EdgeView] {
 	return func(yield func(EdgeView) bool) {
 		if !v.HasNode(ref) {
 			return
+		}
+		if incoming && (ref.IsDirectory() || ref.IsDocument()) {
+			for child, node := range v.nodes {
+				if parent, ok := node.PhysicalParent(); ok && parent == ref && !yield(locationEdge(child, parent)) {
+					return
+				}
+			}
+		}
+		if !incoming {
+			if parent, ok := v.PhysicalParent(ref); ok && v.HasNode(parent) && !yield(locationEdge(ref, parent)) {
+				return
+			}
 		}
 		for i := range v.edges {
 			endpoint := v.edges[i].Source
@@ -159,6 +171,10 @@ func (v EmitIndex) NodeInfos() iter.Seq2[Ref, NodeInfo] {
 			}
 		}
 	}
+}
+
+func (v EmitIndex) PhysicalParent(ref Ref) (Ref, bool) {
+	return v.nodes[ref].PhysicalParent()
 }
 
 func (v EmitIndex) HasNode(ref Ref) bool { _, ok := v.nodes[ref]; return ok }
@@ -199,6 +215,15 @@ type EdgeView struct {
 	proofs     []Evidence
 }
 
+func locationEdge(child, parent Ref) EdgeView {
+	basis := "document_path"
+	if parent.IsDocument() {
+		basis = "declaration_location"
+	}
+	return EdgeView{Edge: child.To(parent), Kind: pkg.LocatedIn, Confidence: Exact, proofs: []Evidence{{Basis: basis, Confidence: Exact}}}
+}
+
+// Only source edges have ordinals used by occurrences and checkpoints.
 func (v EmitIndex) EdgeCount() int { return len(v.edges) }
 
 func (v EmitIndex) Edge(id int) EdgeView {
@@ -206,7 +231,7 @@ func (v EmitIndex) Edge(id int) EdgeView {
 	return EdgeView{Edge: e.Edge, Kind: e.RelationKind, Confidence: e.Confidence, Path: e.Path, Span: e.Span, proofs: e.Evidence}
 }
 
-func (v EmitIndex) Edges() iter.Seq[EdgeView] {
+func (v EmitIndex) SourceEdges() iter.Seq[EdgeView] {
 	return func(yield func(EdgeView) bool) {
 		for id := range v.edges {
 			if !yield(v.Edge(id)) {

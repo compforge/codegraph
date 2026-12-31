@@ -84,19 +84,19 @@ type Graph struct {
 	proofs           int
 }
 
-// NewSources starts a semantic graph with document identities and their
+// NewSources starts a semantic graph with directories, documents and their
 // extracted facts. Declaration and binding passes run only after preparation.
 // +link=component://docs/ir/README.md#事实的生命周期
 func NewSources(scope AnalysisScope) *Graph {
 	if scope.Files == nil {
 		scope.Files = make(map[string]Facts)
 	}
-	x := NewIndex(scope.Files)
+	scope.documentsByDir = make(map[string][]string)
+	g := &Graph{Result: Result{Index: NewIndex(scope.Files)}, Scope: scope}
 	for p, f := range scope.Files {
-		x.registerDocument(p, f)
-		scope.Resolution.Providers.register(DocumentRef(p), f.ImportConfig)
+		g.registerDocument(p, f)
 	}
-	return &Graph{Result: Result{Index: x}, Scope: scope}
+	return g
 }
 
 // AddDocument admits one validated path before dependency discovery.
@@ -108,8 +108,7 @@ func (g *Graph) AddDocument(f Facts) {
 	}
 	g.Index.Files[f.Path] = f
 	g.Scope.Names = append(g.Scope.Names, f.Path)
-	g.Index.registerDocument(f.Path, f)
-	g.Scope.Resolution.Providers.register(DocumentRef(f.Path), f.ImportConfig)
+	g.registerDocument(f.Path, f)
 }
 
 // ForkSources gives one solve private node tables. The source map and
@@ -128,6 +127,10 @@ func (g *Graph) StageSources() *Graph {
 	staged := g.ForkSources()
 	staged.Scope.Resolution.Providers = g.Scope.Resolution.Providers.clone()
 	staged.Scope.DocumentTags = maps.Clone(g.Scope.DocumentTags)
+	staged.Scope.documentsByDir = maps.Clone(g.Scope.documentsByDir)
+	for dir, paths := range staged.Scope.documentsByDir {
+		staged.Scope.documentsByDir[dir] = slices.Clip(paths)
+	}
 	staged.Scope.Files = maps.Clone(g.Scope.Files)
 	staged.Index.Files = staged.Scope.Files
 	return staged
@@ -179,6 +182,7 @@ func (g *Graph) FinishPreparation() {
 	}
 	g.Preparation.Release()
 	g.Values.known = nil
+	g.Scope.documentsByDir = nil
 	g.Scope.Resolution = ResolutionContext{}
 	g.Index.Resolution = ResolutionContext{}
 

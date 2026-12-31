@@ -89,7 +89,9 @@ func read(raw []byte) int {
 
 ## 语言能力与限制
 
-同目录同 package 名的源码贡献 Package；提供 go.mod 或 ModulePath / Component.GoModule 时，Module
+同目录同 package 名的源码贡献 Package。[导入绑定](../../internal/frontend/golang/imports.go)按需查询
+[已接纳的同目录文档](../ir/README.md#物理归属)，只保留非 `_test.go` 的 Go 源文件贡献的包。
+提供 go.mod 或 ModulePath / Component.GoModule 时，Module
 通过 contains 组织所辖 Package。最具体模块根决定归属，目录嵌套不推导父子包或父子模块。
 
 ### 声明与组织

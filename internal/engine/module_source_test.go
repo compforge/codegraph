@@ -315,10 +315,16 @@ func TestSourceDecoratorShadowing(t *testing.T) {
 	edgeTo(t, g, refs[0], sourceItem(t, g, pkg.Function, "app.py", "child"), pkg.Decorates)
 }
 
+// +case=Only admitted Go package sources contribute import targets, even
+// alongside test packages, foreign modules and nested directories.
+// +link=component://docs/ir/README.md#物理归属
 func TestSourceGoImportPackageName(t *testing.T) {
 	docs := []Document{
 		{Path: "app.go", Content: []byte("package app\nimport (\"example/oddpath\"; ext \"external/mod\"; . \"external/dot\"; _ \"external/init\")\nfunc run(){ actual.Run(); ext.Work() }\n")},
 		{Path: "oddpath/lib.go", Content: []byte("package actual\nfunc Run(){}")},
+		{Path: "oddpath/lib_test.go", Content: []byte("package actual_test")},
+		{Path: "oddpath/lib.py", Content: []byte("def run(): pass")},
+		{Path: "oddpath/nested/item.go", Content: []byte("package nested")},
 	}
 	g, _, err := Analyze(context.Background(), "go-import", docs, Options{ModulePath: "example"})
 	if err != nil {

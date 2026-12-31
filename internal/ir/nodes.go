@@ -48,10 +48,11 @@ type Organization struct {
 	Edges []Edge
 }
 type AnalysisScope struct {
-	DocumentTags map[string][]pkg.Tag
-	Resolution   ResolutionContext
-	Files        map[string]Facts
-	Names        []string
+	documentsByDir map[string][]string
+	DocumentTags   map[string][]pkg.Tag
+	Resolution     ResolutionContext
+	Files          map[string]Facts
+	Names          []string
 }
 
 func NewAnalysisScope(files map[string]Facts) AnalysisScope {
@@ -162,8 +163,18 @@ func (x *Index) indexMembership(e *Edge) {
 // Constructors lists source implementations declared directly by the class.
 func (x *Index) Constructors(class Ref) []Ref { return x.constructors[class] }
 
-func (x *Index) registerDocument(p string, f Facts) {
+func (g *Graph) registerDocument(p string, f Facts) {
+	x := g.Index
 	ref := DocumentRef(p)
+	g.Scope.Resolution.Providers.register(ref, f.ImportConfig)
+	dir, _ := ref.ParentDirectory()
+	g.Scope.documentsByDir[dir.Path] = append(g.Scope.documentsByDir[dir.Path], p)
+	for parent := range Ancestors(p) {
+		if _, exists := x.Nodes[parent]; exists {
+			break
+		}
+		x.registerNode(Node{Node: parent.Node(), NodeKind: pkg.DirectoryNodeKind, Name: path.Base(parent.Path)})
+	}
 	if f.Gitlink != "" {
 		x.Gitlinks[p] = ref
 	}

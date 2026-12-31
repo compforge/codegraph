@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"iter"
-	"path"
 	"slices"
 	"time"
 
@@ -114,14 +113,12 @@ func (b *Batch) beginDocuments(ctx context.Context, documents []Document) (*pend
 			return nil, err
 		}
 		p.Languages[name] = Language(name)
-		for parent := path.Dir(name); ; parent = path.Dir(parent) {
+		for dir := range ir.Ancestors(name) {
+			parent := dir.Path
 			if _, ok := p.DirectoryTags[parent]; ok {
 				break
 			}
 			p.DirectoryTags[parent] = e.tags.DirectoryTags(parent)
-			if parent == "." {
-				break
-			}
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -154,7 +151,7 @@ func (s *SemanticIR) Publish(ctx context.Context, override *AdmissionPolicy) (*g
 	})
 }
 
-const semanticIRHeader = "CodeGraph Semantic IR\x00\x01"
+const semanticIRHeader = "CodeGraph Semantic IR\x00\x02"
 
 type artifactHeader struct {
 	Input publicationInput
@@ -281,12 +278,10 @@ func (h *artifactHeader) checkInput(ctx context.Context, reader *bufio.Reader, v
 		if _, ok := p.DocumentTags[name]; !ok || !hasLanguage {
 			return fmt.Errorf("incomplete semantic IR metadata for %q", name)
 		}
-		for parent := path.Dir(name); ; parent = path.Dir(parent) {
+		for dir := range ir.Ancestors(name) {
+			parent := dir.Path
 			if _, ok := p.DirectoryTags[parent]; !ok {
 				return fmt.Errorf("missing directory tags for %q", parent)
-			}
-			if parent == "." {
-				break
 			}
 		}
 	}
