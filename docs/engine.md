@@ -3,29 +3,24 @@
 CodeGraph 的目标是构建有源码依据的 **Symbol Graph**，并将符号依赖聚合到 [Document Graph 和 Directory Graph](backend/graph.md)。
 当前主要采用编译器的方式理解源码。通过名称绑定、类型推导和调用解析，确定图中的符号及其关系。
 
-调用方通过[根包](../analysis.go)提交同一快照的 Document 和 Component。
-[Engine](../internal/engine) 管理请求、材料和发布时机。[Scheduler](scheduler.md) 决定下一步读取哪些文档。
-[Pipeline](compiler/pipeline.md) 决定这次编译运行哪些 Pass 及其先后顺序。
-
-从一次分析请求看，Engine 围绕同一份 Semantic Graph 逐步满足 Goal。下面用 `remaining` 表示目标中还需要取证的部分。
+[Engine](../internal/engine) 围绕一个 Analysis Goal 组织增量分析。各组件通过 Semantic Graph 共享已知事实和分析进展。
 
 ```text
-graph = SemanticGraph()
-remaining = request.goal
-while remaining:
-    documents = scheduler.next(remaining, graph)
-    frontend.prepare(documents, graph)
-    compiler.run(graph)
-    remaining = evaluate(request.goal, graph, coverage)
+Engine 接收分析目标、范围和起点
 
-result = backend.run(graph)
+只要目标尚未满足且仍可继续取证
+    Scheduler  根据目标和图中的缺口选择下一份或多份文档
+    Engine     读取文档，组织本轮分析
+    Frontend   提取源码事实，补充 Semantic Graph
+    Compiler   推导并验证关系，按需调用 Frontend 的语言能力
+    Engine     根据最新证据和覆盖范围判断是否继续
+
+Backend 将 Semantic Graph 投影为 Symbol Graph 及其衍生图
 ```
 
-每轮加入一份或多份文档，Frontend 贡献事实，Compiler 结合已有事实补全关系，必要时再调用 Frontend 提供的语言能力。
-完成条件取决于目标和覆盖范围。图上仍有无法静态判定的调用，也可以完成分析。
-
-这里的 `graph` 表示请求内连续的语义进展。当前实现[按批次执行](#按批次执行分析)，
-每批基于累计材料和可复用的求解结果构建本轮语义图。Backend 也可以投影中间结果，让调用方在分析完成前读取已确认的关系。
+目标决定了需要哪些证据。例如查找调用者时，找到一条调用边后还要继续检查范围内的其他候选。
+反过来，图中仍有只能在运行时判定的调用，也可以完成静态分析。
+Engine 还可以[分批发布](#按批次执行分析)，让调用方在分析完成前读取已确认的关系。
 
 ## 围绕 Semantic Graph 协作
 
@@ -129,7 +124,7 @@ Engine 保留声明位置，校验起点并把路径交给 [Scheduler](scheduler
 再调用一次 `Next(1)` 取得它。第二批只新增两份文档，`frontend.Prepare` 和 Compiler 能看到全部三份。
 批内的新候选来自刚提取的事实，此时可用的编译反馈仍来自上一次成功发布。
 
-[编译过程](../internal/engine/compilation.go)中的 `compiler.run` 对应 `pipeline.Config.Begin` 和 `pipeline.Finish`。
+每批的[编译过程](../internal/engine/compilation.go)由共享 [Pipeline](compiler/pipeline.md) 编排各个 Pass。
 在当前工作集内，Compiler 仍可[调用 Frontend 的语言能力](#为什么-frontend-在编译期间仍要参与分析)。
 若需要另一份文档，Engine 通过后续选择补充材料，下一轮编译再检验先前的结论。
 
