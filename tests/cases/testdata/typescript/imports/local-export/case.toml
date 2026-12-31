@@ -1,0 +1,16 @@
+description = "Follow a local import through a renamed export to the implementation, skipping overload signatures"
+diagnostics = []
+
+[[symbols]]
+name = "lib.ts:1#parse"
+kind = "Function"
+
+[[symbols]]
+name = "lib.ts:2#parse"
+kind = "Function"
+
+[[relations]]
+source = "main.ts#run"
+kind = "calls"
+expression = 'load("input")'
+targets = ["lib.ts:3#parse"]

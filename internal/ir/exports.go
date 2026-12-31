@@ -38,8 +38,9 @@ type ExportRule struct {
 	Exclude           string // a wildcard can omit a public name
 }
 
-// ExportTable shares a solved export with all its importers. Relinking an
-// affected key replaces its entry, including any derived target sets.
+// ExportTable indexes solved names for importers. The graph retains each
+// source hop even when several routes lead to the same declaration.
+// +link=component://docs/ir/README.md#导出完整性
 type ExportTable map[ExportKey]*ExportBinding
 
 // ExportBinding preserves navigation independently of terminal lookup.

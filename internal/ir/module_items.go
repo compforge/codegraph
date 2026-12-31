@@ -32,10 +32,15 @@ func (d ImportDemand) Includes(ordinal int) bool { return d == nil || d[ordinal]
 // have a negative binding ordinal.
 type ModuleBinding struct {
 	Site                                                   ImportSite
-	module                                                 *ModuleResolution
-	bound                                                  *BoundImport
 	Specifier, ImportedName, LocalName, ExportedName, Form string
 	TypeOnly                                               bool
+
+	module *ModuleResolution
+	bound  *BoundImport
+
+	// Only local exports have a direct lookup in the defining scope.
+	LocalState   MatchState
+	localTargets []BindingTarget
 }
 
 type ExportItem struct {
@@ -149,8 +154,33 @@ func (x *Index) declareModuleItems(ctx context.Context, f Facts) error {
 	return nil
 }
 
+// Local exports bind to a declaration or import in this scope. Re-exports
+// have an import site, including named, namespace and wildcard forms.
+func (b *ModuleBinding) IsLocalExport() bool { return b.Site.Import < 0 }
+
+// +spec=Both export linking and alias emission use the same immediate targets.
+// Keep the source binding immutable across solves, including failed ones.
+// +link=component://docs/ir/README.md#导出完整性
+func (x *Index) RecordLocalExport(ref Ref, targets []BindingTarget) {
+	n := x.Nodes[ref]
+	b := *n.Binding
+	b.localTargets = x.UniqueBindingTargets(targets)
+	b.LocalState = x.TargetState(b.localTargets)
+	n.Binding = &b
+	x.Nodes[ref] = n
+}
+
+// LocalExportTargets borrows the first hop until FinishPreparation.
+// The aliases edges retain the targets after linking.
+func (n Node) LocalExportTargets() []BindingTarget {
+	if n.Binding == nil {
+		return nil
+	}
+	return n.Binding.localTargets
+}
+
 // PrepareImports gives each solve a fresh decision per import statement.
-// Only imports and re-exports borrow a decision. Local exports stay shared.
+// Only imports and re-exports borrow a decision. Local exports bind in the export pass.
 // +link=component://docs/ir/README.md#导入完整性
 func (x *Index) PrepareImports(ctx context.Context) error {
 	for path, items := range x.ModuleItems {

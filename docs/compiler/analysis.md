@@ -248,8 +248,10 @@ export function run() { return load() }
 在 `exports` 登记公开名 `load` 的源码位置，以及它从 `impl.tsx` 转发 `fetchItem` 的规则。
 [Python](../../internal/frontend/python/exports.go) 按正常出口的定义筛选模块直接成员和模块级导入绑定。
 两种适配器都用 `ImportSite` 指定转导出的来源项，声明归属始终留在定义处。
-ECMAScript 的[本地导出](../../internal/compiler/analysis/module/source_items.go)以同一规则确定可导入的声明和 `aliases` 的目标。
-函数表达式的私有名称不会参与模块级同名导出。直接导出的匿名函数按名称标记的源码区间匹配。
+ECMAScript 在 [Export 节点](../ir/README.md#导出完整性)上记录本地导出的直接目标。
+登记导出规则和生成 `aliases` 边时共用这份绑定。函数表达式的私有名称不会参与模块级同名导出，直接导出的匿名函数按名称标记的源码区间匹配。
+在[重载函数经本地改名导出](../../tests/cases/testdata/typescript/imports/local-export/)的例子中，`read` 只指向 `parse` 的实现，两个签名仍各有自己的符号。
+下游的 `load` 指向本地导入项，调用方通过 `Index.Exports` 查到最终实现。
 
 适配器按语法区分具名项与通配项。[导出键](../../internal/ir/exports.go)用 `Wildcard` 标记通配规则，`Name` 可以是空字符串。
 例如 `export { "*" as Work } from "./lib"` 只转发名称为 `"*"` 的目标。即使 `lib` 还导出了 `Extra`，这条语句也不会公开它。
