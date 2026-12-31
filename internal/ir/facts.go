@@ -169,6 +169,15 @@ type ResourceReference struct {
 	Owner int
 }
 
+// PredeclaredNames defers uses until the visible declarations are known.
+// Shadows holds ordinals into this document's declarations, never bindings
+// to another document.
+// +link=component://docs/frontend/go.md#引用与类型线索
+type PredeclaredNames struct {
+	Uses    []Reference
+	Shadows []int
+}
+
 type Facts struct {
 	Path, Package, Language string
 	Symlink                 string
@@ -187,7 +196,7 @@ type Facts struct {
 	Imports                 []Import
 	Calls                   []Call
 	References              []Reference
-	Predeclared             []Reference // deferred until package-wide shadowing is known
+	Predeclared             *PredeclaredNames
 	localNames              map[Span]int
 	TypeRelations           []TypeRelation
 	ResourceReferences      []ResourceReference
