@@ -151,7 +151,7 @@ func (c *checker) bindReceivers(ctx context.Context, g *ir.Graph, paths []string
 			}
 			confidence := ir.Exact
 			if len(targets) == 0 {
-				g.Gaps = append(g.Gaps, Gap{Path: name, Code: "unresolved_receiver", Reference: d.Receiver, Relation: "contains", Span: d.Span})
+				g.RecordFindings(ir.Finding{Path: name, Code: "unresolved_receiver", Reference: d.Receiver, Relation: "contains", Span: d.Span})
 			} else if len(targets) > 1 {
 				confidence = ir.Constrained
 			}

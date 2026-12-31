@@ -142,6 +142,11 @@ CodeGraph 还需要保留源码身份，才能把推导结果还原到具体使�
 例如 O2 分析中有一条 O1 要求尚未满足，元素的完成度就是 O0。即使没有缺口，O1 分析也只能确认到 O1。
 未评估或尚无规则的 Kind 保持 `Unknown`。当新证据推翻旧结论时，应当重新评估，完成度可以下降。
 
+`Resolution` 记录目标来源和解析结果，`Gap` 表示当前级别仍缺的证据，`Level` 由缺口规则推导。
+`Finding` 记录需要向调用方解释的分析结果，由 Backend 转成诊断。例如动态调用可以满足 O2 的全部检查，
+同时保留 `dynamic_call`。静态导入缺少模块时，一条语句可以产生多条名字绑定诊断，
+Scheduler 只按模块缺口计算一次优先级。诊断数量不能用于推断剩余的调度工作。
+
 [图遍历](../../pkg/graph/graph.go)只需要键和邻接关系。控制流、社区发现和 Gonum 适配器通过 `Endpoints` 读取边的方向。
 
 ### 导入完整性
@@ -186,7 +191,7 @@ O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复
 [直接调用查询](../scheduler.md#按声明查找直接调用)从 `Use.Direct` 或 `Use.Qualifier` 找到导入项，再从共享的模块记录取得语句位置。
 `Direct` 表示使用位置直接绑定到的源码项，能产生 `binds_to`。`Qualifier` 只说明成员调用的限定符来自哪个命名空间。
 [验证示例](../../tests/cases/testdata/typescript/imports/partial-binding/)保留了这种部分绑定下的调用关系。
-`Result.Findings()` 在读取时生成导入诊断，并保留其他语义使用位置已有的 `GapID`。
+`Result.Findings()` 在读取时生成导入诊断，并保留其他语义使用位置已有的 `FindingID`。
 
 ### 导出完整性
 
@@ -488,7 +493,7 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 
 读取端在进入共享 Pass 前核对文档、原始序号、来源、所属声明、目标和证据，拒绝阶段不符或表项损坏的输入。
 直接构建在内存中交付这些事实。恢复时不读工作区，无需语言 SDK、适配器实例、词法表或类型推导缓存。
-两条路径按相同顺序追加使用和诊断，保持 `GapID` 与使用位置的对应关系。见[阶段测试](../../internal/engine/semantic_checkpoint_test.go)
+两条路径按相同顺序追加使用和诊断，保持 `FindingID` 与使用位置的对应关系。见[阶段测试](../../internal/engine/semantic_checkpoint_test.go)
 和[跨进程对照](../../internal/engine/semantic_ir_test.go)。
 
 ## 声明与符号身份

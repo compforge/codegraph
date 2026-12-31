@@ -141,7 +141,7 @@ func (c *checker) contracts(ctx context.Context, g *ir.Graph, paths []string, li
 			}
 		}
 	}
-	return g.RecordRelations(edges, nil, ctx.Err())
+	return g.RecordRelations(edges, ctx.Err())
 }
 
 // +spec=Publish a complete set of declaration pairs or none. Invalid

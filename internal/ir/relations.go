@@ -157,7 +157,7 @@ func (x *Index) registerEdge(e Edge) bool {
 
 // Conflicts retain contradictory unique-target claims at their source site.
 // Lower-tier alternatives and organization membership are deliberately excluded.
-func (x *Index) Conflicts() []Gap {
+func (x *Index) Conflicts() []Finding {
 	type site struct {
 		Source Ref
 		Kind   pkg.RelationKind
@@ -166,19 +166,19 @@ func (x *Index) Conflicts() []Gap {
 	}
 	seen := map[site]Ref{}
 	reported := map[site]bool{}
-	var gaps []Gap
+	var findings []Finding
 	for _, e := range x.Edges {
 		if e.Confidence != "exact" || (e.RelationKind != pkg.Uses && e.RelationKind != pkg.Calls && e.RelationKind != pkg.Reads && e.RelationKind != pkg.Writes && e.RelationKind != pkg.UsesType) {
 			continue
 		}
 		k := site{e.Source, e.RelationKind, e.Path, e.Span}
 		if target, ok := seen[k]; ok && !reported[k] && !x.sameTarget(target, e.Target) {
-			gaps = append(gaps, Gap{Resolution: pkg.Resolution{Origin: pkg.OriginRepository, Status: pkg.StatusAmbiguous}, Path: e.Path, Span: e.Span, Code: "conflicting_binding", Reference: "multiple exact targets for one occurrence", Relation: string(e.RelationKind)})
+			findings = append(findings, Finding{Resolution: pkg.Resolution{Origin: pkg.OriginRepository, Status: pkg.StatusAmbiguous}, Path: e.Path, Span: e.Span, Code: "conflicting_binding", Reference: "multiple exact targets for one occurrence", Relation: string(e.RelationKind)})
 			reported[k] = true
 		}
 		seen[k] = e.Target
 	}
-	return gaps
+	return findings
 }
 
 // EdgeID returns the canonical index of a successfully recorded edge.

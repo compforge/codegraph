@@ -25,7 +25,7 @@ func (r Rules) Imports(ctx context.Context, g *ir.Graph, paths []string, limit i
 			return err
 		}
 		items, err := sourceItemEdges(ctx, files[path], ns, limit-len(edges))
-		if err := g.RecordRelations(append(edges, items...), nil, err); err != nil {
+		if err := g.RecordRelations(append(edges, items...), err); err != nil {
 			return err
 		}
 		limit -= len(edges) + len(items)

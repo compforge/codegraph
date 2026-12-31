@@ -81,9 +81,13 @@ type Edge struct {
 	Path       string
 	Span       Span
 }
-type Gap struct {
+
+// Finding describes an analysis outcome for diagnostics. A dynamic call
+// can have a finding even when all required evidence is present.
+// +link=component://docs/ir/README.md#语义完整性
+type Finding struct {
 	pkg.Resolution
-	Module                                                 ModuleStatus // Only module specifier gaps carry this state.
+	Module                                                 ModuleStatus // Only module specifier findings carry this state.
 	Path, Code, Reference, Relation, Reason, ImportFailure string
 	Span                                                   Span
 }

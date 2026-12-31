@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -233,7 +234,8 @@ export function use(row:Row) {
 			calls++
 		}
 		if calls != 3 {
-			t.Fatalf("demand=%v got %d calls; gaps=%+v", demand, calls, c.Gaps)
+			findings := slices.Collect(c.Findings())
+			t.Fatalf("demand=%v got %d calls; findings=%+v", demand, calls, findings)
 		}
 	}
 }

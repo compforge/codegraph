@@ -67,7 +67,7 @@ func TestAtCoincidentUses(t *testing.T) {
 	for i, code := range []string{"resource_not_loaded", "unresolved_resource", ""} {
 		u := ir.Use{UseSite: ir.UseSite{Form: pkg.UsesResource, Ordinal: i, Owner: -1}}
 		if code != "" {
-			g.RecordUseGap(&u, ir.Gap{Path: path, Span: span, Relation: string(u.Form), Code: code})
+			g.RecordUseFinding(&u, ir.Finding{Path: path, Span: span, Relation: string(u.Form), Code: code})
 		} else {
 			u.Bindings = []ir.UseBinding{{Target: ir.DocumentRef("data"), Roles: ir.RoleResource, Location: &ir.SourceLocation{Path: path, Span: span}}}
 		}
@@ -79,10 +79,10 @@ func TestAtCoincidentUses(t *testing.T) {
 	}
 	for range 2 {
 		got := inspect.At(v, path, 2)
-		if len(got) != 3 || got[0].Gap == nil || got[0].Gap.Code != "resource_not_loaded" || got[1].Gap == nil || got[1].Gap.Code != "unresolved_resource" || got[2].Gap != nil {
-			t.Fatalf("wrong gaps or order: %+v", got)
+		if len(got) != 3 || got[0].Finding == nil || got[0].Finding.Code != "resource_not_loaded" || got[1].Finding == nil || got[1].Finding.Code != "unresolved_resource" || got[2].Finding != nil {
+			t.Fatalf("wrong findings or order: %+v", got)
 		}
-		got[0].Gap.Code = "changed"
+		got[0].Finding.Code = "changed"
 		if got[2].Bindings[0].Location.Path != path {
 			t.Fatal("shared evidence location")
 		}

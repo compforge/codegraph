@@ -57,8 +57,10 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 			site.SetFallback(pkg.OriginBuiltin)
 			d.References[0].Fallback = site.fallback
 		},
-		"premature diagnostic": func(v *graphRecord, _ *fileInputRecord) { v.Gaps = []Gap{{Code: "unresolved_call", Path: path}} },
-		"premature use":        func(v *graphRecord, _ *fileInputRecord) { v.Files[0].Uses = premature },
+		"premature diagnostic": func(v *graphRecord, _ *fileInputRecord) {
+			v.RecordedFindings = []Finding{{Code: "unresolved_call", Path: path}}
+		},
+		"premature use": func(v *graphRecord, _ *fileInputRecord) { v.Files[0].Uses = premature },
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := mergedGraph(t)

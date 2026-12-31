@@ -50,11 +50,11 @@ func TestImportLevels(t *testing.T) {
 					}
 				}
 				var modules, names, votes int
-				for gap := range s.view.Gaps() {
-					if gap.Module == ir.ModuleMissing {
+				for finding := range s.view.Findings() {
+					if finding.Module == ir.ModuleMissing {
 						modules++
 					}
-					if gap.Code == "unresolved_import_binding" {
+					if finding.Code == "unresolved_import_binding" {
 						names++
 					}
 				}

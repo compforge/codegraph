@@ -83,8 +83,8 @@ function Outer() {
 				old := compileQueryIR(t, level, tc.manifest, entry)
 				missing := one(old, pos)
 				if missing.Form != pkg.Calls || missing.Origin != pkg.OriginUnknown || missing.Status != pkg.StatusUnresolved || len(missing.Bindings) != 0 ||
-					missing.Gap == nil || missing.Gap.Code != "unresolved_call" || missing.Gap.Span != missing.Span || missing.Gap.Path != path {
-					t.Fatalf("missing module: %+v, gap %+v", missing, missing.Gap)
+					missing.Finding == nil || missing.Finding.Code != "unresolved_call" || missing.Finding.Span != missing.Span || missing.Finding.Path != path {
+					t.Fatalf("missing module: %+v, finding %+v", missing, missing.Finding)
 				}
 
 				if tc.ext != "go" && (missing.Direct == nil || *missing.Direct != ir.ImportItemRef(path, 0, 0)) {
@@ -93,7 +93,7 @@ function Outer() {
 				current := compileQueryIR(t, level, tc.manifest, entry, lib)
 				call := one(current, pos)
 				if call.Form != pkg.Calls || current.Node(call.Owner).Name != "Entry" || current.File(path).Text(call.Span) != tc.call ||
-					call.Status != pkg.StatusResolved || call.Origin != pkg.OriginRepository || call.Gap != nil || len(call.Bindings) != 1 {
+					call.Status != pkg.StatusResolved || call.Origin != pkg.OriginRepository || call.Finding != nil || len(call.Bindings) != 1 {
 					t.Fatalf("rebound call: %+v", call)
 				}
 				basis := "imported_binding"
@@ -103,8 +103,8 @@ function Outer() {
 						t.Fatalf("qualified call: %+v", call)
 					}
 				} else if call.Name != "Work" || call.Direct == nil || *call.Direct != ir.ImportItemRef(path, 0, 0) ||
-					missing.Gap.Reason != "import_target_unknown" || missing.Gap.ImportFailure != "module_not_loaded" {
-					t.Fatalf("named import: %+v, prior gap %+v", call, missing.Gap)
+					missing.Finding.Reason != "import_target_unknown" || missing.Finding.ImportFailure != "module_not_loaded" {
+					t.Fatalf("named import: %+v, prior finding %+v", call, missing.Finding)
 				}
 				want := ir.UseBinding{Target: ir.DeclarationRef(tc.libPath, 0), Roles: ir.RoleCall, Confidence: pkg.Exact, Basis: basis}
 				if call.Bindings[0] != want || !reflect.DeepEqual(call.UseSite, missing.UseSite) {
@@ -118,13 +118,13 @@ function Outer() {
 				shadow := one(current, strings.LastIndex(tc.source, tc.call)+len(tc.call)-1)
 				if shadow.Form != pkg.Calls || current.Node(shadow.Owner).Name != "Shadow" || shadow.Direct != nil ||
 					len(shadow.Bindings) != 0 || shadow.Status != pkg.StatusDynamic ||
-					shadow.Gap == nil || shadow.Gap.Code != "dynamic_call" || shadow.Gap.ImportFailure != "" {
-					t.Fatalf("shadowed call: %+v, gap %+v", shadow, shadow.Gap)
+					shadow.Finding == nil || shadow.Finding.Code != "dynamic_call" || shadow.Finding.ImportFailure != "" {
+					t.Fatalf("shadowed call: %+v, finding %+v", shadow, shadow.Finding)
 				}
 				external := one(current, strings.Index(tc.source, `"π"`))
 				if external.Form != pkg.Calls || external.Status != pkg.StatusResolved || external.Origin != pkg.OriginExternal ||
-					external.Gap != nil || len(external.Bindings) != 0 {
-					t.Fatalf("external call: %+v, gap %+v", external, external.Gap)
+					external.Finding != nil || len(external.Bindings) != 0 {
+					t.Fatalf("external call: %+v, finding %+v", external, external.Finding)
 				}
 
 				capture := one(current, strings.Index(tc.source, "return saved")+len("return "))
@@ -207,13 +207,13 @@ func TestSemanticQueryHeritage(t *testing.T) {
 				old := compileQueryIR(t, level, entry)
 				missing := clause(old)
 				if missing.Origin != pkg.OriginUnknown || missing.Status != pkg.StatusUnresolved || len(missing.Bindings) != 0 ||
-					missing.Gap == nil || missing.Gap.Code != "unresolved_type_relation" || missing.Gap.Resolution != missing.Resolution {
-					t.Fatalf("missing base: %+v, gap %+v", missing, missing.Gap)
+					missing.Finding == nil || missing.Finding.Code != "unresolved_type_relation" || missing.Finding.Resolution != missing.Resolution {
+					t.Fatalf("missing base: %+v, finding %+v", missing, missing.Finding)
 				}
 				current := compileQueryIR(t, level, entry, base)
 				got := clause(current)
 				want := ir.UseBinding{Target: ir.DeclarationRef(lib, 0), Roles: ir.RoleType, Basis: tc.basis, Confidence: pkg.Exact}
-				if got.Origin != pkg.OriginRepository || got.Status != pkg.StatusResolved || got.Gap != nil ||
+				if got.Origin != pkg.OriginRepository || got.Status != pkg.StatusResolved || got.Finding != nil ||
 					len(got.Bindings) != 1 || got.Bindings[0] != want || !reflect.DeepEqual(got.UseSite, missing.UseSite) {
 					t.Fatalf("resolved base: %+v, want %+v", got, want)
 				}
@@ -229,7 +229,7 @@ func TestSemanticQueryHeritage(t *testing.T) {
 				if changed.Direct != nil {
 					*changed.Direct = ir.Ref{}
 				}
-				clause(old).Gap.Code = "changed"
+				clause(old).Finding.Code = "changed"
 				if !reflect.DeepEqual(clause(current), got) || !reflect.DeepEqual(clause(old), missing) {
 					t.Fatal("query mutated a published view")
 				}
@@ -255,13 +255,13 @@ func TestSemanticQueryBaseOrigins(t *testing.T) {
 	}
 	var n int
 	for id, span := range v.UseSpans(path) {
-		u, gap := v.Use(path, id)
+		u, finding := v.Use(path, id)
 		if u.Form != pkg.Extends {
 			continue
 		}
 		if n >= len(want) || u.Ordinal != n || u.Resolution != want[n] || len(u.Bindings) != 0 ||
-			(gap != nil) != (u.Status == pkg.StatusUnresolved) {
-			t.Fatalf("clause %d: %+v, gap %+v", n, u, gap)
+			(finding != nil) != (u.Status == pkg.StatusUnresolved) {
+			t.Fatalf("clause %d: %+v, finding %+v", n, u, finding)
 		}
 		if n == 0 {
 			got := inspect.At(v, path, span.Start)

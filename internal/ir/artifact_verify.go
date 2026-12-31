@@ -49,14 +49,14 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 			if u.CrossDocument != u.crossesDocument(path) {
 				return fmt.Errorf("%s: inconsistent document boundary for use %d", path, u.Ordinal)
 			}
-			if u.GapID < 0 || u.GapID > len(g.Gaps) {
-				return fmt.Errorf("%s: invalid gap ID %d", path, u.GapID)
+			if u.FindingID < 0 || u.FindingID > len(g.recordedFindings) {
+				return fmt.Errorf("%s: invalid finding ID %d", path, u.FindingID)
 			}
-			if u.GapID != 0 {
-				gap := g.Gaps[u.GapID-1]
+			if u.FindingID != 0 {
+				finding := g.recordedFindings[u.FindingID-1]
 				_, _, span := u.Syntax(f)
-				if gap.Path != path || gap.Span != span {
-					return fmt.Errorf("%s: gap %d does not belong to use %d", path, u.GapID, u.Ordinal)
+				if finding.Path != path || finding.Span != span {
+					return fmt.Errorf("%s: finding %d does not belong to use %d", path, u.FindingID, u.Ordinal)
 				}
 			}
 			if u.Form == pkg.Decorates && (u.Decorated < -1 || u.Decorated >= len(f.Declarations)) {
@@ -142,9 +142,9 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 			return fmt.Errorf("inconsistent confidence for edge %d", i)
 		}
 	}
-	for i, gap := range g.Gaps {
-		if !x.validLocation(&SourceLocation{gap.Path, gap.Span}) {
-			return fmt.Errorf("invalid gap %d at %s", i, gap.Path)
+	for i, finding := range g.recordedFindings {
+		if !x.validLocation(&SourceLocation{finding.Path, finding.Span}) {
+			return fmt.Errorf("invalid finding %d at %s", i+1, finding.Path)
 		}
 	}
 	return g.verifyReferences(ctx)

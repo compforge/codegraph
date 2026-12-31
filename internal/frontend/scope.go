@@ -11,14 +11,14 @@ import (
 
 type Registry func(string) adapters.Adapter
 
-func Prepare(g *ir.Graph, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
+func Prepare(g *ir.Graph, plan ir.AnalysisPlan) (extension.Input, []ir.Finding) {
 	return Registry(Lookup).Prepare(g, plan)
 }
 
 // +spec=Group dialects once. Apply every project configuration before
 // preparing any binding environment, independently of unit name order.
 // +link=component://docs/frontend/README.md
-func (lookup Registry) Prepare(g *ir.Graph, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
+func (lookup Registry) Prepare(g *ir.Graph, plan ir.AnalysisPlan) (extension.Input, []ir.Finding) {
 	g.Plan = plan
 	scope := &g.Scope
 	slices.Sort(scope.Names)
@@ -42,13 +42,13 @@ func (lookup Registry) Prepare(g *ir.Graph, plan ir.AnalysisPlan) (extension.Inp
 		groups[name] = append(groups[name], path)
 	}
 
-	var gaps []ir.Gap
+	var findings []ir.Finding
 	var units []extension.Unit
 	for _, name := range slices.Sorted(maps.Keys(groups)) {
 		a := adapterFor(name)
 		paths := groups[name]
 		if a.Configure != nil {
-			gaps = append(gaps, a.Configure(scope, paths)...)
+			findings = append(findings, a.Configure(scope, paths)...)
 		}
 		units = append(units, extension.Unit{Name: name, Paths: paths, Organizer: a.Organizer})
 	}
@@ -64,5 +64,5 @@ func (lookup Registry) Prepare(g *ir.Graph, plan ir.AnalysisPlan) (extension.Inp
 			}
 		}
 	}
-	return extension.Input{Graph: g, Units: units}, gaps
+	return extension.Input{Graph: g, Units: units}, findings
 }

@@ -97,5 +97,5 @@ func recordMethods(ctx context.Context, g *ir.Graph, candidates []methodCandidat
 			edges = append(edges, m.edge)
 		}
 	}
-	return g.RecordRelations(edges, nil, nil)
+	return g.RecordRelations(edges, nil)
 }

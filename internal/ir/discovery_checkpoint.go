@@ -193,10 +193,10 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 
 // Rebuild lookup indexes from bindings without charging proofs.
 func (g *Graph) decodeFiles(ctx context.Context, dec *gob.Decoder) error {
-	for _, gap := range g.Gaps {
-		switch gap.Code {
+	for _, finding := range g.recordedFindings {
+		switch finding.Code {
 		case "unresolved_call", "dynamic_call", "dynamic_reference", "unresolved_reference", "unresolved_resource", "resource_not_loaded":
-			return fmt.Errorf("%s: premature %s diagnostic", gap.Path, gap.Code)
+			return fmt.Errorf("%s: premature %s diagnostic", finding.Path, finding.Code)
 		}
 	}
 	for i := range g.Bindings {

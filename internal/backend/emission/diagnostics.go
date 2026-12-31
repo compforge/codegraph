@@ -20,18 +20,18 @@ func ExtractionDiagnostic(f ir.Facts, issue ir.Issue) pkg.Diagnostic {
 	return d
 }
 
-// GapDiagnostic maps unresolved semantic uses to the public relation vocabulary.
+// FindingDiagnostic maps unresolved semantic uses to the public relation vocabulary.
 // +spec=Internal use kinds must never escape through diagnostics.
-func GapDiagnostic(f ir.Facts, gap ir.Gap) pkg.Diagnostic {
+func FindingDiagnostic(f ir.Facts, finding ir.Finding) pkg.Diagnostic {
 	// Module resolution is an IR fact. Keep the public diagnostic vocabulary
 	// independent from the scheduler's use of that fact.
-	switch gap.Module {
+	switch finding.Module {
 	case ir.ModuleDynamic:
-		gap.Code, gap.ImportFailure = "unresolved_import", "dynamic_specifier"
+		finding.Code, finding.ImportFailure = "unresolved_import", "dynamic_specifier"
 	case ir.ModuleMissing:
-		gap.Code = "unresolved_import"
+		finding.Code = "unresolved_import"
 	}
-	kind := pkg.RelationKind(gap.Relation)
+	kind := pkg.RelationKind(finding.Relation)
 	if !kind.IsPublic() {
 		switch kind {
 		case ir.CallTargetUse:
@@ -44,12 +44,12 @@ func GapDiagnostic(f ir.Facts, gap ir.Gap) pkg.Diagnostic {
 			kind = ""
 		}
 	}
-	if gap.Status == "" {
-		gap.Resolution = pkg.Resolution{Origin: pkg.OriginUnknown, Status: pkg.StatusUnresolved}
+	if finding.Status == "" {
+		finding.Resolution = pkg.Resolution{Origin: pkg.OriginUnknown, Status: pkg.StatusUnresolved}
 	}
 	return pkg.Diagnostic{
-		Resolution: gap.Resolution, Code: gap.Code, Message: gap.Reference,
-		Reason: gap.Reason, ImportFailure: gap.ImportFailure,
-		Subject: pkg.RelationsSubject, Relation: kind, Location: Location(f.SourceFile(), gap.Span),
+		Resolution: finding.Resolution, Code: finding.Code, Message: finding.Reference,
+		Reason: finding.Reason, ImportFailure: finding.ImportFailure,
+		Subject: pkg.RelationsSubject, Relation: kind, Location: Location(f.SourceFile(), finding.Span),
 	}
 }

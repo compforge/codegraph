@@ -79,13 +79,13 @@ func TestBindingIdentity(t *testing.T) {
 		edge.Target = r
 		x.Add(edge)
 	}
-	if gaps := x.Conflicts(); len(gaps) != 0 {
-		t.Fatal(gaps)
+	if findings := x.Conflicts(); len(findings) != 0 {
+		t.Fatal(findings)
 	}
 	edge.Target = c
 	x.Add(edge)
-	if gaps := x.Conflicts(); len(gaps) != 1 || gaps[0].Code != "conflicting_binding" {
-		t.Fatal(gaps)
+	if findings := x.Conflicts(); len(findings) != 1 || findings[0].Code != "conflicting_binding" {
+		t.Fatal(findings)
 	}
 }
 

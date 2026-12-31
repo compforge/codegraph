@@ -155,7 +155,7 @@ func TestProofBudgetAcrossPasses(t *testing.T) {
 }
 
 // +case=A candidate call does not explain a missing name binding. Suppress only duplicate diagnostics.
-func TestCallAndReferenceGaps(t *testing.T) {
+func TestCallAndReferenceFindings(t *testing.T) {
 	token := ir.Span{Start: 2, End: 5}
 	f := ir.Facts{Path: "a", References: []ir.Reference{{Name: "run", Kind: ir.CallTargetUse, Span: token, Owner: -1}}, Calls: []ir.Call{{CalleeReference: 1, Name: "run", NameSpan: token, Span: ir.Span{Start: 0, End: 7}}}}
 	for _, candidate := range []bool{true, false} {
@@ -182,8 +182,9 @@ func TestCallAndReferenceGaps(t *testing.T) {
 		if err := dependency.DiscoverUses(t.Context(), g); err != nil {
 			t.Fatal(err)
 		}
-		if len(g.Gaps) != 1 || g.Gaps[0].Code != want {
-			t.Fatalf("candidate=%v got %v", candidate, g.Gaps)
+		findings := slices.Collect(g.Findings())
+		if len(findings) != 1 || findings[0].Code != want {
+			t.Fatalf("candidate=%v got %v", candidate, findings)
 		}
 	}
 }
@@ -1363,6 +1364,7 @@ export function custom(raw:string, JSON:Decoder) {
 			}
 			checkSourceMember(t, c, "use.ts", strings.LastIndex(src, "parse"), "decoder.ts", "Decoder", "parse")
 		case "discover uses":
+			findings := slices.Collect(c.Findings())
 			var builtins, dynamic, custom int
 			for _, u := range c.Uses["use.ts"] {
 				name, _, span := u.Syntax(c.Scope.Files["use.ts"])
@@ -1381,7 +1383,7 @@ export function custom(raw:string, JSON:Decoder) {
 					}
 				case name == "items" || name == "key":
 					dynamic++
-					if u.Form != ir.NameUse || u.Origin != pkg.OriginUnknown || u.Status != pkg.StatusDynamic || len(u.Bindings) != 0 || u.GapID == 0 || c.Gaps[u.GapID-1].Code != "dynamic_reference" {
+					if u.Form != ir.NameUse || u.Origin != pkg.OriginUnknown || u.Status != pkg.StatusDynamic || len(u.Bindings) != 0 || u.FindingID == 0 || findings[u.FindingID-1].Code != "dynamic_reference" {
 						t.Fatalf("%s at %v: %+v", name, span, u)
 					}
 				}

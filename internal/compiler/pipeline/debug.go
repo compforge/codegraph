@@ -43,15 +43,15 @@ func debug(ctx context.Context) pkg.CompilerDebug {
 }
 
 type counts struct {
-	entities, edges, bindings, selections, calls, targets, uses, gaps int
-	evidence, proofs, types, flow                                     int
+	entities, edges, bindings, selections, calls, targets, uses, findings int
+	evidence, proofs, types, flow                                         int
 }
 
 func (c *compilation) counts() counts {
 	n := counts{entities: len(c.Index.Nodes), edges: len(c.Index.Edges), bindings: len(c.Bindings), selections: len(c.Selections),
 		evidence: c.Index.EvidenceCount, proofs: c.ProofCount(), types: c.Values.Steps, flow: c.FlowSteps}
 	for range c.Findings() {
-		n.gaps++
+		n.findings++
 	}
 	for _, sites := range c.Calls {
 		n.calls += len(sites)
@@ -81,9 +81,9 @@ func (c *compilation) runStep(ctx context.Context, trace io.Writer, phase string
 	}
 	elapsed := time.Since(start)
 	after := c.counts()
-	_, writeErr := fmt.Fprintf(trace, "phase=%q pass=%q unit=%q duration=%s ok=%t entities=%+d edges=%+d bindings=%+d selections=%+d calls=%+d targets=%+d uses=%+d gaps=%+d evidence=%+d proofs=%+d type_steps=%+d flow_steps=%+d\n",
+	_, writeErr := fmt.Fprintf(trace, "phase=%q pass=%q unit=%q duration=%s ok=%t entities=%+d edges=%+d bindings=%+d selections=%+d calls=%+d targets=%+d uses=%+d findings=%+d evidence=%+d proofs=%+d type_steps=%+d flow_steps=%+d\n",
 		phase, p.name, p.unit, elapsed, err == nil, after.entities-before.entities, after.edges-before.edges, after.bindings-before.bindings,
-		after.selections-before.selections, after.calls-before.calls, after.targets-before.targets, after.uses-before.uses, after.gaps-before.gaps,
+		after.selections-before.selections, after.calls-before.calls, after.targets-before.targets, after.uses-before.uses, after.findings-before.findings,
 		after.evidence-before.evidence, after.proofs-before.proofs, after.types-before.types, after.flow-before.flow)
 	if writeErr != nil {
 		return errors.Join(err, fmt.Errorf("trace: %w", writeErr))
@@ -201,10 +201,10 @@ func (c *compilation) dump(ctx context.Context, out io.Writer, phase, path strin
 	for g := range c.Findings() {
 		if include(g.Path) {
 			if g.Module != 0 {
-				fmt.Fprintf(w, "%s:%d module gap %q dynamic=%t\n", g.Path, g.Span.Start, g.Reference, g.Module == ir.ModuleDynamic)
+				fmt.Fprintf(w, "%s:%d module finding %q dynamic=%t\n", g.Path, g.Span.Start, g.Reference, g.Module == ir.ModuleDynamic)
 				continue
 			}
-			fmt.Fprintf(w, "%s:%d gap %q reason=%q\n", g.Path, g.Span.Start, g.Code, g.Reason)
+			fmt.Fprintf(w, "%s:%d finding %q reason=%q\n", g.Path, g.Span.Start, g.Code, g.Reason)
 		}
 	}
 	return w.Flush()

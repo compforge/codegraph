@@ -18,7 +18,7 @@ type View struct {
 	declarationGroups map[string][][]int
 	bindings          []ReferenceBinding
 	uses              map[string][]Use
-	gaps              []Gap
+	recordedFindings  []Finding
 }
 
 func (g *Result) View(ctx context.Context) (View, error) {
@@ -26,7 +26,7 @@ func (g *Result) View(ctx context.Context) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	v := View{imports: g.Index.imports, EmitIndex: index, groups: g.Index.groups, bindings: g.Bindings, uses: g.Uses, gaps: g.Gaps}
+	v := View{imports: g.Index.imports, EmitIndex: index, groups: g.Index.groups, bindings: g.Bindings, uses: g.Uses, recordedFindings: g.recordedFindings}
 	if len(v.groups) == 0 {
 		return v, nil
 	}
@@ -50,7 +50,7 @@ func detached[T any](p *T) *T {
 	return &v
 }
 
-func (v View) Gaps() iter.Seq[Gap] { return findings(v.gaps, v.imports) }
+func (v View) Findings() iter.Seq[Finding] { return findings(v.recordedFindings, v.imports) }
 
 func (u Use) detached() Use {
 	u.Direct = detached(u.Direct)
@@ -85,14 +85,14 @@ func (v View) UseSpans(path string) iter.Seq2[int, Span] {
 	}
 }
 
-// Use returns a detached use and its optional diagnostic for an ID from UseSpans.
-func (v View) Use(path string, id int) (Use, *Gap) {
+// Use returns a detached use and its optional finding for an ID from UseSpans.
+func (v View) Use(path string, id int) (Use, *Finding) {
 	u := v.uses[path][id]
-	var gap *Gap
-	if u.GapID != 0 {
-		gap = detached(&v.gaps[u.GapID-1])
+	var finding *Finding
+	if u.FindingID != 0 {
+		finding = detached(&v.recordedFindings[u.FindingID-1])
 	}
-	return u.detached(), gap
+	return u.detached(), finding
 }
 
 func (v View) Syntax(path string, site UseSite) (string, string, Span) {

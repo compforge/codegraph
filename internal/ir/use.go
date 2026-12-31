@@ -47,14 +47,14 @@ type Use struct {
 	Bindings      []UseBinding
 	Qualifier     *Ref // A call's namespace import. Only Direct supplies a navigation target.
 	CrossDocument bool // At least one candidate belongs to another document.
-	GapID         int  // One-based index into Graph.Gaps, zero when this use emitted no gap.
+	FindingID     int  // One-based index into recorded findings, or zero for no finding.
 }
 
-// +spec=A diagnostic belongs to the use that emitted it, even when several uses share a span.
+// +spec=A finding belongs to the use that emitted it, even when several uses share a span.
 // +link=component://docs/ir/README.md#共享索引
-func (g *Graph) RecordUseGap(u *Use, gap Gap) {
-	g.Gaps = append(g.Gaps, gap)
-	u.GapID = len(g.Gaps)
+func (g *Graph) RecordUseFinding(u *Use, finding Finding) {
+	g.RecordFindings(finding)
+	u.FindingID = len(g.recordedFindings)
 }
 
 // +spec=Multiple declarations or proofs of one symbol resolve a single use.

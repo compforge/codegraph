@@ -84,7 +84,7 @@ func TestPrepareUnits(t *testing.T) {
 			case "dialect":
 				return adapters.Adapter{CompileAs: "base"}
 			case "project":
-				return adapters.Adapter{Configure: func(_ *ir.AnalysisScope, paths []string) []ir.Gap {
+				return adapters.Adapter{Configure: func(_ *ir.AnalysisScope, paths []string) []ir.Finding {
 					events = append(events, paths...)
 					return nil
 				}}
@@ -120,10 +120,10 @@ func TestManifestOnlyScope(t *testing.T) {
 	}
 	scope := ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f})
 	scope.Resolution = scope.Resolution.WithGoModule("example.org/hint")
-	input, gaps := frontend.Prepare(ir.NewSources(scope), ir.AnalysisPlan{StructureOnly: true})
+	input, findings := frontend.Prepare(ir.NewSources(scope), ir.AnalysisPlan{StructureOnly: true})
 	_, module, _ := input.Graph.Scope.Resolution.GoModule(".")
-	if len(gaps) != 1 || gaps[0].Code != "conflicting_module_context" || module != "example.org/actual" || scope.Resolution.GoModuleHints["."] != "example.org/hint" {
-		t.Fatalf("configuration=%v original=%v gaps=%v", module, scope.Resolution.GoModuleHints, gaps)
+	if len(findings) != 1 || findings[0].Code != "conflicting_module_context" || module != "example.org/actual" || scope.Resolution.GoModuleHints["."] != "example.org/hint" {
+		t.Fatalf("configuration=%v original=%v findings=%v", module, scope.Resolution.GoModuleHints, findings)
 	}
 	x := input.Graph.Index
 	if err := x.DeclareSources(t.Context()); err != nil {
