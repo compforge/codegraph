@@ -215,3 +215,47 @@ func TestCalleePriorityFollowsSubject(t *testing.T) {
 		})
 	}
 }
+
+// +case=Only the export used by the selected call can promote a second
+// module. A cycle, a missing export or an unknown wildcard proves no route.
+// +link=component://docs/engine.md#按声明查找直接调用
+func TestCalleeReexportPriority(t *testing.T) {
+	const named = "import './init'; import {save} from './api'; export function run(){save()}"
+	const namespace = "import './init'; import * as api from './api'; export function run(){api.save()}"
+	const reexport = "export {persist as save} from './store'"
+	for _, tc := range []struct {
+		name, main, api string
+		reachable       bool
+	}{
+		{"named", named, reexport, true},
+		{"namespace", namespace, reexport, true},
+		{"local alias", named, "import {persist} from './store'; export {persist as save}", true},
+		{"other name", namespace, "export {persist as commit} from './store'", false},
+		{"cycle", named, "export {save} from './api'; export {persist} from './store'", false},
+		{"wildcard", namespace, "export * from './store'", false},
+		{"type only", namespace, "export type {persist as save} from './store'", false},
+	} {
+		files := map[string]string{
+			"main.ts": tc.main, "init.ts": "export {}",
+			"api.ts":   "export {log} from './audit'; " + tc.api,
+			"audit.ts": "export function log(){}", "store.ts": "export function persist(){}",
+		}
+		req := analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(tc.main, "run()"))}}
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
+			t.Run(tc.name+"/"+string(level), func(t *testing.T) {
+				s, src := dependencySession(t, files, nil, Options{Level: level, MaxDocuments: 4})
+				g, r, err := s.Analyze(t.Context(), req)
+				next, pending, want := "audit.ts", "store.ts", 0
+				if tc.reachable {
+					next, pending, want = "store.ts", "audit.ts", 1
+				}
+				if !errors.Is(err, ErrBuildBudget) || r.Status != analysis.Partial || !slices.Equal(src.reads, []string{"main.ts", "api.ts", "init.ts", next}) || !slices.Equal(r.Pending, []string{pending}) {
+					t.Fatalf("reads=%v pending=%v status=%s err=%v", src.reads, r.Pending, r.Status, err)
+				}
+				if calls := g.RelationsFrom(r.SubjectID, pkg.Calls); len(calls) != want {
+					t.Fatalf("got %v, want %d calls", calls, want)
+				}
+			})
+		}
+	}
+}

@@ -112,6 +112,10 @@ Go 和 ECMAScript 前端在遍历语法树时收集位置，再按数量分配�
 | [语义图](../internal/ir/emit_index.go) | 快照内的 `ir.Ref` | 单点查询扫描边表。批量处理直接遍历一次 `Edges()`，避免逐节点重复扫描 |
 | [语义图投影](../internal/ir/adjacency.go) | 投影内的连续节点序号 | `Analyze(ctx)` 按出边和入边建立索引，构建成本为 O(V + E)，单点查询只遍历对应方向的邻接边 |
 
+[`Callees` 的转导出查询](../internal/ir/callee_imports.go)在首次需要追踪已加载模块时扫描一次边表，
+按导入或导出项的身份、命名空间及导出名索引相关的 `aliases` 和 `exports` 边序号。
+同一次查询中的调用共享这份临时索引。查询返回后即可释放，Scheduler 只接收缺失模块的语句位置。
+
 对象自带键时可以实现 `graph.Node`，它复用 `identity.Keyed`。基本块由容器赋予下标，块本身无需保存编号。
 需要读取端点的算法可以约束边实现 `graph.Edge`。边的语义、权重、证据仍由具体视图提供。
 
