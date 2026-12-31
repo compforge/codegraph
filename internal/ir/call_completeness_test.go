@@ -45,7 +45,7 @@ func TestCallCompleteness(t *testing.T) {
 			check(UncheckedTarget)
 			g.RecordUnbound(s, tc.kind)
 			check(tc.before)
-			u, code := g.CallUse(s, nil)
+			u, code := g.CallUse(s)
 			check(tc.after)
 			if code != tc.code || u.Status != tc.status {
 				t.Fatalf("resolution %+v, diagnostic %q", u.Resolution, code)
@@ -68,7 +68,7 @@ func TestCallTargetProgress(t *testing.T) {
 	if err := g.BindCall(s, 1, proof); err != nil || s.TargetGap() != "" || s.Level != graph.O1 {
 		t.Fatal(err, s)
 	}
-	u, code := g.CallUse(s, nil)
+	u, code := g.CallUse(s)
 	if u.Origin != pkg.OriginRepository || u.Status != pkg.StatusResolved || code != "" || len(u.Bindings) != 1 || u.Bindings[0].Target != proof.Target {
 		t.Fatal(u, code)
 	}

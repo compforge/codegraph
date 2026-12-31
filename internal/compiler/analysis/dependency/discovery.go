@@ -28,8 +28,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 			if callee.End > callee.Start {
 				calls[callee] = len(g.Uses[path])
 			}
-			direct := inputs.CallImports[site.Ordinal]
-			u, code := g.CallUse(site, direct)
+			u, code := g.CallUse(site)
 			if code != "" {
 				name := c.Name
 				if inputs.Rules.QualifyCallDiagnostics && c.Receiver != "" {
@@ -43,7 +42,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				g.RecordUseGap(&u, ir.Gap{
 					Resolution: u.Resolution, Path: path, Span: c.Span, Code: code,
 					Reference: name, Relation: string(pkg.Calls), Reason: reason,
-					ImportFailure: importFailure(g.Index, direct, reason),
+					ImportFailure: importFailure(g.Index, u.Direct, reason),
 				})
 			}
 			g.AddUse(path, u)
@@ -78,10 +77,9 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir.ReferenceBinding, call *ir.Use) {
 	r := f.References[i]
 	site := inputs.References[i]
-	direct := inputs.ReferenceImports[i]
 	u := ir.Use{UseSite: ir.UseSite{
 		Form: r.UseKind(), Ordinal: i, Owner: r.Owner, Decorated: r.Decorated,
-		Direct: direct,
+		Direct: site.Direct,
 	}}
 	if b != nil {
 		roles := explicitRoles(b.Operation)
@@ -106,7 +104,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir
 		g.RecordUseGap(&u, ir.Gap{
 			Resolution: u.Resolution, Path: f.Path, Span: r.Span, Code: code,
 			Reference: r.Name, Relation: string(r.UseKind()), Reason: b.Reason,
-			ImportFailure: importFailure(g.Index, direct, b.Reason),
+			ImportFailure: importFailure(g.Index, u.Direct, b.Reason),
 		})
 	}
 	use := g.AddUse(f.Path, u)

@@ -9,3 +9,12 @@ export function run() {
 export function submit() {
     api.save()
 }
+
+export function select() {
+    return save
+}
+
+export function shadow() {
+    function save() {}
+    save()
+}

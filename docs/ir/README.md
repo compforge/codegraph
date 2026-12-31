@@ -213,6 +213,16 @@ O0 记录源码项。按 O1 或 O2 检查本地导出时，尚未查找目标会
 
 ### 使用位置完整性
 
+[调用点](../../internal/ir/calls.go)和[引用位置](../../internal/ir/discovery.go)各自记录直接绑定。
+以[转导出示例](../../tests/cases/testdata/typescript/calls/reexport-callees/)为例，几个位置可以指向同一个最终声明，但经过的导入项不同。
+
+| 源码位置 | 依赖准备阶段 | 依赖发现后 |
+|---|---|---|
+| `save()` | `CallSite.Direct` 指向具名导入 | `Use.Direct` 指向该 Import，`calls` 指向 `persist` |
+| `return save` | `ReferenceInput.Direct` 指向同一导入 | `Use.Direct` 保留导航目标，`reads` 指向 `persist` |
+| `api.save()` | `CallSite.Qualifier` 指向命名空间导入 | `Use.Qualifier` 供调度追踪模块，成员名没有直接导入 |
+| 局部函数遮蔽后的 `save()` | 调用点没有导入证据 | `calls` 指向局部函数 |
+
 [Use](../../internal/ir/use_completeness.go) 表示一次源码使用。`AddUse` 在候选集确定后记录 `CrossDocument`，
 供角色细化、导航选择和解析统计共用。每份绑定有自己的 `Roles`。目标已知、角色尚未确定时，可以先证明 `uses` 关系。
 
@@ -332,9 +342,9 @@ Document、Directory 和物理归属没有独立的 Gap 规则。例如 `run.go`
 | [`ir.Node.Summary`](#函数返回摘要) | 可达返回表达式、异步和无值出口 | 随声明节点进入检查点，调用解析结束后释放 |
 | [`ir.CallClassification`](../../internal/ir/calls.go) | 被调用名称的绑定索引、无名称绑定的类型转换位置 | `CallSite.Callee` 已直接引用绑定，分类结束或检查点恢复完成后释放索引 |
 | [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、反向调用索引，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后，与 `Graph.Selections` 一起释放 |
-| [`ir.CallSite`](../../internal/ir/calls.go) | 词法绑定、目标、来源和[调用点完整性](../compiler/pipeline.md#调用点完整性) | 依赖发现把目标交给 `Use.Bindings`，同一文档的引用去重直接读取 `Use` |
+| [`ir.CallSite`](../../internal/ir/calls.go) | 词法绑定、直接导入或命名空间限定符、目标、来源和[调用点完整性](../compiler/pipeline.md#调用点完整性) | 依赖发现把目标交给 `Use.Bindings`，同一文档的引用去重直接读取 `Use` |
 | [`ir.Result`](../../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
-| [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |
+| [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则和绑定索引，各引用位置的参与标记、来源与直接导入项 | 依赖准备时生成，发现使用后逐文档释放 |
 | [`ir.EmitIndex`](../../internal/ir/emit_index.go) | Selection 和 Emission 共用的精简语法、源码、实体、边和导航记录 | 直接构图时保留到 Emission 结束 |
 | `ir.View` | `EmitIndex` 以及[位置查询](../backend/README.md#按源码位置查询)和序列化所需的声明组、绑定、使用记录和诊断 | 随 `SemanticIR` 保留，可按不同准入策略重复发布 |
 | [公共 Graph](../backend/graph.md) | 已发布的节点、关系、证据和三层索引 | 每次成功构建独立发布，后续构建保留旧结果 |
@@ -452,8 +462,9 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 - 成员选择保留接收者身份、已知空选择、成员与属性、联合或交叉类型的分支。值流保留操作数、写入和到达定义。声明节点携带[函数返回摘要](#函数返回摘要)。
   按保存的来源和分析计划重新评估调用点的初始 Level。直接目标、实参索引、接口分派候选和回调缓存都由恢复后的分析产生。
 - 引用按原序号保留参与标记、来源、所属声明和修饰目标，包括没有仓内绑定的外部引用。类型用途和调用诊断规则按文档保存。
-- [直接导入](../../internal/ir/module_items.go)依赖词法作用域和到达定义。保存前为显式子句填入 `Direct`，
-  调用和引用只记录唯一可见的导入项 `Ref`，绑定失败原因从该节点读取。资源目标由恢复后的 `BindResources` 在同一批文档中查找。
+- [直接导入](../../internal/ir/module_items.go)依赖词法作用域和到达定义。检查点随调用、引用和继承子句保存 `Direct`，
+  随调用保存 `Qualifier`。恢复时核对导入项归属和使用形式，跳过的引用不能带直接导入。绑定失败原因从 Import 节点读取。
+- 资源目标由恢复后的 `BindResources` 在同一批文档中查找。
 
 读取端在进入共享 Pass 前核对文档、原始序号、来源、所属声明、目标和证据，拒绝阶段不符或表项损坏的输入。
 直接构建在内存中交付这些事实。恢复时不读工作区，无需语言 SDK、适配器实例、词法表或类型推导缓存。

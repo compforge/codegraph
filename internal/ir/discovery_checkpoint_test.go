@@ -33,10 +33,8 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 		"member document": func(_ *graphRecord, d *fileInputRecord) {
 			d.Selections = map[Span]selectionRecord{{}: {Kind: Union, Parts: []selectionRecord{{Kind: Union, Members: []MethodTarget{{BindingTarget: BindingTarget{Ref: DocumentRef(path), Confidence: Exact}}}}}}}
 		},
-		"call import": func(_ *graphRecord, d *fileInputRecord) { d.CallImports = map[int]*Ref{0: &target} },
-		"reference import": func(_ *graphRecord, d *fileInputRecord) {
-			d.ReferenceImports = map[int]*Ref{1: &target}
-		},
+		"call import":       func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Imported, d.Calls[0].Direct = true, &target },
+		"reference import":  func(_ *graphRecord, d *fileInputRecord) { d.References[0].Direct = &target },
 		"missing reference": func(_ *graphRecord, d *fileInputRecord) { d.References = nil },
 		"reference owner":   func(_ *graphRecord, d *fileInputRecord) { d.References[0].Owner = 3 },
 		"decorated":         func(_ *graphRecord, d *fileInputRecord) { d.References[0].Decorated = 3 },
@@ -93,6 +91,39 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 			got, err := DecodeCheckpoint(t.Context(), gob.NewDecoder(&buf), AnalysisPlan{}, limits)
 			if (err != nil) != (damage != nil) || (got == nil) != (damage != nil) {
 				t.Fatalf("decoded=%t, error=%v", got != nil, err)
+			}
+		})
+	}
+}
+
+// +case=A real import is only valid as Direct on an eligible site in its document.
+// +link=component://docs/ir/README.md#恢复依赖分析
+func TestRestoreSiteImports(t *testing.T) {
+	const path = "main.ts"
+	item := ImportItemRef(path, 0, 0)
+	for name, damage := range map[string]func(*Facts, *fileInputRecord){
+		"direct":       nil,
+		"local call":   func(_ *Facts, d *fileInputRecord) { d.Calls[0].Imported = false },
+		"member call":  func(f *Facts, _ *fileInputRecord) { f.Calls[0].Receiver = "obj" },
+		"member read":  func(f *Facts, _ *fileInputRecord) { f.References[0].Receiver = "obj" },
+		"skipped read": func(_ *Facts, d *fileInputRecord) { d.References[0].Included = false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := Facts{Path: path, Calls: []Call{{}}, References: []Reference{{}}}
+			d := fileInputRecord{
+				Path:       path,
+				Calls:      []callRecord{{Owner: -1, Imported: true, Direct: &item}},
+				References: []referenceRecord{{Owner: -1, Included: true, Direct: &item}},
+			}
+			if damage != nil {
+				damage(&f, &d)
+			}
+			g := NewGraph(NewAnalysisScope(map[string]Facts{path: f}), Limits{})
+			g.Index.Reaching = make(map[string]ReachingDefinitions)
+			g.Calls = make(map[string][]CallSite)
+			g.Index.Nodes[item] = Node{NodeKind: pkg.Import, Location: &SourceLocation{Path: path}}
+			if err := d.restore(g, f); (err != nil) != (damage != nil) {
+				t.Fatalf("unexpected restore result: %v", err)
 			}
 		})
 	}
