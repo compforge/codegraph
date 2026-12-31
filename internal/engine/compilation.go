@@ -49,8 +49,7 @@ func (e *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 	sources := e.sources
 	e.sources = nil
 	scope := &sources.Scope
-	slices.Sort(scope.Names)
-	report := analysis.GraphReport{Snapshot: e.snapshot, Documents: scope.Names}
+	report := analysis.GraphReport{Snapshot: e.snapshot}
 	plan := pipeline.Plan(e.opts.Level)
 	report.Analysis.Level = e.opts.Level
 	if !plan.StructureOnly {
@@ -84,6 +83,7 @@ func (e *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 	}
 	pipeline.ObserveStage(ctx, "extraction")
 	prepared, issues := frontend.Prepare(sources, plan)
+	report.Documents = scope.Names
 	var references int
 	for _, p := range report.Documents {
 		f := scope.Files[p]

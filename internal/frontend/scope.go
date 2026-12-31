@@ -21,6 +21,7 @@ func Prepare(g *ir.Graph, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
 func (lookup Registry) Prepare(g *ir.Graph, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
 	g.Plan = plan
 	scope := &g.Scope
+	slices.Sort(scope.Names)
 	groups := map[string][]string{}
 	// Resolve each dialect and its compiler once for this snapshot.
 	adaptersByName := map[string]adapters.Adapter{}

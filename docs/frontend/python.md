@@ -115,9 +115,19 @@ Gopy 在文件模式下直接生成映射项、类关键字项和 `|` 分支。[
 `from . import name` / `from .. import name` 保留相对包锚点，可沿已提供的包 initializer 转导出绑定。
 
 绝对 import 缺少运行时搜索路径证据，即使只有一个本地目标也保持 constrained。
-路径候选来自快照根、与导入首段同名的当前文件祖先目录，以及最近的 pyproject.toml 所在目录
-和它的 src 子目录。这样同项目的 tests 目录可以引用旁边的包。
-无关目录不会自动成为搜索根。普通包、类型桩及 namespace package 边界见 [命名空间组织](../backend/namespaces.md)。
+依赖发现、模块绑定和外部依赖判断共用[导入根规则](../../internal/frontend/python/imports.go)。
+绝对导入从快照根、最近的 `pyproject.toml` 所在目录及其 `src` 子目录查找。
+如果导入方的某级祖先目录与模块首段同名，还会从该目录的父目录查找。
+`from jobs import tasks` 同时检查包和子模块的 `.py`、`.pyi` 及两种包初始化文件。
+找到候选只证明模块路径可达，具名导出仍由 Compiler 单独绑定。
+
+有项目清单时，[外部依赖判断](../../internal/frontend/python/external.go)只看当前导入方可见的材料。
+例如[两个项目的案例](../../tests/cases/testdata/python/imports/project-roots/)中，`app/src/jobs.pyi` 可以提供本地声明，
+`other/src/mail/client.py` 不会让 `app` 的 `mail.client` 变成本地导入。
+依赖发现可以提出尚未读取的候选，判断归属时只查询本批已接纳的文档。
+Frontend 在 Python 单元的有序路径中二分查找目录前缀。即使没有包初始化文件，
+`jobs/other/api.pyi` 也足以让缺失的 `jobs.tasks` 保留 `unresolved_import`，直到补入对应模块。
+这条证据不创建 Package，见[命名空间组织](../backend/namespaces.md)。
 
 独立脚本的目录可能出现在 Python 搜索路径中。当上述根都未命中，且导入文件所在目录没有
 `__init__.py` 或 `__init__.pyi` 时，`from jobs import work` 和 `import jobs as api`

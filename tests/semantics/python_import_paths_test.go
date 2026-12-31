@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case:id=python-package-layout,expect=`Absolute imports use bounded layout candidates and never claim runtime search-path certainty`
@@ -226,5 +227,72 @@ func TestPythonSiblingRebindAfterPackageAdmission(t *testing.T) {
 	const calls = `MATCH (:Function {name:'entry'})-[:calls]->(:Function {name:'work'}) RETURN 1`
 	if len(query(t, before, calls, nil)) != 1 || len(query(t, b.Result(), calls, nil)) != 0 || !hasDiagnostic(report, "unresolved_import") {
 		t.Fatalf("package boundary did not revise the binding: %v", report.Gaps())
+	}
+}
+
+// +case=An admitted descendant keeps missing imports under its Python root
+// visible. A different project, a path prefix or another language cannot.
+// +link=component://docs/frontend/python.md#模块与导入
+func TestPythonProjectRootsAcrossBatches(t *testing.T) {
+	ctx := t.Context()
+	b, report, err := buildTestBuilder(ctx, "roots", []codegraph.Document{
+		{Path: "workspace/pyproject.toml", Content: []byte("[project]\nname='outer'\n")},
+		{Path: "workspace/src/jobs/tasks.py", Content: []byte("def run(): pass\n")},
+		{Path: "workspace/app/pyproject.toml", Content: []byte("[project]\nname='app'\n")},
+		{Path: "workspace/app/main.py", Content: []byte("from jobs.tasks import run\ndef entry(): return run()\n")},
+		{Path: "workspace/app/src/jobs_extra/tasks.py", Content: []byte("def run(): pass\n")},
+		{Path: "workspace/app/src/jobs/tasks.ts", Content: []byte("export function run() {}")},
+	}, codegraph.Options{})
+	if err != nil || len(report.Gaps()) != 0 || report.Analysis.Uses != 0 {
+		t.Fatalf("expected an external import: %v %v", report, err)
+	}
+	add := func(name string) analysis.GraphReport {
+		t.Helper()
+		r, err := addDocumentsSync(b, ctx, codegraph.Document{Path: name, Content: []byte("def run() -> None: ...\n")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if r := add("workspace/app/src/jobs/other/api.pyi"); !hasDiagnostic(r, "unresolved_import") {
+		t.Fatalf("missing child hidden: %v", r)
+	}
+	before := b.Result()
+	const target = "workspace/app/src/jobs/tasks.pyi"
+	r := add(target)
+	const calls = `MATCH (:Function {name:'entry'})-[:calls]->(target:Function {name:'run'}) RETURN target`
+	rows := query(t, b.Result(), calls, nil)
+	if len(r.Gaps()) != 0 || len(rows) != 1 || rows[0]["target"].(codegraph.Node).Location.Path != target || len(query(t, before, calls, nil)) != 0 {
+		t.Fatalf("calls=%v gaps=%v", rows, r.Gaps())
+	}
+}
+
+// +case=An imported child may be a stub, a stub package or a gitlink.
+// +link=component://docs/frontend/python.md#模块与导入
+func TestPythonProjectChildModules(t *testing.T) {
+	const app = "app/main.py"
+	for _, child := range []codegraph.Document{
+		{Path: "app/src/jobs/tasks.pyi", Content: []byte("def run(): ...\n")},
+		{Path: "app/src/jobs/tasks/__init__.pyi", Content: []byte("def run(): ...\n")},
+		{Path: "app/src/jobs/tasks", Gitlink: "0123456789012345678901234567890123456789"},
+	} {
+		t.Run(child.Path, func(t *testing.T) {
+			g, report, err := codegraph.Analyze(t.Context(), "children", []codegraph.Document{
+				{Path: "app/pyproject.toml", Content: []byte("[project]\nname='app'\n")},
+				{Path: app, Content: []byte("from jobs import tasks\n")},
+				child,
+			}, codegraph.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			imports := g.RelationsFrom(codegraph.DocumentID(app), codegraph.Imports)
+			if len(imports) != 1 || hasDiagnostic(report, "unresolved_import") {
+				t.Fatalf("imports=%v gaps=%v", imports, report.Gaps())
+			}
+			checkDependencyEvidence(t, g, imports[0].ID)
+			if deps := g.DocumentDependencies(); len(deps) != 1 || deps[0].Target != codegraph.DocumentID(child.Path) {
+				t.Fatal(deps)
+			}
+		})
 	}
 }

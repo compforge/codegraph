@@ -23,7 +23,7 @@ type Adapter struct {
 	Extractor Extractor
 	Organizer extension.Organizer
 	// Configure contributes project metadata even at O0. Prepare runs once
-	// per active unit with the complete snapshot and its owned paths.
+	// per active unit with the complete snapshot and its owned paths in lexical order.
 	Configure func(*ir.AnalysisScope, []string) []ir.Gap
 	Prepare   func(*ir.AnalysisScope, []string)
 	// Pipeline supplies the passes for this unit. Extraction and structure-only

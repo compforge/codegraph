@@ -55,15 +55,20 @@ func (site ImportSite) Ref(path string) Ref {
 	return ImportItemRef(path, site.Import, site.Binding)
 }
 
+// ModuleName identifies the source module separately from an imported member.
+func (i Import) ModuleName() string {
+	if i.From != "" {
+		return i.From
+	}
+	return i.Path
+}
+
 // ModuleItems keeps each imported/exported source item even without an endpoint.
 // Statement spans continue to serve lexical lookup; item spans serve navigation.
 func ModuleItems(f Facts) []ModuleItem {
 	var out []ModuleItem
 	for i, imp := range f.Imports {
-		specifier := imp.Path
-		if imp.From != "" {
-			specifier = imp.From
-		}
+		specifier := imp.ModuleName()
 		if imp.Relative > 0 && !strings.HasPrefix(specifier, ".") {
 			specifier = strings.Repeat(".", imp.Relative) + specifier
 		}

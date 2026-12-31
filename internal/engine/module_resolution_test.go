@@ -115,6 +115,9 @@ func TestModuleResolutionAcrossBatches(t *testing.T) {
 			"import {run} from 'lib'; export function start(){run()}",
 			"export function run(){}", "export const spare=1", `{"name":"lib","exports":"./start.ts"}`,
 		}},
+		{"python-project", []string{"app/main.py", "app/pyproject.toml", "other/jobs.py", "app/src/jobs.pyi"}, []string{
+			"from jobs import run\ndef entry(): return run()\n", "[project]\nname='app'\n", "def run(): pass\n", "def run(): ...\n",
+		}},
 		{"python", []string{"src/app.py", "src/lib.py", "src/__init__.py", "pyproject.toml"}, []string{
 			"import lib\nlib.run()\n", "def run(): pass\n", "", "[project]\nname = 'sample'\n",
 		}},
