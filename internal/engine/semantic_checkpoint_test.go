@@ -259,8 +259,8 @@ export function run(s:string) {
 		if f.Calls[call.Ordinal].CalleeReference != call.Callee.Reference+1 || g.BindingFor(g.Discovery[main].References[call.Callee.Reference]) != call.Callee {
 			t.Fatalf("%s: restored call and reference do not share the callee binding", level)
 		}
-		if call.Direct == nil || *call.Direct != missing || call.Qualifier != nil {
-			t.Fatalf("%s: restored call lost its direct import: %+v", level, call)
+		if call.Direct == nil || *call.Direct != missing || call.Direct != g.Discovery[main].References[call.Callee.Reference].Direct || call.Qualifier != nil {
+			t.Fatalf("%s: restored call lost its shared direct import: %+v", level, call)
 		}
 		var read bool
 		for i, ref := range f.References {

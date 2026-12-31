@@ -87,6 +87,9 @@ function Outer() {
 					t.Fatalf("missing module: %+v, gap %+v", missing, missing.Gap)
 				}
 
+				if tc.ext != "go" && (missing.Direct == nil || *missing.Direct != ir.ImportItemRef(path, 0, 0)) {
+					t.Fatalf("missing module lost its import alias: %+v", missing)
+				}
 				current := compileQueryIR(t, level, tc.manifest, entry, lib)
 				call := one(current, pos)
 				if call.Form != pkg.Calls || current.Node(call.Owner).Name != "Entry" || current.File(path).Text(call.Span) != tc.call ||

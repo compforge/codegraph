@@ -32,7 +32,7 @@ type declarationInput struct {
 
 type callRecord struct {
 	CalleeReference                              int
-	Direct, Qualifier                            *Ref
+	StandaloneImport, Qualifier                  *Ref
 	Ordinal, Owner                               int
 	NameSpan, CalleeExpression                   Span
 	TypeArguments                                []Span
@@ -105,10 +105,15 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 			}
 			c := f.Calls[site.Ordinal]
 			d.Calls[i] = callRecord{
-				CalleeReference: c.CalleeReference, Ordinal: site.Ordinal, Owner: site.Owner, Direct: site.Direct, Qualifier: site.Qualifier,
+				CalleeReference: c.CalleeReference, Ordinal: site.Ordinal, Owner: site.Owner, Qualifier: site.Qualifier,
 				Origin: site.Origin, Excluded: site.Excluded,
 				NameSpan: c.NameSpan, CalleeExpression: c.CalleeExpression, TypeArguments: c.TypeArguments, Hints: c.Targets,
 				Imported: c.Imported, Blocked: c.Blocked, Builtin: c.Builtin, ComputedReceiver: c.ComputedReceiver}
+			if direct, shared := inputs.CalleeImport(c); !shared {
+				d.Calls[i].StandaloneImport = site.Direct
+			} else if site.Direct != direct {
+				return fmt.Errorf("%s: call %d disagrees with its callee import", path, site.Ordinal)
+			}
 		}
 		for i, site := range inputs.References {
 			r := f.References[i]
@@ -312,14 +317,18 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 		if c.Qualifier != nil && (syntax.Receiver == "" || c.ComputedReceiver || !g.Index.namespaceImport(f.Path, *c.Qualifier)) {
 			return fmt.Errorf("invalid namespace qualifier for call %d", c.Ordinal)
 		}
-		if c.Direct != nil && (c.Qualifier != nil || !c.Imported || syntax.Receiver != "" || !validImport(*c.Direct)) {
-			return fmt.Errorf("invalid direct import for call %d", c.Ordinal)
+		direct, shared := inputs.CalleeImport(*syntax)
+		if item := c.StandaloneImport; item != nil {
+			if shared || !c.Imported || syntax.Receiver != "" || !validImport(*item) {
+				return fmt.Errorf("invalid standalone import for call %d", c.Ordinal)
+			}
+			direct = item
 		}
 		if c.Origin != "" && c.Origin != pkg.OriginUnknown && !c.Origin.OutsideRepository() || c.Excluded && !c.Origin.OutsideRepository() {
 			return fmt.Errorf("invalid call origin %d", c.Ordinal)
 		}
 		calls[i] = CallSite{
-			Ordinal: c.Ordinal, Owner: c.Owner, Direct: c.Direct, Qualifier: c.Qualifier,
+			Ordinal: c.Ordinal, Owner: c.Owner, Direct: direct, Qualifier: c.Qualifier,
 			Origin: c.Origin, Excluded: c.Excluded, Callee: g.CalleeBinding(f.Path, *syntax),
 		}
 		g.EvaluateCall(&calls[i])

@@ -55,6 +55,18 @@ func (g *Graph) BindingFor(s ReferenceInput) *ReferenceBinding {
 	return &g.Bindings[s.binding-1]
 }
 
+// CalleeImport borrows the direct import decision of an included callee
+// reference. A nil import is also a decision. The name may be shadowed.
+// +spec=Use the syntax link even when an external name has no lexical binding.
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
+func (d *DiscoveryInputs) CalleeImport(c Call) (*Ref, bool) {
+	if !c.Imported || c.Receiver != "" || c.CalleeReference == 0 {
+		return nil, false
+	}
+	ref := &d.References[c.CalleeReference-1]
+	return ref.Direct, ref.Included
+}
+
 // Invocation borrows the call that used this reference as its callee.
 func (g *Graph) Invocation(s ReferenceInput) *Use {
 	if s.callUse == 0 {

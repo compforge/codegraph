@@ -53,7 +53,7 @@ type CallSite struct {
 	graph.ElementState
 	Ordinal, Owner   int
 	Callee           *ReferenceBinding
-	Direct           *Ref // Import bound to the callee itself, even if the target is unresolved.
+	Direct           *Ref // Borrowed from the callee reference when included, otherwise resolved at the call.
 	Qualifier        *Ref // Namespace import bound to the receiver, independently of the member.
 	Targets          []UseBinding
 	Origin           pkg.TargetOrigin // Checked or inferred outside origin. Repository targets take priority.

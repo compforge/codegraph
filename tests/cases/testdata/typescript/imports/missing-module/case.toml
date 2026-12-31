@@ -1,0 +1,14 @@
+description = "Only the imported alias depends on the missing module. A shadowing local function stays callable."
+diagnostics = ["unresolved_import", "unresolved_import_binding", "unresolved_call"]
+
+[[relations]]
+source = "main.ts#write"
+kind = "calls"
+expression = "store()"
+targets = []
+
+[[relations]]
+source = "main.ts#shadow"
+kind = "calls"
+expression = "store()"
+targets = ["main.ts#shadow.store"]

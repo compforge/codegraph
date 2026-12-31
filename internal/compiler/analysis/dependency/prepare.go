@@ -28,17 +28,6 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 				u.Direct = directImport(g.Index, f, h.Name, h.Module, h.Span, h.Space, !h.Blocked)
 			}
 		}
-		for i := range g.Calls[path] {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			site := &g.Calls[path][i]
-			c := f.Calls[site.Ordinal]
-			site.Direct = directImport(g.Index, f, c.Name, c.Receiver, c.NameSpan, ir.ValueSpace, c.Imported)
-			site.Qualifier = g.Index.CallQualifier(f, c)
-			selected := g.Selections[ir.SourceLocation{Path: path, Span: c.CalleeSpan()}]
-			site.Origin = memberOrigin(selected, c.Name, pkg.Calls, site.Origin)
-		}
 		for i, r := range f.References {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -64,6 +53,21 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			if r.AliasTarget && r.Owner >= 0 && r.UseKind() == pkg.UsesType {
 				g.CompleteTypeAlias(ir.DeclarationRef(path, r.Owner), g.ReferenceOrigin(*site))
 			}
+		}
+		for i := range g.Calls[path] {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			site := &g.Calls[path][i]
+			c := f.Calls[site.Ordinal]
+			if direct, shared := inputs.CalleeImport(c); shared {
+				site.Direct = direct
+			} else {
+				site.Direct = directImport(g.Index, f, c.Name, c.Receiver, c.NameSpan, ir.ValueSpace, c.Imported)
+			}
+			site.Qualifier = g.Index.CallQualifier(f, c)
+			selected := g.Selections[ir.SourceLocation{Path: path, Span: c.CalleeSpan()}]
+			site.Origin = memberOrigin(selected, c.Name, pkg.Calls, site.Origin)
 		}
 	}
 	return ctx.Err()
