@@ -236,3 +236,33 @@ func TestManifestContextConflictAndIsolation(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// +case=The admitted go.mod continues to own its directory after caller
+// inputs change. Conflict diagnostics reflect only the current hints.
+// +link=component://docs/ir/README.md#事实的生命周期
+func TestGoModuleInputReplacement(t *testing.T) {
+	b, err := NewBatch("go", Options{ModulePath: "example.org/hint"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newTestExtractor(t, nil)
+	if err := b.Add(extractTestFacts(t, e, "go.mod", "module example.org/app\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, hint := range []string{"example.org/hint", "example.org/app", "example.org/other"} {
+		if err := b.SetInputs([]pkg.Component{{Root: ".", GoModule: hint}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		resolution := b.sources.Scope.Resolution
+		if dir, ok := resolution.GoImportDir("example.org/app/lib"); !ok || dir != "lib" {
+			t.Fatal("lost admitted module")
+		}
+		if _, ok := resolution.GoImportDir(hint + "/lib"); ok != (hint == "example.org/app") {
+			t.Fatalf("stale ownership for %q", hint)
+		}
+		_, report, err := b.Analyze(t.Context())
+		if err != nil || hasDiagnostic(report, "conflicting_module_context") != (hint != "example.org/app") {
+			t.Fatalf("hint=%q report=%v err=%v", hint, report, err)
+		}
+	}
+}

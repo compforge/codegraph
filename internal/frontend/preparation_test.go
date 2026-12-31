@@ -118,8 +118,9 @@ func TestManifestOnlyScope(t *testing.T) {
 	scope := ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f})
 	scope.Resolution = scope.Resolution.WithGoModule("example.org/hint")
 	input, gaps := frontend.Prepare(ir.NewSources(scope), ir.AnalysisPlan{StructureOnly: true})
-	if len(gaps) != 1 || gaps[0].Code != "conflicting_module_context" || input.Graph.Scope.Resolution.GoModules["."] != "example.org/actual" || scope.Resolution.GoModules["."] != "example.org/hint" {
-		t.Fatalf("configuration=%v original=%v gaps=%v", input.Graph.Scope.Resolution.GoModules, scope.Resolution.GoModules, gaps)
+	_, module, _ := input.Graph.Scope.Resolution.GoModule(".")
+	if len(gaps) != 1 || gaps[0].Code != "conflicting_module_context" || module != "example.org/actual" || scope.Resolution.GoModuleHints["."] != "example.org/hint" {
+		t.Fatalf("configuration=%v original=%v gaps=%v", module, scope.Resolution.GoModuleHints, gaps)
 	}
 	if len(input.Units) != 1 || input.Units[0].Organizer == nil {
 		t.Fatal("go.mod has no organizer")

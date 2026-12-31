@@ -15,7 +15,7 @@ import (
 // already charged before per-import mappings are added.
 // +link=component://docs/analysis.md#仓内目标与外部依赖
 func PrepareComponents(components []pkg.Component, limit int) (ir.ResolutionContext, int, error) {
-	out := ir.ResolutionContext{Components: map[string]pkg.Component{}, GoModules: map[string]string{}}
+	out := ir.ResolutionContext{Components: map[string]pkg.Component{}, GoModuleHints: map[string]string{}}
 	used := len(components)
 	for _, c := range components {
 		used += len(c.Manifests) + len(c.Entrypoints)
@@ -39,7 +39,7 @@ func PrepareComponents(components []pkg.Component, limit int) (ir.ResolutionCont
 			if strings.TrimSpace(c.GoModule) == "" {
 				return out, 0, fmt.Errorf("invalid Go module for %q", c.Root)
 			}
-			out.GoModules[c.Root] = c.GoModule
+			out.GoModuleHints[c.Root] = c.GoModule
 		}
 		if c.TypeScriptLibrary != nil && c.TypeScriptProvider != nil {
 			return out, 0, fmt.Errorf("component %q supplies both TypeScriptLibrary and TypeScriptProvider", c.Root)

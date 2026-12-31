@@ -11,7 +11,8 @@ import (
 // ImportResolver applies manifest-backed mappings before source admission.
 // Only paths and detached configuration facts participate in this lookup.
 type ImportResolver struct {
-	js ecmascript.ModuleResolver
+	sources *ir.Graph
+	js      ecmascript.ModuleResolver
 }
 
 func NewImportResolver(paths []string) (ImportResolver, error) {
@@ -22,17 +23,20 @@ func NewImportResolver(paths []string) (ImportResolver, error) {
 		}
 		files[p] = true
 	}
-	js := ecmascript.NewModuleResolver(func(p string) (string, bool) {
+	sources := ir.NewSources(ir.AnalysisScope{})
+	js := ecmascript.NewModuleResolver(&sources.Scope, func(p string) ir.ModuleFile {
 		if !files[p] {
-			return "", false
+			return ir.ModuleFile{}
 		}
-		return Detect(p), true
+		return ir.ModuleFile{Present: true, Language: Detect(p)}
 	})
-	return ImportResolver{js: js}, nil
+	return ImportResolver{sources: sources, js: js}, nil
 }
 
 func (r ImportResolver) AddConfig(f ir.Facts) {
-	r.js.AddImportConfig(f)
+	if f.ImportConfig != nil {
+		r.sources.AddDocument(ir.Facts{Path: f.Path, ImportConfig: f.ImportConfig})
+	}
 }
 
 func (r ImportResolver) Resolve(document, specifier string) (ir.ImportResolution, bool) {

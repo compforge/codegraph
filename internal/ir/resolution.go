@@ -159,10 +159,11 @@ func (imports ExternalImports) Import(i int) bool { return imports[i] }
 type ResolutionContext struct {
 	// External holds per-document origin rules for this snapshot, including
 	// forwarded imports learned during linking. It never enters cached Facts.
-	External   map[string]ExternalUses
-	Components map[string]pkg.Component
-	GoModules  map[string]string
-	Imports    map[ImportKey]ImportResolution
+	External      map[string]ExternalUses
+	Components    map[string]pkg.Component
+	GoModuleHints map[string]string // Caller hints.
+	Providers     ModuleProviders
+	Imports       map[ImportKey]ImportResolution
 }
 
 // Owner returns the deepest component. An unowned document has no caller hints.
@@ -194,23 +195,40 @@ func (r ResolutionContext) Import(f Facts, i Import) (ImportResolution, bool) {
 // WithGoModule normalizes root shorthand and explicit module mappings once for
 // both organization and binding. An explicit root mapping overrides shorthand.
 func (r ResolutionContext) WithGoModule(fallback string) ResolutionContext {
-	if fallback == "" || r.GoModules["."] != "" {
+	if fallback == "" || r.GoModuleHints["."] != "" {
 		return r
 	}
-	modules := make(map[string]string, len(r.GoModules)+1)
-	for root, name := range r.GoModules {
+	modules := make(map[string]string, len(r.GoModuleHints)+1)
+	for root, name := range r.GoModuleHints {
 		modules[root] = name
 	}
 	modules["."] = fallback
-	r.GoModules = modules
+	r.GoModuleHints = modules
 	return r
+}
+
+// GoModules iterates effective Go module ownership. A supplied declaration
+// shadows a hint for the same directory without modifying the caller's map.
+func (r ResolutionContext) GoModules() iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		for root, name := range r.Providers.goModules {
+			if !yield(root, name) {
+				return
+			}
+		}
+		for root, name := range r.GoModuleHints {
+			if _, declared := r.Providers.goModules[root]; !declared && !yield(root, name) {
+				return
+			}
+		}
+	}
 }
 
 // GoImportDir chooses the most specific module path. Nested module roots also
 // bound ownership: a parent module cannot claim source inside a child module.
 func (r ResolutionContext) GoImportDir(imported string) (string, bool) {
 	root, best := "", ""
-	for candidate, module := range r.GoModules {
+	for candidate, module := range r.GoModules() {
 		if imported == module || strings.HasPrefix(imported, module+"/") {
 			if len(module) > len(best) || module == best && candidate < root {
 				root, best = candidate, module
@@ -222,7 +240,7 @@ func (r ResolutionContext) GoImportDir(imported string) (string, bool) {
 	}
 
 	dir := path.Join(root, strings.TrimPrefix(strings.TrimPrefix(imported, best), "/"))
-	for other := range r.GoModules {
+	for other := range r.GoModules() {
 		if other != root && (root == "." || strings.HasPrefix(other, root+"/")) && (dir == other || strings.HasPrefix(dir, other+"/")) {
 			return "", false
 		}
@@ -233,7 +251,7 @@ func (r ResolutionContext) GoImportDir(imported string) (string, bool) {
 // GoModule returns the supplied module owning dir. A nested module is an
 // independent owner, not a child namespace of its enclosing filesystem module.
 func (r ResolutionContext) GoModule(dir string) (root, module string, ok bool) {
-	for candidate, value := range r.GoModules {
+	for candidate, value := range r.GoModules() {
 		if candidate == "." || dir == candidate || strings.HasPrefix(dir, candidate+"/") {
 			if root == "" || candidate != "." && (root == "." || len(candidate) > len(root)) {
 				root, module = candidate, value

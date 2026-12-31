@@ -591,7 +591,7 @@ func (g *batchQueue) stageDocuments(ctx context.Context, documents []Document, s
 				g.cachedFacts(document) // Release exploration retention after admission.
 			}
 			if ok {
-				staged.AddDocument(facts)
+				g.admit(staged, facts)
 				total += document.size()
 				next++
 				continue
@@ -613,7 +613,7 @@ func (g *batchQueue) stageDocuments(ctx context.Context, documents []Document, s
 					Location: emission.Location(frontend.DocumentOnly(name, batch[i].Content).SourceFile(), ir.Span{End: len(batch[i].Content)})}
 				continue
 			}
-			staged.AddDocument(result.facts)
+			g.admit(staged, result.facts)
 			total += int64(len(result.facts.Source) + len(result.facts.Gitlink) + len(result.facts.Symlink))
 			delete(failures, name)
 		}

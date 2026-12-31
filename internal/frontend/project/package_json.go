@@ -22,20 +22,20 @@ func (*PackageJSON) Language() string { return "javascript" }
 func (x *extraction) packageField(pkg *PackageJSON, key string, n ir.Span, raw json.RawMessage) {
 	if x.seen[key] {
 		x.issue(n, "duplicate package entry "+key)
-		x.f.ImportConfig = nil
+		x.pkg = nil
 		return
 	}
 	x.seen[key] = true
 	var value any
 	if json.Unmarshal(raw, &value) != nil {
-		x.f.ImportConfig = nil
+		x.pkg = nil
 		return
 	}
 	if key != "exports" {
 		text, ok := value.(string)
 		if !ok {
 			x.issue(n, "unsupported package entry "+key)
-			x.f.ImportConfig = nil
+			x.pkg = nil
 			return
 		}
 		if key == "main" {
@@ -76,7 +76,7 @@ func (x *extraction) packageJSON() error {
 		return nil
 	}
 	pkg := &PackageJSON{}
-	x.f.ImportConfig = pkg
+	x.pkg = pkg
 	for decoder.More() {
 		key, err := decoder.Token()
 		if err != nil {

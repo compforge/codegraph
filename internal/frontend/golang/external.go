@@ -150,7 +150,7 @@ func packageName(imported string) string {
 // A path under a repository module may fail GoImportDir when it crosses
 // another module's root. Keep that misconfiguration visible.
 func belongsToModule(imported string, resolution ir.ResolutionContext) bool {
-	for _, name := range resolution.GoModules {
+	for _, name := range resolution.GoModules() {
 		if _, ok := ImportDir(name, imported); ok {
 			return true
 		}

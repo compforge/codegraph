@@ -28,7 +28,6 @@ import (
 type compilation struct {
 	snapshot    string
 	opts        Options
-	resolution  ir.ResolutionContext
 	tags        *TagMatcher
 	sources     *ir.Graph
 	failures    map[string]pkg.Diagnostic
@@ -83,15 +82,11 @@ func (e *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 		failures[name] = d
 		report.Diagnostics = append(report.Diagnostics, d)
 	}
-	scope.Resolution = e.resolution.WithGoModule(e.opts.ModulePath)
-	scope.DocumentTags = make(map[string][]Tag, len(scope.Files))
 	pipeline.ObserveStage(ctx, "extraction")
 	prepared, issues := frontend.Prepare(sources, plan)
-	e.resolution = ir.ResolutionContext{}
 	var references int
 	for _, p := range report.Documents {
 		f := scope.Files[p]
-		scope.DocumentTags[p] = e.tags.DocumentTags(Document{Path: p, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink})
 		raw := len(f.Calls) + len(f.References) + len(f.TypeRelations) + len(f.ResourceReferences)
 		if raw > e.opts.Resources.Analysis.RawUses-report.Analysis.RawUses {
 			return nil, &BuildBudgetError{Stage: "analysis", Resource: "RawUses", Used: report.Analysis.RawUses, Adding: raw, Limit: e.opts.Resources.Analysis.RawUses}
@@ -247,7 +242,7 @@ func (p *publicationInput) publish(ctx context.Context, view ir.EmitIndex, polic
 }
 
 func (b *Batch) newCompilation(sources *ir.Graph, failures map[string]pkg.Diagnostic) *compilation {
-	e := compilation{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, sources: sources, failures: failures}
+	e := compilation{snapshot: b.snapshot, opts: b.opts, tags: b.tagMatcher, sources: sources, failures: failures}
 	relations, nodes, edges := graph.Sizes(b.Result())
 	e.edgeCapacity = rebuildCapacity(relations, b.opts.Resources.Analysis.Relations)
 	e.nodeCapacity = rebuildCapacity(nodes, b.opts.Resources.MaxNodes)

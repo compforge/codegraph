@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/compforge/codegraph/internal/frontend/ecmascript"
-	"github.com/compforge/codegraph/internal/frontend/golang"
 	"github.com/compforge/codegraph/internal/frontend/python"
 	"github.com/compforge/codegraph/internal/ir"
 )
@@ -17,33 +16,27 @@ import (
 type Dependencies struct {
 	lookup                   ir.ModuleLookup
 	directory                func(string) []string
-	resolution               ir.ResolutionContext
-	js                       ecmascript.ModuleResolver
-	configured               map[string]bool
+	scope                    *ir.AnalysisScope
+	unavailable              map[string]bool
 	packages                 map[string]bool
 	waiting                  map[string]map[string]bool
 	goImporters, jsImporters []string
 }
 
-func NewDependencies(lookup ir.ModuleLookup, directory func(string) []string, resolution ir.ResolutionContext) *Dependencies {
-	js := ecmascript.NewModuleResolver(func(name string) (string, bool) {
-		file := lookup(name)
-		return file.Language, file.Present
-	})
-	return &Dependencies{lookup: lookup, directory: directory, resolution: resolution, js: js,
-		configured: make(map[string]bool), packages: make(map[string]bool), waiting: make(map[string]map[string]bool)}
+func NewDependencies(scope *ir.AnalysisScope, lookup ir.ModuleLookup, directory func(string) []string) *Dependencies {
+	return &Dependencies{scope: scope, lookup: lookup, directory: directory,
+		packages: make(map[string]bool), waiting: make(map[string]map[string]bool)}
 }
 
-// Configure returns the added paths and importers affected by this wave.
+// Revisit returns the added paths and importers affected by this wave.
 // Rejected metadata releases its waiters too. A project mapping can also
 // resolve earlier imports outside the manifest's own directory.
-func (d *Dependencies) Configure(files map[string]ir.Facts, added []string) []string {
-	var modules []string
-	var jsChanged bool
+func (d *Dependencies) Revisit(added []string) []string {
+	var goChanged, jsChanged bool
 	var retry []string
 	js := ecmascript.Adapter{}
 	for _, name := range added {
-		f := files[name]
+		f, admitted := d.scope.Files[name]
 		if len(f.Imports) > 0 {
 			switch {
 			case f.Language == "go":
@@ -59,18 +52,22 @@ func (d *Dependencies) Configure(files map[string]ir.Facts, added []string) []st
 			retry = append(retry, importer)
 		}
 		delete(d.waiting, name)
-		d.configured[name] = true
-		if f.Language == "gomod" {
-			modules = append(modules, name)
+		if !admitted {
+			if d.unavailable == nil {
+				d.unavailable = make(map[string]bool)
+			}
+			d.unavailable[name] = true
 		}
-		if d.js.AddImportConfig(f) {
-			jsChanged = true
+		if cfg := f.ImportConfig; cfg != nil {
+			switch cfg.Kind {
+			case ir.GoModuleProvider:
+				goChanged = true
+			case ir.PackageProvider, ir.OutputProvider:
+				jsChanged = true
+			}
 		}
 	}
-	if len(modules) > 0 {
-		scope := ir.AnalysisScope{Files: files, Resolution: d.resolution}
-		golang.ConfigureModules(&scope, modules)
-		d.resolution = scope.Resolution
+	if goChanged {
 		retry = append(retry, d.goImporters...)
 	}
 	if jsChanged {
@@ -100,6 +97,7 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, demand ir.ImportDe
 	dir := path.Dir(f.Path)
 	py, js := python.Adapter{}, ecmascript.Adapter{}
 	var policy modulePaths
+	var resolver ecmascript.ModuleResolver
 	switch {
 	case f.Language == "go":
 		d.goPackage(dir, strings.HasSuffix(f.Path, "_test.go"), add)
@@ -113,7 +111,7 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, demand ir.ImportDe
 			if !demand.Includes(i) {
 				continue
 			}
-			if target, ok := d.resolution.GoImportDir(imp.Path); ok && ready(target, "go.mod") {
+			if target, ok := d.scope.Resolution.GoImportDir(imp.Path); ok && ready(target, "go.mod") {
 				d.goPackage(target, false, func(name string) { visit(Dependency{Path: name, Import: &f.Imports[i]}) })
 			}
 		}
@@ -133,6 +131,7 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, demand ir.ImportDe
 			return nil
 		}
 		policy = js
+		resolver = ecmascript.NewModuleResolver(d.scope, d.lookup)
 	default:
 		return nil
 	}
@@ -143,9 +142,9 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, demand ir.ImportDe
 		if !demand.Includes(i) || imp.Form == ir.FormDynamic {
 			continue
 		}
-		resolved, supplied := d.resolution.Import(f, imp)
+		resolved, supplied := d.scope.Resolution.Import(f, imp)
 		if !supplied && js.Compatible(f.Language) {
-			resolved, supplied = d.js.Resolve(f.Path, imp.Path)
+			resolved, supplied = resolver.Resolve(f.Path, imp.Path)
 		}
 		candidates := resolved.Targets
 		if !supplied {
@@ -169,7 +168,7 @@ func (d *Dependencies) ready(importer, dir, config string, add func(string)) boo
 	for {
 		name := path.Join(dir, config)
 		if d.lookup(name).Present {
-			if d.configured[name] {
+			if _, admitted := d.scope.Files[name]; admitted || d.unavailable[name] {
 				return true
 			}
 			if d.waiting[name] == nil {

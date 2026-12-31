@@ -11,15 +11,9 @@ func moduleKey(root, name string) ir.NamespaceKey {
 	return ir.NamespaceKey{Language: "go", Kind: "Module", Anchor: root, Name: name}
 }
 
-// ConfigureModules applies supplied source declarations before organization
-// and binding. It copies context so another build or old Graph cannot be changed.
-// +spec=`A supplied go.mod declaration wins over conflicting caller hints, with a diagnostic`
-func ConfigureModules(scope *ir.AnalysisScope, paths []string) []ir.Gap {
-	resolution := &scope.Resolution
-	modules := make(map[string]string, len(resolution.GoModules))
-	for root, name := range resolution.GoModules {
-		modules[root] = name
-	}
+// CheckModules reports conflicts against the caller's original hints.
+// +spec=A supplied go.mod declaration wins over conflicting caller hints, with a diagnostic.
+func CheckModules(scope *ir.AnalysisScope, paths []string) []ir.Gap {
 	var gaps []ir.Gap
 	for _, p := range paths {
 		f := scope.Files[p]
@@ -27,12 +21,10 @@ func ConfigureModules(scope *ir.AnalysisScope, paths []string) []ir.Gap {
 			continue
 		}
 		root, name := path.Dir(p), f.Manifest.Name
-		if old := modules[root]; old != "" && old != name {
+		if old := scope.Resolution.GoModuleHints[root]; old != "" && old != name {
 			gaps = append(gaps, ir.Gap{Path: p, Span: f.Manifest.NameSpan, Code: "conflicting_module_context", Reference: "supplied go.mod overrides conflicting module context", Relation: "contains"})
 		}
-		modules[root] = name
 	}
-	resolution.GoModules = modules
 	return gaps
 }
 
