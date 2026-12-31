@@ -75,6 +75,7 @@ func TestPrepareUnits(t *testing.T) {
 		"a": {Language: "dialect"}, "b": {Language: "base"}, "z": {Language: "project"},
 	})
 	for _, structure := range []bool{true, false} {
+		scope.Names = []string{"z", "b", "a"}
 		var events []string
 		registry := frontend.Registry(func(name string) adapters.Adapter {
 			switch name {

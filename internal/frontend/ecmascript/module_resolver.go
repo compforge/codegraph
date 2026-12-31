@@ -70,7 +70,8 @@ func packageName(spec string) string {
 	return root
 }
 
-func (s ModuleResolver) IsExternal(name string, hasProject bool) bool {
+func (s ModuleResolver) IsExternal(imp ir.Import, hasProject bool) bool {
+	name := imp.ModuleName()
 	if strings.HasPrefix(name, "node:") {
 		return true
 	}

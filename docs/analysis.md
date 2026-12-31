@@ -338,7 +338,7 @@ CodeGraph 不下载依赖。若候选集已经包含依赖源码，由调用方�
 |---|---|---|
 | [Go](../internal/frontend/golang/external.go) | 导入方的模块已知时，检查本轮全部 `go.mod` 和模块提示 | 其他已提供模块、相对导入、属于仓内模块但尚缺文件的路径 |
 | [JS / TS / TSX](../internal/frontend/ecmascript/module_resolver.go) | 所在目录或祖先的 `package.json`、仓内包名和入口映射。TS / TSX 也可用[声明环境](frontend/typescript.md#声明环境)中的精确模块名。`node:` 可直接识别 | 相对路径、仓内 workspace 包、显式映射及尚不能排除的路径别名 |
-| [Python](../internal/frontend/python/external.go) | 所在目录或祖先的 `pyproject.toml` 和本轮可见的顶层模块、包 | 相对导入、已有模块或包、显式映射和已提供的 gitlink 边界 |
+| [Python](../internal/frontend/python/external.go) | 项目清单与[导入方可见的搜索根](frontend/python.md#模块与导入) | 相对导入、可见的模块或类型桩、含 Python 文档的同名目录、显式映射和 gitlink 边界 |
 
 只跳过能归为外部的使用。`fmt.Println(lib.Work())` 仍要解析实参里的 `lib.Work()`。
 同名局部变量遮蔽导入时，按实际绑定处理。缺少上下文时保留不确定性。补入模块或配置后重新判断，

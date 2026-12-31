@@ -1,0 +1,28 @@
+description = "Resolve local stubs and ignore matching names outside the importing project"
+diagnostics = []
+
+[[relations]]
+source = "app/main.py#entry"
+kind = "calls"
+expression = "run()"
+targets = ["app/src/jobs.pyi#run"]
+
+[[relations]]
+source = "app/main.py#entry"
+kind = "calls"
+expression = "send()"
+targets = []
+
+[[callees]]
+source = "app/main.py#entry"
+reads = ["app/main.py", "app/pyproject.toml", "app/src/jobs.pyi"]
+
+[[documents]]
+source = "app/main.py"
+target = "other/src/mail/client.py"
+absent = true
+
+[[directories]]
+source = "app"
+target = "other/src/mail"
+absent = true

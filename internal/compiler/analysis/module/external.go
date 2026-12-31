@@ -42,22 +42,19 @@ type externalUses struct {
 	environment Environment
 }
 
-func (env Environment) ExternalUses(scope ir.AnalysisScope, f ir.Facts, isExternal func(string, bool) bool) ir.ExternalUses {
+func (env Environment) ExternalUses(scope ir.AnalysisScope, f ir.Facts, isExternal func(ir.Import, bool) bool) ir.ExternalUses {
 	project := hasManifest(scope, f, env.Manifest)
 	ext := externalUses{ExternalImports: ir.ExternalImports{}, lexical: f.Lexical, environment: env}
 	for i, imp := range f.Imports {
 		if _, mapped := scope.Resolution.Import(f, imp); mapped || imp.Form == ir.FormDynamic || imp.Relative > 0 {
 			continue
 		}
-		name := imp.Path
-		if imp.From != "" {
-			name = imp.From
-		}
+		name := imp.ModuleName()
 		if name == "" || strings.HasPrefix(name, ".") {
 			continue
 		}
 		declared := env.Modules[name] != nil
-		if isExternal(name, project || declared) {
+		if isExternal(imp, project || declared) {
 			ext.ExternalImports[i] = true
 		}
 	}

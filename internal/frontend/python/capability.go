@@ -14,6 +14,7 @@ func Describe(language string) adapters.Capability {
 	}
 	cap.Limitations = []string{
 		"Partial Compilation uses only admitted documents.",
+		"Absolute imports use static search roots and standalone siblings. Runtime changes to sys.path are unknown.",
 		"Assigned calls can use a simple class return annotation on an undecorated synchronous module function that does not yield.",
 		"An unchanged T | None parameter can narrow to T on the non-None branch of an identity comparison.",
 		"Pattern captures require unambiguous bindings. Dynamic matching and exhaustive case coverage are not inferred.",
