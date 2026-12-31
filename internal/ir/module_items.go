@@ -241,16 +241,12 @@ func (x *Index) LocalImport(f Facts, name string, span Span, space BindingSpace)
 	return Ref{}, false
 }
 
-// CallQualifier identifies the import at the receiver token of a module
-// selector. A local object with the same name supplies no module evidence.
+// CallQualifier looks up the receiver token when no reference participated.
 // +spec=Only a visible namespace binding qualifies a call. Do not promote
 // methods of imported values or infer package ownership from spelling.
 // +link=component://docs/ir/README.md#共享分析进展
 func (x *Index) CallQualifier(f Facts, call Call) *Ref {
-	if call.Receiver == "" || call.ComputedReceiver {
-		return nil
-	}
-	receiver, ok := f.MemberReceivers[call.NameSpan]
+	receiver, ok := f.ReceiverSpan(call)
 	if !ok {
 		return nil
 	}

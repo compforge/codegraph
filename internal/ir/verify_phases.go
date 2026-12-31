@@ -30,6 +30,9 @@ func (g *Graph) VerifyDeclarations(ctx context.Context) error {
 			if !call.validCalleeReference(f.References) {
 				return fmt.Errorf("%s: invalid callee reference %d for call %d", path, call.CalleeReference, i)
 			}
+			if !call.validReceiverReference(&f) {
+				return fmt.Errorf("%s: invalid receiver reference %d for call %d", path, call.ReceiverReference, i)
+			}
 		}
 		for i, d := range f.Declarations {
 			if _, ok := g.Index.Nodes[DeclarationRef(path, i)]; !ok || d.Parent < -1 || d.Parent >= len(f.Declarations) || d.Parent == i {

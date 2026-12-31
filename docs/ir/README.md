@@ -35,7 +35,7 @@ IR 用 NodeKind 和 RelationKind 区分实体与关系，用属性记录证据�
 例如模块尚未检查、缺少文档、已确认外部依赖这三种情况都可能没有 `imports` 边，只有第二种能推动文档调度。
 
 以 [TypeScript 的 `store.save()`](../../tests/cases/testdata/typescript/calls/namespace-callees/) 为例。
-Frontend 记录 `store` 的位置和命名空间导入，Compiler 检查可见性后，把导入项记为调用的 `Use.Qualifier`。
+Frontend 将调用关联到 `store` 的引用。Compiler 确认该引用指向命名空间导入后，将这个导入项记为调用的 `Use.Qualifier`。
 这份证据能回答“从哪里找”，调用目标还要由成员解析证明。
 
 | 本轮已知事实 | 完整性检查 | 下一步 |
@@ -217,7 +217,7 @@ O0 记录源码项。按 O1 或 O2 检查本地导出时，尚未查找目标会
 
 ### 使用位置完整性
 
-[调用点](../../internal/ir/calls.go)通过 `CalleeReference` 共享[引用位置](../../internal/ir/discovery.go)的直接导入证据。
+[调用点](../../internal/ir/calls.go)通过 `CalleeReference` 和 `ReceiverReference` 分别读取被调用名称和接收者的[导入证据](../../internal/ir/discovery.go)。
 例如[缺少目标模块的别名](../../tests/cases/testdata/typescript/imports/missing-module/)仍然能指向导入项，局部同名函数则指向自己的声明。
 以[转导出示例](../../tests/cases/testdata/typescript/calls/reexport-callees/)为例，几个位置可以指向同一个最终声明，但经过的导入项不同。
 
@@ -225,13 +225,16 @@ O0 记录源码项。按 O1 或 O2 检查本地导出时，尚未查找目标会
 |---|---|---|
 | `save()` | `CallSite.Direct` 借用被调用名称的 `ReferenceInput.Direct` | `Use.Direct` 指向该 Import，`calls` 指向 `persist` |
 | `return save` | `ReferenceInput.Direct` 指向同一导入 | `Use.Direct` 保留导航目标，`reads` 指向 `persist` |
-| `api.save()` | `CallSite.Qualifier` 指向命名空间导入 | `Use.Qualifier` 供调度追踪模块，成员名没有直接导入 |
+| `api.save()` | `CallSite.Qualifier` 借用 `api` 引用的命名空间导入 | `Use.Qualifier` 供调度追踪模块，成员名没有直接导入 |
 | 局部函数遮蔽后的 `save()` | 调用点没有导入证据 | `calls` 指向局部函数 |
 
 在 `return save` 中，`ReferenceInput.Direct` 回答源码使用了哪个导入项，`Graph.BindingFor` 返回该引用最新的词法绑定。
 没有参与查找的引用可以没有绑定。查找过却没有目标的引用仍保留 `ReferenceBinding`，依赖发现可以读取失败原因。
 在 `save()` 中，[Frontend](../../internal/frontend/syntax/module_bindings.go) 将 `save` 在当前文档引用表中的位置写入 `Call.CalleeReference`。
 该字段从 1 开始计数，0 表示没有唯一的被调用名称。例如 `factory()()` 只有内层调用关联到 `factory` 的引用，外层调用消费内层返回的值。
+在 [`store.save()`](../../tests/cases/testdata/typescript/calls/namespace-callees/) 中，`CalleeReference` 指向 `save`，`ReceiverReference` 指向 `store`。
+只有接收者位置存在唯一的值名称引用时，才记录它的序号。局部对象遮蔽 `store` 时，名称仍有关联，调用没有命名空间限定符。
+`store["save"]()` 等计算属性访问保留独立的成员解析路径。
 Go 的同包声明可能遮蔽内建名称。补入这类引用时，[Go Frontend](../../internal/frontend/golang/scope.go) 在本轮副本中更新关联，保留缓存的单文件事实。
 [Graph.CalleeBinding](../../internal/ir/calls.go) 沿引用序号读取最新绑定。分类后，`CallSite.Callee` 与名称引用共享这条绑定，调用分派另行确定实际执行的目标。
 源码区间用于定位名称。[调用与引用的去重](../compiler/pipeline.md#调用点完整性)依据它们是否共享这条绑定。
@@ -477,8 +480,9 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
   按保存的来源和分析计划重新评估调用点的初始 Level。直接目标、实参索引、接口分派候选和回调缓存都由恢复后的分析产生。
 - 引用按文档和原序号从同一张绑定表恢复 [ReferenceInput](../../internal/ir/discovery.go) 中的绑定序号。检查点只为词法绑定无法判断来源的位置保存补充证据，
   如内建成员或外部模块。已知绑定与补充来源冲突时，读取端拒绝该记录。参与标记、所属声明和修饰目标随引用保存，类型用途和调用诊断规则按文档保存。
-- [直接导入](../../internal/ir/module_items.go)依赖词法作用域和到达定义。检查点随引用和继承子句保存 `Direct`，随成员调用保存 `Qualifier`。
-  对于具名导入调用，恢复时沿 `CalleeReference` 读取已参与分析的引用。只有缺少这条关联或引用被跳过时，调用记录才可携带 `StandaloneImport`。
+- [直接导入](../../internal/ir/module_items.go)依赖词法作用域和到达定义。检查点随引用和继承子句保存 `Direct`。
+  恢复时沿 `CalleeReference` 读取具名调用的直接导入，沿 `ReceiverReference` 检查接收者名称、角色和区间，再从它的直接导入恢复命名空间限定符。
+  只有缺少相应关联或引用被跳过时，调用记录才可携带 `StandaloneImport` 或 `StandaloneQualifier`。
   恢复时核对导入项归属和使用形式，拒绝重复记录和跳过的引用携带的导入项。绑定失败原因从 Import 节点读取。
 - 资源目标由恢复后的 `BindResources` 在同一批文档中查找。
 

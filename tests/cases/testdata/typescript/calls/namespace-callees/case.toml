@@ -1,4 +1,4 @@
-description = "A namespace call prioritizes its module ahead of a side-effect import"
+description = "Only the namespace call uses the import when a local object shadows its name"
 diagnostics = []
 
 [[relations]]
@@ -6,6 +6,12 @@ source = "main.ts#run"
 kind = "calls"
 expression = "store.save()"
 targets = ["store.ts#save"]
+
+[[relations]]
+source = "main.ts#shadow"
+kind = "calls"
+expression = "store.save()"
+targets = ["main.ts#shadow.store.save"]
 
 [[callees]]
 source = "main.ts#run"

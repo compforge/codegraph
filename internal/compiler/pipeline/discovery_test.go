@@ -302,3 +302,53 @@ func TestDirectImportWithoutCalleeBinding(t *testing.T) {
 		})
 	}
 }
+
+// +case=An included receiver owns even a negative lookup. Without one,
+// independent evidence at the receiver token can still identify a module.
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
+func TestReceiverQualifier(t *testing.T) {
+	const path = "main.ts"
+	recv, member := ir.Span{End: 3}, ir.Span{Start: 4, End: 8}
+	item := ir.ImportItemRef(path, 0, 0)
+	for _, tc := range []struct {
+		name              string
+		reference         int
+		omit, local, want bool
+	}{
+		{name: "namespace", reference: 1, want: true},
+		{name: "no reference", want: true},
+		{name: "omitted reference", reference: 1, omit: true, want: true},
+		{name: "local receiver", reference: 1, local: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := ir.Facts{Path: path, MemberReceivers: map[ir.Span]ir.Span{member: recv},
+				Calls: []ir.Call{{Receiver: "api", Name: "save", NameSpan: member, Span: ir.Span{End: 10}, ReceiverReference: tc.reference}}}
+			if tc.reference != 0 {
+				f.References = []ir.Reference{{Name: "api", Span: recv, Owner: -1, Kind: ir.NameUse}}
+			}
+			if tc.local {
+				f.Declarations = []ir.Declaration{{Name: "api", Kind: "variable", Parent: -1}}
+				f.RecordLocal(recv, 0)
+			}
+			g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{path: f}), ir.Limits{})
+			g.Index.Nodes[item] = ir.Node{NodeKind: pkg.Import, Location: &ir.SourceLocation{Path: path}, Binding: &ir.ModuleBinding{Form: ir.FormNamespace}}
+			g.Index.DirectImports = map[ir.SourceLocation]ir.Ref{{Path: path, Span: recv}: item}
+			if tc.omit {
+				g.DiscoveryFor(path).References[0].NonSymbol = true
+			}
+			if err := dependency.Classify(t.Context(), g); err != nil {
+				t.Fatal(err)
+			}
+			if err := dependency.PrepareDiscovery(t.Context(), g); err != nil {
+				t.Fatal(err)
+			}
+			site := g.Calls[path][0]
+			if site.Direct != nil || (site.Qualifier != nil) != tc.want || site.Qualifier != nil && *site.Qualifier != item {
+				t.Fatalf("unexpected call evidence: %+v", site)
+			}
+			if tc.reference != 0 && !tc.omit && site.Qualifier != g.Discovery[path].References[0].Direct {
+				t.Fatal("receiver and call made independent import decisions")
+			}
+		})
+	}
+}
