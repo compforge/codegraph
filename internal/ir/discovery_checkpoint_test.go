@@ -25,6 +25,8 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 		"ordinal":             func(_ *graphRecord, d *fileInputRecord) { d.Calls[1].Ordinal = 2 },
 		"callee":              func(_ *graphRecord, d *fileInputRecord) { d.Calls[1].NameSpan = d.Calls[0].NameSpan },
 		"call qualifier":      func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Qualifier = &target },
+		"callee out of range": func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].CalleeReference = 2 },
+		"callee wrong role":   func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].CalleeReference = 1 },
 		"call owner":          func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Owner = -2 },
 		"call origin":         func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Origin = "bogus" },
 		"admission":           func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Excluded = true },
@@ -190,5 +192,29 @@ func TestCheckpointRejectsMissingClauseEdge(t *testing.T) {
 	g.Uses["types.ts"][0].Bindings[0].Target = DeclarationRef("types.ts", 0)
 	if err := r.restore(t.Context(), g); err == nil {
 		t.Fatal("accepted binding with no clause edge")
+	}
+}
+
+// +case=The saved ordinal distinguishes two callee references at one token.
+// +link=component://docs/ir/README.md#恢复依赖分析
+func TestRestoreCalleeReference(t *testing.T) {
+	const path = "main.ts"
+	token := Span{0, 3}
+	ref := Reference{Name: "run", Kind: CallTargetUse, Span: token, Owner: -1}
+	f := Facts{Path: path, Source: []byte("run()"), References: []Reference{ref, ref}, Calls: []Call{{Name: "run", Span: Span{0, 5}}}}
+	g := NewGraph(NewAnalysisScope(map[string]Facts{path: f}), Limits{})
+	g.Index.Reaching = make(map[string]ReachingDefinitions)
+	g.Calls = make(map[string][]CallSite)
+	for i := range f.References {
+		if err := g.Bind(f, i, ReferenceBinding{}, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := fileInputRecord{Path: path, Calls: []callRecord{{Owner: -1, NameSpan: token, CalleeReference: 1}}, References: []referenceRecord{{Owner: -1}, {Owner: -1}}}
+	if err := d.restore(g, f); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.Calls[path][0].Callee; got != &g.Bindings[0] {
+		t.Fatalf("wrong restored binding: %+v", got)
 	}
 }

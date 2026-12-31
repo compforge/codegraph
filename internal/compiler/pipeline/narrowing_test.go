@@ -59,7 +59,7 @@ func TestPythonNarrowingStages(t *testing.T) {
 				t.Fatalf("selector: %+v", sel)
 			}
 		case "references":
-			if b := c.CalleeAt("app.py", member.Span); b == nil || len(b.Targets) != 1 || b.Targets[0].Ref != method {
+			if b := calleeForTest(t, c.Graph, "app.py", "encode"); b == nil || len(b.Targets) != 1 || b.Targets[0].Ref != method {
 				t.Fatalf("reference: %+v", b)
 			}
 		case "calls":

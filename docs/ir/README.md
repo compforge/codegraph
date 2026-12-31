@@ -227,9 +227,12 @@ O0 记录源码项。按 O1 或 O2 检查本地导出时，尚未查找目标会
 | `api.save()` | `CallSite.Qualifier` 指向命名空间导入 | `Use.Qualifier` 供调度追踪模块，成员名没有直接导入 |
 | 局部函数遮蔽后的 `save()` | 调用点没有导入证据 | `calls` 指向局部函数 |
 
-在 `return save` 中，`ReferenceInput.Direct` 回答源码使用了哪个导入项，`ReferenceInput.Binding` 回答词法查找找到了哪些目标。
+在 `return save` 中，`ReferenceInput.Direct` 回答源码使用了哪个导入项，`Graph.BindingFor` 返回该引用最新的词法绑定。
 没有参与查找的引用可以没有绑定。查找过却没有目标的引用仍保留 `ReferenceBinding`，依赖发现可以读取失败原因。
-在 `save()` 中，被调用名称的引用与 `CallSite.Callee` 共享同一条词法绑定，调用分派另行确定实际执行的目标。
+在 `save()` 中，[Frontend](../../internal/frontend/syntax/module_bindings.go) 将 `save` 在当前文档引用表中的位置写入 `Call.CalleeReference`。
+该字段从 1 开始计数，0 表示没有唯一的被调用名称。例如 `factory()()` 只有内层调用关联到 `factory` 的引用，外层调用消费内层返回的值。
+Go 的同包声明可能遮蔽内建名称。补入这类引用时，[Go Frontend](../../internal/frontend/golang/scope.go) 在本轮副本中更新关联，保留缓存的单文件事实。
+[Graph.CalleeBinding](../../internal/ir/calls.go) 沿引用序号读取最新绑定。分类后，`CallSite.Callee` 与名称引用共享这条绑定，调用分派另行确定实际执行的目标。
 源码区间用于定位名称。[调用与引用的去重](../compiler/pipeline.md#调用点完整性)依据它们是否共享这条绑定。
 `Graph.Invocation` 在依赖发现时提供这次调用的 `Use`，关联随文档的发现输入一起释放。
 
@@ -350,11 +353,11 @@ Document、Directory 和物理归属没有独立的 Gap 规则。例如 `run.go`
 | [`ir.Preparation`](../../internal/ir/graph.go) | 带守卫的 CFG、类型收窄和成员查询状态 | 依赖输入准备完成后连同表达式求值缓存释放 |
 | [`ir.Node.Signature()`](#声明签名) | 声明的形参和结果槽位 | 完成依赖输入准备后释放 |
 | [`ir.Node.Summary`](#函数返回摘要) | 可达返回表达式、异步和无值出口 | 随声明节点进入检查点，调用解析结束后释放 |
-| [`ir.CallClassification`](../../internal/ir/calls.go) | 被调用名称的绑定索引、无名称绑定的类型转换位置 | `CallSite.Callee` 已直接引用绑定，分类结束或检查点恢复完成后释放索引 |
+| [`ir.CallClassification`](../../internal/ir/calls.go) | 无名称绑定的类型转换位置 | 调用分类结束后释放 |
 | [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、反向调用索引，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后，与 `Graph.Selections` 一起释放 |
 | [`ir.CallSite`](../../internal/ir/calls.go) | 词法绑定、直接导入或命名空间限定符、目标、来源和[调用点完整性](../compiler/pipeline.md#调用点完整性) | 依赖发现把目标交给 `Use.Bindings`，被调用名称的引用通过 `Graph.Invocation` 读取该调用 |
 | [`ir.Result`](../../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
-| [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则，以及各引用位置的词法绑定、直接导入项、参与标记和补充来源 | 依赖准备时生成，发现使用后逐文档释放 |
+| [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则，以及各引用位置的词法绑定、直接导入项、参与标记和补充来源 | 绑定时按文档创建，依赖准备时补齐，发现使用后逐文档释放 |
 | [`ir.EmitIndex`](../../internal/ir/emit_index.go) | Selection 和 Emission 共用的精简语法、源码、实体、边和导航记录 | 直接构图时保留到 Emission 结束 |
 | `ir.View` | `EmitIndex` 以及[位置查询](../backend/README.md#按源码位置查询)和序列化所需的声明组、绑定、使用记录和诊断 | 随 `SemanticIR` 保留，可按不同准入策略重复发布 |
 | [公共 Graph](../backend/graph.md) | 已发布的节点、关系、证据和三层索引 | 每次成功构建独立发布，后续构建保留旧结果 |
@@ -468,10 +471,10 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 [逐文档记录](../../internal/ir/discovery_checkpoint.go)按路径顺序写入，每次只需为一份文档整理输入。
 
 - 调用保留原序号、所属声明、名称和计算表达式区间、语法线索、仓外准入判定与来源。类型转换会使序号跳号，另存排除数量核对完整性。
-  恢复时按文档和被调用名称的源码区间，将 [CallSite.Callee](../../internal/ir/calls.go) 关联到 `Result.Bindings` 中的记录。
+  恢复时核对 `CalleeReference` 的范围、引用种类和名称区间，再沿该序号将 [CallSite.Callee](../../internal/ir/calls.go) 关联到 `Result.Bindings` 中的记录。
 - 成员选择保留接收者身份、已知空选择、成员与属性、联合或交叉类型的分支。值流保留操作数、写入和到达定义。声明节点携带[函数返回摘要](#函数返回摘要)。
   按保存的来源和分析计划重新评估调用点的初始 Level。直接目标、实参索引、接口分派候选和回调缓存都由恢复后的分析产生。
-- 引用按文档和原序号从同一张绑定表恢复 [ReferenceInput.Binding](../../internal/ir/discovery.go)。检查点只为词法绑定无法判断来源的位置保存补充证据，
+- 引用按文档和原序号从同一张绑定表恢复 [ReferenceInput](../../internal/ir/discovery.go) 中的绑定序号。检查点只为词法绑定无法判断来源的位置保存补充证据，
   如内建成员或外部模块。已知绑定与补充来源冲突时，读取端拒绝该记录。参与标记、所属声明和修饰目标随引用保存，类型用途和调用诊断规则按文档保存。
 - [直接导入](../../internal/ir/module_items.go)依赖词法作用域和到达定义。检查点随调用、引用和继承子句保存 `Direct`，
   随调用保存 `Qualifier`。恢复时核对导入项归属和使用形式，跳过的引用不能带直接导入。绑定失败原因从 Import 节点读取。

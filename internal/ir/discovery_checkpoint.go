@@ -31,6 +31,7 @@ type declarationInput struct {
 }
 
 type callRecord struct {
+	CalleeReference                              int
 	Direct, Qualifier                            *Ref
 	Ordinal, Owner                               int
 	NameSpan, CalleeExpression                   Span
@@ -104,7 +105,7 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 			}
 			c := f.Calls[site.Ordinal]
 			d.Calls[i] = callRecord{
-				Ordinal: site.Ordinal, Owner: site.Owner, Direct: site.Direct, Qualifier: site.Qualifier,
+				CalleeReference: c.CalleeReference, Ordinal: site.Ordinal, Owner: site.Owner, Direct: site.Direct, Qualifier: site.Qualifier,
 				Origin: site.Origin, Excluded: site.Excluded,
 				NameSpan: c.NameSpan, CalleeExpression: c.CalleeExpression, TypeArguments: c.TypeArguments, Hints: c.Targets,
 				Imported: c.Imported, Blocked: c.Blocked, Builtin: c.Builtin, ComputedReceiver: c.ComputedReceiver}
@@ -181,7 +182,6 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 
 // Rebuild lookup indexes from bindings without charging proofs.
 func (g *Graph) decodeFiles(ctx context.Context, dec *gob.Decoder) error {
-	defer g.Classification.Release()
 	for _, gap := range g.Gaps {
 		switch gap.Code {
 		case "unresolved_call", "dynamic_call", "dynamic_reference", "unresolved_reference", "unresolved_resource", "resource_not_loaded":
@@ -197,9 +197,7 @@ func (g *Graph) decodeFiles(ctx context.Context, dec *gob.Decoder) error {
 			(len(b.Targets) != 0 && b.State != Bound && b.State != Candidates) {
 			return fmt.Errorf("%s: inconsistent binding state at reference %d", b.Path, b.Reference)
 		}
-		f := g.Scope.Files[b.Path]
-		g.indexCallee(b.Path, f.References[b.Reference], i)
-		g.LinkReferenceBinding(i)
+		g.linkReferenceBinding(i)
 	}
 	g.Calls = make(map[string][]CallSite)
 	for _, path := range g.Scope.Names {
@@ -283,7 +281,7 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 			return fmt.Errorf("invalid reference input %d", i)
 		}
 		site := &inputs.References[i]
-		if ref.Fallback != 0 && (!ref.Included || site.Origin() != pkg.OriginUnknown) {
+		if ref.Fallback != 0 && (!ref.Included || g.ReferenceOrigin(*site) != pkg.OriginUnknown) {
 			return fmt.Errorf("inconsistent binding origin at reference %d", i)
 		}
 		if ref.Direct != nil && (!ref.Included || r.Receiver != "" || !validImport(*ref.Direct)) {
@@ -306,6 +304,10 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 		if callee.Start != callee.End && (callee.Start < syntax.Start || callee.End > syntax.End) {
 			return fmt.Errorf("callee outside call %d", c.Ordinal)
 		}
+		syntax.CalleeReference = c.CalleeReference
+		if !syntax.validCalleeReference(f.References) {
+			return fmt.Errorf("invalid callee reference %d for call %d", c.CalleeReference, c.Ordinal)
+		}
 		last = c.Ordinal
 		if c.Qualifier != nil && (syntax.Receiver == "" || c.ComputedReceiver || !g.Index.namespaceImport(f.Path, *c.Qualifier)) {
 			return fmt.Errorf("invalid namespace qualifier for call %d", c.Ordinal)
@@ -318,7 +320,7 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 		}
 		calls[i] = CallSite{
 			Ordinal: c.Ordinal, Owner: c.Owner, Direct: c.Direct, Qualifier: c.Qualifier,
-			Origin: c.Origin, Excluded: c.Excluded, Callee: g.CalleeAt(f.Path, callee),
+			Origin: c.Origin, Excluded: c.Excluded, Callee: g.CalleeBinding(f.Path, *syntax),
 		}
 		g.EvaluateCall(&calls[i])
 	}

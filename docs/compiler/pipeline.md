@@ -305,7 +305,8 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 | 调用了谁 | `CallSite.Targets` 指向库中的 `Work`，依据为 `callable_binding`。两次调用有各自的位置和依赖证据。 |
 | 可以沿哪个目标传播实参或返回值 | [SingleCallee](../../internal/ir/direct_calls.go) 要求输入恰好一条证明，目标是声明，置信度不为 `speculative`。本例选中 `Work`。两条证明即使指向同一声明也不能通过。 |
 
-词法引用可能尚未解析，也可能没有登记，此时 `Callee` 可以为空。已有的词法绑定是否生成导航关系还取决于分析级别和发布策略。
+[Frontend 提供的引用序号](../ir/README.md#共享分析进展)让名称绑定、成员分析和调用分类可以沿同一条关联读取被调用名称。
+如果引用没有绑定记录，`Callee` 为空。查找失败的绑定仍能提供失败原因。已有的词法绑定是否生成导航关系还取决于分析级别和发布策略。
 `SingleCallee` 只筛选目标，签名、槽位和调用有效性仍由各项分析检查。
 
 [调用分类](../../internal/compiler/analysis/dependency/calls.go)按原始语法序号生成 `CallSite`，排除类型转换。
@@ -366,7 +367,7 @@ Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver]
 静态名称仍未绑定时保留 `missing_target`，输出 `unresolved_call`。成员选择提供的外部来源只是候选，仓内证明优先。
 
 [依赖发现](../../internal/compiler/analysis/dependency/discovery.go)通过 [`AddCallUse`](../../internal/ir/call_completeness.go)
-将调用目标交给 `Use.Bindings`。当 `CallSite.Callee` 和 `ReferenceInput.Binding` 指向同一条词法绑定时，
+将调用目标交给 `Use.Bindings`。当 `CallSite.Callee` 与 `Graph.BindingFor` 返回的词法绑定相同时，
 IR 把调用记录关联到该引用。关联使用文档内的 `Use` 序号，调用表释放后仍能从引用找到这次调用。
 
 只有关联的调用已经指向同一个可调用声明时，才省略对该声明的重复读取。
@@ -383,8 +384,9 @@ IR 把调用记录关联到该引用。关联使用文档内的 `Use` 序号，�
 
 全部编译单元完成调用准备后，[Pipeline](../../internal/compiler/pipeline/passes.go) 将 `extension.Pipeline.DiscoveryRules` 按值交给各文档。
 [PrepareDiscovery](../../internal/compiler/analysis/dependency/prepare.go) 处理本轮所有文档，包括没有调用或没有登记 `Calls` 的文档。
-各语言完成绑定与推导后，`Result.Bindings` 不再追加记录。此时按写入顺序将词法绑定关联到对应文档和原序号的
-[`ReferenceInput.Binding`](../../internal/ir/discovery.go)。同一位置有多次贡献时，依赖发现读取最后一条，原表保留全部记录。
+每次 `Graph.Bind` 成功后，[ReferenceInput](../../internal/ir/discovery.go) 记录该引用最新的绑定序号。
+`Result.Bindings` 扩容时序号仍然有效，同一引用有多次贡献时保留全部记录。`Graph.BindingFor` 按序号读取最后一条。
+绑定阶段结束后，调用分类才将稳定的绑定指针写入 `CallSite.Callee`。
 即使两处引用的源码区间相同，各自的序号仍能区分它们。见[阶段测试](../../internal/compiler/pipeline/discovery_test.go)。
 
 引用先从词法绑定判断来源。有声明目标时来源为仓内，已确认的外部或内建来源也可直接读取。

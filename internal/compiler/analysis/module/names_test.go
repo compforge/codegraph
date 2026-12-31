@@ -21,14 +21,14 @@ func TestReferenceOperand(t *testing.T) {
 	for _, site := range []ir.Span{early, late} {
 		f.References = append(f.References, ir.Reference{Span: site, Name: "run", Kind: ir.CallTargetUse, Owner: -1})
 		f.Values.Values[site] = ir.ValueExpr{Op: ir.ValueName, Name: "run"}
-		f.Calls = append(f.Calls, ir.Call{Span: site, NameSpan: site, Name: "run"})
+		f.Calls = append(f.Calls, ir.Call{Span: site, NameSpan: site, Name: "run", CalleeReference: len(f.References)})
 	}
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{TypeSteps: 2})
 	if err := (Rules{}).Names(t.Context(), g, g.Scope.Names, 3); err != nil {
 		t.Fatal(err)
 	}
-	for _, site := range []ir.Span{early, late} {
-		ref := g.CalleeAt(f.Path, site)
+	for i, site := range []ir.Span{early, late} {
+		ref := g.CalleeBinding(f.Path, f.Calls[i])
 		if ref == nil || len(ref.Targets) != 1 || ref.Targets[0].Ref != ir.DeclarationRef(f.Path, 0) {
 			t.Fatalf("navigation at %v = %+v", site, ref)
 		}

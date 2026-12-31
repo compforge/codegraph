@@ -7,6 +7,12 @@ expression = "model.Label(v).Good()"
 targets = ["model/model.go#Label.Good"]
 
 [[relations]]
+source = "app/main.go#Converted"
+kind = "calls"
+expression = "model.Label(v)"
+targets = []
+
+[[relations]]
 source = "app/main.go#Batches"
 kind = "reads"
 expression = "Value"

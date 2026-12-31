@@ -246,7 +246,7 @@ export function run(s:string) {
 			t.Fatalf("%s: expected only the bound heritage clause, got %+v", level, before)
 		}
 		if !reflect.DeepEqual(g.Classification, ir.CallClassification{}) {
-			t.Fatal("checkpoint retained the reconstructed callee index")
+			t.Fatal("checkpoint retained classification scratch data")
 		}
 		if len(g.Calls[main]) != 3 || g.Calls[main][0].Callee == nil || g.Calls[main][0].Callee.Reason != "import_target_unknown" {
 			t.Fatalf("%s: missing callee binding: %+v", level, g.Calls[main])
@@ -256,7 +256,7 @@ export function run(s:string) {
 		}
 		missing := ir.ImportItemRef(main, 0, 1)
 		call := g.Calls[main][0]
-		if g.Discovery[main].References[call.Callee.Reference].Binding != call.Callee {
+		if f.Calls[call.Ordinal].CalleeReference != call.Callee.Reference+1 || g.BindingFor(g.Discovery[main].References[call.Callee.Reference]) != call.Callee {
 			t.Fatalf("%s: restored call and reference do not share the callee binding", level)
 		}
 		if call.Direct == nil || *call.Direct != missing || call.Qualifier != nil {
@@ -266,7 +266,7 @@ export function run(s:string) {
 		for i, ref := range f.References {
 			if ref.Name == "missing" && ref.UseKind() != ir.CallTargetUse {
 				site := g.Discovery[main].References[i]
-				if site.Binding == nil || site.Binding.Reference != i || site.Binding.Reason != "import_target_unknown" {
+				if binding := g.BindingFor(site); binding == nil || binding.Reference != i || binding.Reason != "import_target_unknown" {
 					t.Fatalf("%s: restored reference %d lost its lexical binding", level, i)
 				}
 				if site.Direct == nil || *site.Direct != missing {

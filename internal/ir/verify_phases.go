@@ -26,6 +26,11 @@ func (g *Graph) VerifyDeclarations(ctx context.Context) error {
 		if _, ok := g.Index.Nodes[DocumentRef(path)]; !ok {
 			return fmt.Errorf("%s: missing document", path)
 		}
+		for i, call := range f.Calls {
+			if !call.validCalleeReference(f.References) {
+				return fmt.Errorf("%s: invalid callee reference %d for call %d", path, call.CalleeReference, i)
+			}
+		}
 		for i, d := range f.Declarations {
 			if _, ok := g.Index.Nodes[DeclarationRef(path, i)]; !ok || d.Parent < -1 || d.Parent >= len(f.Declarations) || d.Parent == i {
 				return fmt.Errorf("%s: invalid declaration %d with parent %d", path, i, d.Parent)
@@ -130,7 +135,7 @@ func (g *Graph) VerifyDiscovery(ctx context.Context) error {
 			return fmt.Errorf("%s: incomplete discovery inputs", path)
 		}
 		for i, site := range in.References {
-			if b := site.Binding; b != nil && (b.Path != path || b.Reference != i) {
+			if b := g.BindingFor(site); b != nil && (b.Path != path || b.Reference != i) {
 				return fmt.Errorf("%s: reference %d has a binding for %s reference %d", path, i, b.Path, b.Reference)
 			}
 		}

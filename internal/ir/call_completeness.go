@@ -74,7 +74,7 @@ func (g *Graph) AddCallUse(path string, s *CallSite) (*Use, string) {
 	use := g.AddUse(path, u)
 	if b := s.Callee; b != nil {
 		ref := &g.Discovery[path].References[b.Reference]
-		if ref.Binding == b {
+		if g.BindingFor(*ref) == b {
 			ref.callUse = len(g.Uses[path])
 		}
 	}

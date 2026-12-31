@@ -140,7 +140,7 @@ func (r Rules) Names(ctx context.Context, g *ir.Graph, paths []string, limit int
 				continue
 			}
 			var targets []bindingTarget
-			if ref := g.CalleeAt(path, call.NameSpan); ref != nil && (ref.Basis == "lexical_binding" || ref.Basis == "imported_binding") {
+			if ref := g.CalleeBinding(path, call); ref != nil && (ref.Basis == "lexical_binding" || ref.Basis == "imported_binding") {
 				targets = ref.Targets
 			} else if call.Imported {
 				binder.limit = g.Remaining(limit)
