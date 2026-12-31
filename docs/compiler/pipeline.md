@@ -392,8 +392,10 @@ IR 把调用记录关联到该引用。关联使用文档内的 `Use` 序号，�
 引用先从词法绑定判断来源。有声明目标时来源为仓内，已确认的外部或内建来源也可直接读取。
 只有来源未知时，才从[本轮解析上下文](../../internal/ir/resolution.go)的 `ExternalUses` 和 `Selections` 补充证据。
 引用是否参与发现由局部归属、成员省略和计划共同决定。调用另行记录 `CallSite.Origin`，因为内建属性可读并不保证可调用。
-此时到达定义已经就绪，可以为显式继承子句补齐直接导入项。调用和引用把唯一可见的导入项分别记在
-`CallSite.Direct` 和 `ReferenceInput.Direct` 上。依赖发现将它们交给对应的 [`Use.Direct`](../ir/README.md#使用位置完整性)。
+到达定义就绪后，准备阶段先处理继承子句和引用，再处理调用。引用把唯一可见的导入项记在 `ReferenceInput.Direct` 上。
+直接调用通过 [`CalleeImport`](../../internal/ir/discovery.go) 沿 `CalleeReference` 借用同一份证据，即使外部名称没有词法绑定记录也可以复用。
+引用已参与分析时，空结果同样有效。例如局部声明遮蔽导入后，调用不能按源码位置重新找回原来的导入项。
+只有缺少对应引用或引用被跳过时，具名导入调用才单独查找。依赖发现将结果交给各自的 [`Use.Direct`](../ir/README.md#使用位置完整性)。
 即使最终声明还没有加入图中，调用方仍能沿直接绑定找到导入语句。
 当使用位置的绑定原因为 `import_target_unknown` 时，依赖发现沿该引用读取[名称绑定失败原因](../ir/README.md#导入完整性)。
 对成员调用，[`CallQualifier`](../../internal/ir/module_items.go) 在接收者位置查找值空间内可见的命名空间导入。

@@ -217,12 +217,13 @@ O0 记录源码项。按 O1 或 O2 检查本地导出时，尚未查找目标会
 
 ### 使用位置完整性
 
-[调用点](../../internal/ir/calls.go)和[引用位置](../../internal/ir/discovery.go)各自记录直接绑定。
+[调用点](../../internal/ir/calls.go)通过 `CalleeReference` 共享[引用位置](../../internal/ir/discovery.go)的直接导入证据。
+例如[缺少目标模块的别名](../../tests/cases/testdata/typescript/imports/missing-module/)仍然能指向导入项，局部同名函数则指向自己的声明。
 以[转导出示例](../../tests/cases/testdata/typescript/calls/reexport-callees/)为例，几个位置可以指向同一个最终声明，但经过的导入项不同。
 
 | 源码位置 | 依赖准备阶段 | 依赖发现后 |
 |---|---|---|
-| `save()` | `CallSite.Direct` 指向具名导入 | `Use.Direct` 指向该 Import，`calls` 指向 `persist` |
+| `save()` | `CallSite.Direct` 借用被调用名称的 `ReferenceInput.Direct` | `Use.Direct` 指向该 Import，`calls` 指向 `persist` |
 | `return save` | `ReferenceInput.Direct` 指向同一导入 | `Use.Direct` 保留导航目标，`reads` 指向 `persist` |
 | `api.save()` | `CallSite.Qualifier` 指向命名空间导入 | `Use.Qualifier` 供调度追踪模块，成员名没有直接导入 |
 | 局部函数遮蔽后的 `save()` | 调用点没有导入证据 | `calls` 指向局部函数 |
@@ -476,8 +477,9 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
   按保存的来源和分析计划重新评估调用点的初始 Level。直接目标、实参索引、接口分派候选和回调缓存都由恢复后的分析产生。
 - 引用按文档和原序号从同一张绑定表恢复 [ReferenceInput](../../internal/ir/discovery.go) 中的绑定序号。检查点只为词法绑定无法判断来源的位置保存补充证据，
   如内建成员或外部模块。已知绑定与补充来源冲突时，读取端拒绝该记录。参与标记、所属声明和修饰目标随引用保存，类型用途和调用诊断规则按文档保存。
-- [直接导入](../../internal/ir/module_items.go)依赖词法作用域和到达定义。检查点随调用、引用和继承子句保存 `Direct`，
-  随调用保存 `Qualifier`。恢复时核对导入项归属和使用形式，跳过的引用不能带直接导入。绑定失败原因从 Import 节点读取。
+- [直接导入](../../internal/ir/module_items.go)依赖词法作用域和到达定义。检查点随引用和继承子句保存 `Direct`，随成员调用保存 `Qualifier`。
+  对于具名导入调用，恢复时沿 `CalleeReference` 读取已参与分析的引用。只有缺少这条关联或引用被跳过时，调用记录才可携带 `StandaloneImport`。
+  恢复时核对导入项归属和使用形式，拒绝重复记录和跳过的引用携带的导入项。绑定失败原因从 Import 节点读取。
 - 资源目标由恢复后的 `BindResources` 在同一批文档中查找。
 
 读取端在进入共享 Pass 前核对文档、原始序号、来源、所属声明、目标和证据，拒绝阶段不符或表项损坏的输入。

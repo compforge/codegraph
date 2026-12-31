@@ -33,8 +33,8 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 					want := ir.ImportItemRef("app.ts", 0, 0)
 					load := c.Calls["app.ts"][0]
 					ref := c.Discovery["app.ts"].References[0]
-					if load.Direct == nil || *load.Direct != want || ref.Direct == nil || *ref.Direct != want {
-						t.Fatal("missing direct import before discovery", load, ref)
+					if ref.Direct == nil || *ref.Direct != want || load.Direct != ref.Direct {
+						t.Fatal("call did not borrow its reference's direct import", load, ref)
 					}
 					if c.Calls["app.ts"][1].Direct != nil {
 						t.Fatal("member call inherited an import")
@@ -83,7 +83,7 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 			}
 			load := find("app.ts", pkg.Calls, 0, pkg.OriginExternal)
 			ref := find("app.ts", ir.CallTargetUse, 0, pkg.OriginExternal)
-			if load.Direct == nil || ref.Direct == nil || *load.Direct != *ref.Direct {
+			if load.Direct == nil || load.Direct != ref.Direct {
 				t.Fatal(load, ref)
 			}
 			find("app.ts", pkg.Calls, 1, pkg.OriginBuiltin)
@@ -256,5 +256,49 @@ func TestCalleeReferenceIdentity(t *testing.T) {
 	calls := g.Calls[f.Path]
 	if len(calls) != 2 || calls[0].Callee != &g.Bindings[1] || calls[1].Callee != nil {
 		t.Fatalf("wrong lexical callees: %+v", calls)
+	}
+}
+
+// +case=A call can lack a usable name reference. Only then can a separate
+// lookup supply its import. A local binding wins over a same-span import hint.
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
+func TestDirectImportWithoutCalleeBinding(t *testing.T) {
+	const path = "app.ts"
+	at := ir.Span{Start: 10, End: 14}
+	item := ir.ImportItemRef(path, 0, 0)
+	for _, tc := range []struct {
+		name              string
+		reference         int
+		skip, local, want bool
+	}{
+		{"no reference", 0, false, false, true},
+		{"omitted reference", 1, true, false, true},
+		{"local reference", 1, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := ir.Facts{Path: path, Calls: []ir.Call{{Name: "save", NameSpan: at, Imported: true, CalleeReference: tc.reference}}}
+			if tc.reference != 0 {
+				f.References = []ir.Reference{{Name: "save", Span: at, Owner: -1, Kind: ir.CallTargetUse}}
+			}
+			if tc.local {
+				f.Declarations = []ir.Declaration{{Name: "save", Kind: "function", Parent: -1}}
+				f.RecordLocal(at, 0)
+			}
+			g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{path: f}), ir.Limits{})
+			g.Index.DirectImports = map[ir.SourceLocation]ir.Ref{{Path: path, Span: at}: item}
+			if tc.skip {
+				g.DiscoveryFor(path).References[0].NonSymbol = true
+			}
+			if err := dependency.Classify(t.Context(), g); err != nil {
+				t.Fatal(err)
+			}
+			if err := dependency.PrepareDiscovery(t.Context(), g); err != nil {
+				t.Fatal(err)
+			}
+			direct := g.Calls[path][0].Direct
+			if (direct != nil) != tc.want || direct != nil && *direct != item {
+				t.Fatalf("unexpected import: %v", direct)
+			}
+		})
 	}
 }

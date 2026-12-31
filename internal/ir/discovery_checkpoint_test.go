@@ -35,7 +35,9 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 		"member document": func(_ *graphRecord, d *fileInputRecord) {
 			d.Selections = map[Span]selectionRecord{{}: {Kind: Union, Parts: []selectionRecord{{Kind: Union, Members: []MethodTarget{{BindingTarget: BindingTarget{Ref: DocumentRef(path), Confidence: Exact}}}}}}}
 		},
-		"call import":       func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Imported, d.Calls[0].Direct = true, &target },
+		"call import": func(_ *graphRecord, d *fileInputRecord) {
+			d.Calls[0].Imported, d.Calls[0].StandaloneImport = true, &target
+		},
 		"reference import":  func(_ *graphRecord, d *fileInputRecord) { d.References[0].Direct = &target },
 		"missing reference": func(_ *graphRecord, d *fileInputRecord) { d.References = nil },
 		"reference owner":   func(_ *graphRecord, d *fileInputRecord) { d.References[0].Owner = 3 },
@@ -105,7 +107,11 @@ func TestRestoreSiteImports(t *testing.T) {
 	const path = "main.ts"
 	item := ImportItemRef(path, 0, 0)
 	for name, damage := range map[string]func(*Facts, *fileInputRecord){
-		"direct":       nil,
+		"direct": nil,
+		"duplicate call import": func(f *Facts, d *fileInputRecord) {
+			f.References[0].Kind = CallTargetUse
+			d.Calls[0].CalleeReference = 1
+		},
 		"local call":   func(_ *Facts, d *fileInputRecord) { d.Calls[0].Imported = false },
 		"member call":  func(f *Facts, _ *fileInputRecord) { f.Calls[0].Receiver = "obj" },
 		"member read":  func(f *Facts, _ *fileInputRecord) { f.References[0].Receiver = "obj" },
@@ -115,7 +121,7 @@ func TestRestoreSiteImports(t *testing.T) {
 			f := Facts{Path: path, Calls: []Call{{}}, References: []Reference{{}}}
 			d := fileInputRecord{
 				Path:       path,
-				Calls:      []callRecord{{Owner: -1, Imported: true, Direct: &item}},
+				Calls:      []callRecord{{Owner: -1, Imported: true, StandaloneImport: &item}},
 				References: []referenceRecord{{Owner: -1, Included: true, Direct: &item}},
 			}
 			if damage != nil {
