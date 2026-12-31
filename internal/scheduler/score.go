@@ -12,6 +12,13 @@ type Site struct {
 	Start int
 }
 
+// Feedback describes one successful compilation. CalleeImports is the
+// subset of missing module sites used by direct calls in the query root.
+type Feedback struct {
+	MissingModules iter.Seq2[string, int]
+	CalleeImports  map[Site]bool
+}
+
 type candidate struct {
 	imports                    map[Site]struct{}
 	missingVotes               int // Extra votes at the last successful publication.
@@ -22,12 +29,12 @@ type candidate struct {
 // Reverse scans can rerank even a lone candidate. Index only outstanding
 // proposals and consume each matching site once, including package fan-out.
 // +link=component://docs/engine.md#根据导入事实调度
-func (q *queue) scoreImports(missing iter.Seq2[string, int]) {
+func (q *queue) scoreImports(feedback Feedback) {
 	bySite := make(map[Site][]*candidate)
 	for _, name := range q.pending[q.roots:] {
 		c := q.candidates[name]
 		c.missingVotes = 0
-		if missing == nil {
+		if feedback.MissingModules == nil {
 			continue
 		}
 		for site := range c.imports {
@@ -37,10 +44,14 @@ func (q *queue) scoreImports(missing iter.Seq2[string, int]) {
 	if len(bySite) == 0 {
 		return
 	}
-	for path, start := range missing {
+	for path, start := range feedback.MissingModules {
 		site := Site{Path: path, Start: start}
+		votes := 1
+		if feedback.CalleeImports[site] {
+			votes++
+		}
 		for _, c := range bySite[site] {
-			c.missingVotes++
+			c.missingVotes += votes
 		}
 		delete(bySite, site)
 		if len(bySite) == 0 {
@@ -76,7 +87,7 @@ func (q *queue) rank() {
 
 func (c *candidate) priority() int {
 	// Each distinct site contributes once, with an extra vote for a
-	// compiler-confirmed gap. Locality breaks ties between equal totals.
+	// missing module and one more for a missing direct callee.
 	votes := len(c.imports) + c.missingVotes
 	if c.dependent {
 		votes++

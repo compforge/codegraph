@@ -126,6 +126,7 @@ O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复
 
 [调度查询](../../internal/ir/resolution.go)按语句查询 `missing_module`。例如上面的 `lib.ts` 未加入时，
 两个名字对应一次模块缺口。补齐模块后，即使 `bar` 仍然无法绑定，Scheduler 也会撤销这次加票。
+[直接调用查询](../engine.md#按声明查找直接调用)还通过 `Use.Direct` 找到导入项，从共享的模块记录取得整条导入语句的位置。
 [验证示例](../../tests/cases/testdata/typescript/imports/partial-binding/)保留了这种部分绑定下的调用关系。
 `Result.Findings()` 在读取时生成导入诊断，并保留其他语义使用位置已有的 `GapID`。
 

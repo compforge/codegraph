@@ -6,7 +6,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"iter"
 	"slices"
 	"time"
 
@@ -17,6 +16,7 @@ import (
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/graphstore"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/scheduler"
 	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
@@ -263,7 +263,24 @@ func (b *Batch) newCompilation(files map[string]ir.Facts, failures map[string]pk
 type scheduledBatch struct {
 	incremental     ir.IncrementalState
 	discoverImports bool
-	missing         iter.Seq2[string, int]
+	calleeRoot      ir.Ref
+	feedback        scheduler.Feedback
+}
+
+// Keep only import positions for the selected calls across publication.
+// Holding the callee iterator until Commit would retain the entire IR.
+// +link=component://docs/engine.md#按声明查找直接调用
+func (batch *scheduledBatch) collectFeedback(result *ir.Result) {
+	batch.feedback.MissingModules = result.MissingModules()
+	if !batch.calleeRoot.IsDeclaration() {
+		return
+	}
+	for path, start := range result.MissingCalleeImports(batch.calleeRoot) {
+		if batch.feedback.CalleeImports == nil {
+			batch.feedback.CalleeImports = make(map[scheduler.Site]bool)
+		}
+		batch.feedback.CalleeImports[scheduler.Site{Path: path, Start: start}] = true
+	}
 }
 
 // evaluate builds one candidate publication from the current workset. Only
@@ -287,7 +304,7 @@ func (b *Batch) evaluate(ctx context.Context, files map[string]ir.Facts, failure
 		return nil, err
 	}
 	if batch != nil && batch.discoverImports {
-		batch.missing = result.MissingModules()
+		batch.collectFeedback(&result)
 	}
 	opts := e.opts.emissionOptions(e.tags, pending.input.DocumentTags)
 	opts.NodeCapacity, opts.RelationCapacity = e.nodeCapacity, e.relationCapacity

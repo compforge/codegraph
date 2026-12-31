@@ -1,6 +1,10 @@
 package ir
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/compforge/codegraph/pkg"
+)
 
 func TestGoModuleContextSharedByOrganizationAndImports(t *testing.T) {
 	original := ResolutionContext{GoModules: map[string]string{"nested": "example.org/child"}}
@@ -94,4 +98,54 @@ func TestModuleProgress(t *testing.T) {
 	check(0, 1)
 	x.ResolveModule(f, 0, 1)
 	check(0, 0)
+}
+
+// +case=An import contributes to callee priority only when both the direct
+// call and the static module are missing. Resolving either clears the signal.
+// +link=component://docs/engine.md#按声明查找直接调用
+func TestMissingCalleeImports(t *testing.T) {
+	f := Facts{Path: "main.ts", Imports: []Import{{
+		Path: "./store", Span: Span{Start: 10, End: 42},
+		Bindings: []ImportBinding{{Name: "save", ItemSpan: Span{Start: 18, End: 22}}},
+	}}}
+	x := NewIndex(map[string]Facts{f.Path: f})
+	x.addModuleItems(f)
+	caller := DeclarationRef(f.Path, 1)
+	direct := ImportItemRef(f.Path, 0, 0)
+	u := Use{UseSite: UseSite{Form: pkg.Calls, Owner: caller.Declaration, Direct: &direct}}
+	u.Status = pkg.StatusUnresolved
+	r := Result{Index: x, Uses: map[string][]Use{}}
+	check := func(use Use, want int) {
+		t.Helper()
+		r.Uses[f.Path] = []Use{use}
+		count := 0
+		for path, start := range r.MissingCalleeImports(caller) {
+			if path != f.Path || start != 10 {
+				t.Fatalf("expected statement position, got %q at %d", path, start)
+			}
+			count++
+		}
+		if count != want {
+			t.Fatalf("got %d sites, want %d for %+v", count, want, use)
+		}
+	}
+	check(u, 0)
+	x.ResolveModule(f, 0, 0)
+	check(u, 1)
+	for _, alter := range []func(*Use){
+		func(v *Use) { v.Owner = 0 },
+		func(v *Use) { v.Form = pkg.Reads },
+		func(v *Use) { v.Direct = nil },
+		func(v *Use) { v.Status = pkg.StatusDynamic },
+		func(v *Use) { v.Status = pkg.StatusUnsupported },
+		func(v *Use) { v.Origin = pkg.OriginExternal },
+		func(v *Use) { v.Bindings = []UseBinding{{Target: caller, Roles: RoleCall}} },
+	} {
+		other := u
+		alter(&other)
+		check(other, 0)
+	}
+	x.ResolveModule(f, 0, 1)
+	x.RecordImportFailure(f.Path, x.ModuleItems[f.Path][0], Span{}, "missing_export")
+	check(u, 0)
 }

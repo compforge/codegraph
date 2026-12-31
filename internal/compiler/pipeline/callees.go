@@ -8,17 +8,18 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// CalleeImports computes discovery needs from one immutable extraction.
+// CalleeImports identifies the caller and its discovery needs in one immutable extraction.
 // It never rewrites imports or their ordinals in compiler input.
 // +spec=Omit an import only with positive evidence that every binding is
 // used exclusively outside the selected callable's local dependency group.
 // +link=component://docs/engine.md#按声明查找直接调用
-func CalleeImports(ctx context.Context, f ir.Facts, offset int) (ir.ImportDemand, error) {
+func CalleeImports(ctx context.Context, f ir.Facts, offset int) (ir.Ref, ir.ImportDemand, error) {
 	target, err := CallableAt(f, offset)
 	if err != nil {
-		return nil, err
+		return ir.Ref{}, nil, err
 	}
-	return module.ImportDemand(ctx, f, target)
+	demand, err := module.ImportDemand(ctx, f, target)
+	return ir.DeclarationRef(f.Path, target), demand, err
 }
 
 // CallableAt locates a unique declaration before choosing a search direction.

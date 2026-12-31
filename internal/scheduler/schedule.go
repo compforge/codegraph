@@ -1,10 +1,6 @@
 package scheduler
 
-import (
-	"iter"
-
-	"github.com/compforge/codegraph/pkg/analysis"
-)
+import "github.com/compforge/codegraph/pkg/analysis"
 
 // Action is the next operation for the engine. Only Compile publishes a graph.
 type Action uint8
@@ -124,10 +120,10 @@ func (s *Schedule) FinalBatch() bool {
 	return !s.scanning && (s.staged == s.Len() || s.staged == s.remaining)
 }
 
-// Commit borrows the semantic result's missing module sites during ranking.
+// Commit borrows import and direct call feedback only during ranking.
 // Only pending proposals can gain priority. No site can add a document.
-func (s *Schedule) Commit(missing iter.Seq2[string, int]) {
-	n := s.commit(missing)
+func (s *Schedule) Commit(feedback Feedback) {
+	n := s.commit(feedback)
 	s.remaining -= n
 	s.size = min(s.remaining, s.growth*n)
 	// +spec=Only a fixed workset can fold a small final batch into the

@@ -136,7 +136,8 @@ graph, report, err := session.Analyze(ctx, analysis.Request{
 
 [`analysis.SymbolRoot`](../pkg/analysis/request.go) 接受快照相对路径和声明名内从零开始的 UTF-8 字节偏移。
 例如在 [TypeScript 案例](../tests/cases/testdata/typescript/calls/callee-imports/main.ts) 中，
-`create` 和 `notify` 分别调用不同模块的函数。查询 `create` 只需读取 `main.ts` 和 `storage.ts`。
+`create` 和 `notify` 分别调用不同模块的函数。查询 `create` 时，首批读取 `main.ts` 后，调度器优先读取提供 `store()` 目标的 `storage.ts`，
+然后读取副作用导入 `init.ts`。`network.ts` 只供 `notify` 使用，本次查询可以跳过。
 
 ```go
 graph, report, err := session.Analyze(ctx, analysis.Request{

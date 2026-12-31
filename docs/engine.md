@@ -158,7 +158,7 @@ Compiler 更新导入项共享的[模块解析状态](ir/README.md#导入完整�
 一次导入只产生一份模块级判断。Scheduler 和 Backend 按各自的任务读取它。
 
 - [Backend](../internal/backend/emission/diagnostics.go) 将模块缺口、名称绑定失败和动态边界转换成诊断和分析备注。
-- [Scheduler](../internal/scheduler/score.go) 通过 [`Result.MissingModules()`](../internal/ir/resolution.go) 读取缺少静态模块目标的文档路径和字节偏移。一次导入可以对应多个候选文档，每个候选从该位置最多获得一票额外权重。
+- [Scheduler](../internal/scheduler/score.go) 通过 [`Result.MissingModules()`](../internal/ir/resolution.go) 读取缺少静态模块目标的文档路径和字节偏移。一次导入可以对应多个候选文档，每个候选从该位置获得一票模块缺口权重。对 `Callees` 请求，若该位置也对应目标声明的[直接调用缺口](#按声明查找直接调用)，再加一票。
 
 发布成功且起点校验通过后，[Evaluator](../internal/engine/evaluator.go) 才把查询交给 `Schedule.Commit`。
 Scheduler 只在这次调用中按导入位置索引待选文档，随后保留每个候选的加票数，供反向扫描重排。
@@ -192,9 +192,18 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
    保留副作用导入、通配导入、重导出和缺少使用证据的绑定。缺少词法表、提取有缺口或局部绑定有歧义时，沿用完整的静态导入探索。
    目前 Go 使用这一保守路径，包名需要结合被导入包的声明才能确认。
 3. [`ir.ImportDemand`](../internal/ir/module_items.go) 按原始导入序号传给 Frontend，限定本轮提出的候选。
-   原始 Facts、调用方的导入映射和后续绑定流程保持不变。Scheduler 按相同的范围与评分规则选择文档。
+   原始 Facts、调用方的导入映射和后续绑定流程保持不变。Scheduler 仅对已入队的候选调整顺序。
 4. 依赖文件仍沿全部静态导入展开。若导入链回到入口，另一个导出也可能被使用，Engine 复用入口事实再检查一次全部导入。
    同一 Session 的不同目标各自计算需求，缓存只保存完整的单文件事实。
+
+每批编译后，[MissingCalleeImports](../internal/ir/resolution.go) 检查目标声明自身的 `calls` 使用位置。
+当调用存在 `missing_target`，且 `Use.Direct` 指向的导入仍有 `missing_module` 时，Engine 将导入语句的位置交给 Scheduler。
+同一条语句引入多个名称或被多次调用，都只增加一票。已解析的调用、动态调用、外部依赖和只有导出名缺失的导入不会获得这一票。
+缺少直接导入证据时，沿用普通导入评分。
+
+例如[导入别名案例](../tests/cases/testdata/typescript/calls/callee-imports/)中，查询 `create` 时，`storage.ts` 和 `init.ts` 都能补齐静态模块。
+只有 `storage.ts` 还关联 `store()` 的目标缺口。若预算只够再读一个文档，[部分结果](../internal/engine/callees_test.go)便能包含调用边，
+`init.ts` 仍在 `Pending` 中。显式根与清单的优先级保持不变。
 
 ### 反向查找调用者
 

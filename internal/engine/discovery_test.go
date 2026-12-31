@@ -342,7 +342,7 @@ func TestMissingImportFeedback(t *testing.T) {
 				t.Fatal(err)
 			}
 			var missing []scheduler.Site
-			for path, start := range batch.missing {
+			for path, start := range batch.feedback.MissingModules {
 				missing = append(missing, scheduler.Site{Path: path, Start: start})
 			}
 			var static, dynamic, binding bool
