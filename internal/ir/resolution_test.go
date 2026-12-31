@@ -149,3 +149,55 @@ func TestMissingCalleeImports(t *testing.T) {
 	x.RecordImportFailure(f.Path, x.ModuleItems[f.Path][0], Span{}, "missing_export")
 	check(u, 0)
 }
+
+// +case=A unique chain can cross multiple modules. Conflicting aliases,
+// type-only re-exports and cycles never choose a candidate by edge order.
+// +link=component://docs/engine.md#按声明查找直接调用
+func TestReexportCalleePath(t *testing.T) {
+	root := Facts{Path: "app.ts", Imports: []Import{{Bindings: []ImportBinding{{Name: "save"}}}}}
+	forward := func(path string, offset int) Facts {
+		return Facts{Path: path, Imports: []Import{{Span: Span{Start: offset}, Bindings: []ImportBinding{{Name: "persist", Local: "save", ReExport: true, Form: FormNamed}}}}}
+	}
+	a, b, c := forward("api.ts", 10), forward("service.ts", 20), forward("other.ts", 30)
+	x := NewIndex(map[string]Facts{root.Path: root, a.Path: a, b.Path: b, c.Path: c})
+	for _, f := range x.Files {
+		x.addModuleItems(f)
+		x.ResolveModule(f, 0, 0)
+	}
+	x.ResolveModule(root, 0, 1)
+	x.ResolveModule(a, 0, 1)
+	start, mid := ImportItemRef(root.Path, 0, 0), ImportItemRef(a.Path, 0, 0)
+	end, other := ImportItemRef(b.Path, 0, 0), ImportItemRef(c.Path, 0, 0)
+	alias := func(from, to Ref) Edge {
+		return Edge{Edge: from.To(to), RelationKind: pkg.Aliases, Confidence: Exact, Basis: "imported_export"}
+	}
+	caller := DeclarationRef(root.Path, 0)
+	use := Use{UseSite: UseSite{Form: pkg.Calls, Owner: 0, Direct: &start}}
+	use.Status = pkg.StatusUnresolved
+	r := Result{Index: x, Uses: map[string][]Use{root.Path: {use}}}
+	check := func(want int, edges ...Edge) {
+		t.Helper()
+		x.Edges = append([]Edge{alias(start, mid)}, edges...)
+		count := 0
+		for path, offset := range r.MissingCalleeImports(caller) {
+			if path != b.Path || offset != 20 {
+				t.Fatalf("wrong source %s at %d", path, offset)
+			}
+			count++
+		}
+		if count != want {
+			t.Fatalf("got %d sites, want %d", count, want)
+		}
+	}
+	check(1, alias(mid, end))
+	check(0, alias(mid, end), alias(mid, other))
+	check(0, alias(mid, other), alias(mid, end))
+	check(0, alias(mid, start))
+	weak := alias(mid, end)
+	weak.Confidence = Speculative
+	check(0, weak)
+	check(1, alias(mid, end), weak)
+	check(1, weak, alias(mid, end))
+	x.Nodes[end].Binding.TypeOnly = true
+	check(0, alias(mid, end))
+}

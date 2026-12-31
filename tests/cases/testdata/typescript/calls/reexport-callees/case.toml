@@ -1,0 +1,22 @@
+description = "Follow the selected export through an alias before reading unrelated re-exports"
+diagnostics = []
+
+[[relations]]
+source = "main.ts#run"
+kind = "calls"
+expression = "save()"
+targets = ["store.ts#persist"]
+
+[[relations]]
+source = "main.ts#submit"
+kind = "calls"
+expression = "api.save()"
+targets = ["store.ts#persist"]
+
+[[callees]]
+source = "main.ts#run"
+reads = ["main.ts", "api.ts", "init.ts", "store.ts", "audit.ts"]
+
+[[callees]]
+source = "main.ts#submit"
+reads = ["main.ts", "api.ts", "init.ts", "store.ts", "audit.ts"]

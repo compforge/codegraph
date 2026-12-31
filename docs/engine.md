@@ -199,12 +199,23 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
 4. 依赖文件仍沿全部静态导入展开。若导入链回到入口，另一个导出也可能被使用，Engine 复用入口事实再检查一次全部导入。
    同一 Session 的不同目标各自计算需求，缓存只保存完整的单文件事实。
 
-每批编译后，[MissingCalleeImports](../internal/ir/resolution.go) 检查目标声明自身的 `calls` 使用位置。
+每批编译后，[MissingCalleeImports](../internal/ir/callee_imports.go) 检查目标声明自身的 `calls` 使用位置。
 当调用存在 `missing_target`，且关联的导入仍有 `missing_module` 时，Engine 将导入语句的位置交给 Scheduler。
 `save()` 可以通过 `Use.Direct` 找到直接导入项。`store.save()` 可以通过 [`Use.Qualifier`](ir/README.md#共享分析进展) 找到限定符绑定的包或命名空间。
 局部同名变量、普通导入对象的方法和计算得到的接收者都不能提供这份限定符证据。
 同一条语句引入多个名称或被多次调用，都只增加一票。已解析的调用、动态调用、外部依赖和只有导出名缺失的导入不会获得这一票。
 缺少这两种导入证据时，沿用普通导入评分。
+
+入口模块已加载时，调用仍可能依赖下游的转导出。以[转导出案例](../tests/cases/testdata/typescript/calls/reexport-callees/)为例，
+`api.ts` 从 `audit.ts` 导出 `log`，从 `store.ts` 导出 `persist as save`。
+
+- 具名调用 `save()` 从导入项沿 `aliases` 到达 `api.ts` 的导出项 `save`。
+- 命名空间调用 `api.save()` 先沿 `aliases` 找到模块，再按公开名 `save` 选择唯一的 `exports` 目标。
+- 两条路径都把 `api.ts` 中转导出 `save` 的语句位置交给 Scheduler。若它还经由其他别名转发，查询沿已证明的关系继续查找，
+  直到第一处 `missing_module`。即使 `audit.ts` 按路径排在前面，剩余一个文档名额时也能先读 `store.ts`。
+
+局部转导出可以继续指向本文件的导入项。遇到环、多个不同目标、仅类型导出或仅有推测的关系时停止追踪。
+无法证明成员名的通配导出沿用普通评分。加票只影响候选顺序，`calls` 边仍由 Compiler 解析目标后生成。
 
 例如[导入别名案例](../tests/cases/testdata/typescript/calls/callee-imports/)中，查询 `create` 时，`storage.ts` 和 `init.ts` 都能补齐静态模块。
 只有 `storage.ts` 还关联 `store()` 的目标缺口。若预算只够再读一个文档，[部分结果](../internal/engine/callees_test.go)便能包含调用边，
