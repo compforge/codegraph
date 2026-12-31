@@ -26,8 +26,13 @@ func TestReachingDefinitionsBeforeLinking(t *testing.T) {
 			if len(c.Preparation.GuardFlows) != 0 {
 				t.Fatal("unguarded control flow retained after solving")
 			}
+			for _, item := range x.ModuleItems["app.py"] {
+				if x.Nodes[item.Ref].BoundImport() != nil {
+					t.Fatal("linked import before reaching definitions")
+				}
+			}
 			rd := x.Reaching["app.py"]
-			if len(c.Preparation.ExportRules) != 0 || len(x.BoundImports) != 0 || len(c.Resolution.Names) != 0 {
+			if len(c.Preparation.ExportRules) != 0 || len(c.Resolution.Names) != 0 {
 				t.Fatal("linked names before definitions")
 			}
 			if !slices.Equal(rd.Uses[inside].Sites, []ir.Span{second}) || !slices.Equal(rd.Uses[after].Sites, []ir.Span{first, second}) || !slices.Equal(rd.Exit["x"].Sites, rd.Uses[after].Sites) {

@@ -274,7 +274,7 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
 | [prepare Go calls](../../internal/frontend/golang/calls.go) | SDK 的调用有效性、方法选择、实参及字段信息 | 选择器位置、接口槽位和方法对应、字段和接收者证据 |
 | [receiver operands](../../internal/compiler/analysis/modulecall/calls.go) | 名称查找、遮蔽和注解 | 接收者线索及查找宽度 |
-| [prepare discovery](../../internal/compiler/analysis/dependency/prepare.go) | 语言规则、绑定、词法遮蔽、分析计划、外部环境、成员选择及可见导入 | 按文档登记的规则、调用与引用来源、引用参与标记、直接导入项和导入失败原因 |
+| [prepare discovery](../../internal/compiler/analysis/dependency/prepare.go) | 语言规则、绑定、词法遮蔽、分析计划、外部环境、成员选择及可见导入 | 按文档登记的规则、调用与引用来源、引用参与标记和直接导入项的 `Ref` |
 | [calls](../../internal/compiler/analysis/binding/calls.go) | 已分类的调用、Go 函数候选或模块语言的名称与[局部值流](analysis.md#局部值流)、成员选择和[初始化证据](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
 | arguments | 直接目标、槽位和实参 | 各形参共享被调声明的[反向调用索引](../ir/README.md#反向调用索引)。同时检查有效接口槽位是否超过绑定前的证据额度 |
 | [interface dispatch](../../internal/compiler/analysis/flow/interface_dispatch.go) | 契约调用、接口实参和接收者 | 按契约方法临时索引候选，保留契约目标，为兼容的接收者补充[可能的实现](analysis.md#接口实参分派) |
@@ -382,7 +382,8 @@ Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver]
 成员证据不足时沿用词法判断。之后调用解析可以补充内建来源，依赖发现始终优先采用仓内目标。
 例如内建属性可读并不保证可调用。结果按文档写入 `CallSite.Origin` 和 [DiscoveryInputs](../../internal/ir/discovery.go)，
 分别沿用调用表和引用表的原始序号。引用是否参与发现由局部归属、成员省略和计划共同决定。
-此时到达定义已经就绪，可以为显式继承子句补齐直接导入项，并按调用或引用序号保留唯一可见的导入项及失败原因。
+此时到达定义已经就绪，可以为显式继承子句补齐直接导入项，并按调用或引用序号保留唯一可见的导入项 `Ref`。
+当使用位置的绑定原因为 `import_target_unknown` 时，依赖发现沿该引用读取[名称绑定失败原因](../ir/README.md#导入完整性)。
 对成员调用，[`CallQualifier`](../../internal/ir/module_items.go) 在接收者位置查找值空间内可见的命名空间导入。
 `CallSite.Qualifier` 随检查点保存，调用发现完成后交给 [`Use.Qualifier`](../ir/README.md#共享分析进展)。
 后续调度可以复用这个导入项，无需重新查询词法作用域。

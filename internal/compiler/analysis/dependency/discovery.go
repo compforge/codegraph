@@ -29,7 +29,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				calls[callee] = len(g.Uses[path])
 			}
 			direct := inputs.CallImports[site.Ordinal]
-			u, code := g.CallUse(site, direct.Item)
+			u, code := g.CallUse(site, direct)
 			if code != "" {
 				name := c.Name
 				if inputs.Rules.QualifyCallDiagnostics && c.Receiver != "" {
@@ -43,7 +43,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				g.RecordUseGap(&u, ir.Gap{
 					Resolution: u.Resolution, Path: path, Span: c.Span, Code: code,
 					Reference: name, Relation: string(pkg.Calls), Reason: reason,
-					ImportFailure: importFailure(direct, reason),
+					ImportFailure: importFailure(g.Index, direct, reason),
 				})
 			}
 			g.AddUse(path, u)
@@ -81,7 +81,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir
 	direct := inputs.ReferenceImports[i]
 	u := ir.Use{UseSite: ir.UseSite{
 		Form: r.UseKind(), Ordinal: i, Owner: r.Owner, Decorated: r.Decorated,
-		Direct: direct.Item,
+		Direct: direct,
 	}}
 	if b != nil {
 		roles := explicitRoles(b.Operation)
@@ -106,7 +106,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir
 		g.RecordUseGap(&u, ir.Gap{
 			Resolution: u.Resolution, Path: f.Path, Span: r.Span, Code: code,
 			Reference: r.Name, Relation: string(r.UseKind()), Reason: b.Reason,
-			ImportFailure: importFailure(direct, b.Reason),
+			ImportFailure: importFailure(g.Index, direct, b.Reason),
 		})
 	}
 	use := g.AddUse(f.Path, u)
@@ -123,11 +123,11 @@ func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir
 
 // +spec=Propagate an import failure only along a unique direct source binding.
 // +why=Shadowing, member access and multiple reaching imports can change the target.
-func importFailure(direct ir.DirectImport, reason string) string {
-	if reason != "import_target_unknown" {
+func importFailure(index *ir.Index, direct *ir.Ref, reason string) string {
+	if direct == nil || reason != "import_target_unknown" {
 		return ""
 	}
-	return direct.Failure
+	return index.Nodes[*direct].ImportFailure()
 }
 
 // Syntax, language binding and dispatch can already establish some roles.

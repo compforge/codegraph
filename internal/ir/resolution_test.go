@@ -83,7 +83,7 @@ func TestModuleProgress(t *testing.T) {
 	r := Result{Index: x}
 	x.ResolveModule(f, 0, ModuleMatch{})
 	for _, item := range x.ModuleItems[f.Path] {
-		x.RecordImportFailure(f.Path, item, Span{}, "module_not_loaded")
+		x.RecordImportBinding(item.Ref, BoundImport{}, "module_not_loaded")
 	}
 	check := func(wantVotes, wantNames int) {
 		t.Helper()
@@ -105,7 +105,7 @@ func TestModuleProgress(t *testing.T) {
 	}
 	check(1, 2)
 	x.ResolveModule(f, 0, ModuleMatch{Documents: []string{"lib.ts"}})
-	x.RecordImportFailure(f.Path, x.ModuleItems[f.Path][1], Span{}, "export_not_bound")
+	x.RecordImportBinding(x.ModuleItems[f.Path][1].Ref, BoundImport{}, "export_not_bound")
 	check(0, 1)
 	x.ResolveModule(f, 0, ModuleMatch{Documents: []string{"lib.ts"}})
 	check(0, 0)
@@ -156,7 +156,7 @@ func TestMissingCalleeImports(t *testing.T) {
 		check(other, 0)
 	}
 	x.ResolveModule(f, 0, ModuleMatch{Documents: []string{"store.ts"}})
-	x.RecordImportFailure(f.Path, x.ModuleItems[f.Path][0], Span{}, "missing_export")
+	x.RecordImportBinding(x.ModuleItems[f.Path][0].Ref, BoundImport{}, "missing_export")
 	check(u, 0)
 }
 

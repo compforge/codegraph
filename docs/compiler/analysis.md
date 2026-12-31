@@ -22,7 +22,7 @@
 | 哪些写入可能到达这里 | `Index.Reaching` | [到达定义](#到达定义)与[控制流](#控制流与类型收窄) |
 | 此次读取的值来自哪些表达式 | `Graph.ValueSources` | [局部值流](#局部值流) |
 | 此处每一条到达路径都能证明什么 | `Conditions` | [路径条件与类型收窄](#控制流与类型收窄) |
-| `Factory` 从哪个文件导入，最终指向哪个声明 | `Index.ModuleResolution`、`Index.Exports`、`Index.BoundImports` | [模块导出表](#模块导出表)与[导入绑定](#从导入项到使用位置) |
+| `Factory` 从哪个文件导入，最终指向哪个声明 | `Index.ModuleResolution`、`Index.Exports`、`Node.BoundImport()` | [模块导出表](#模块导出表)与[导入绑定](#从导入项到使用位置) |
 | `await Factory.open()` 的结果是什么类型 | `Signatures`、`Values` | [表达式与类型](#表达式值类型与绑定) |
 | `save` 的定义在哪里 | `Selections`、`Bindings`、`Calls` | [成员选择与调用](#成员选择与调用) |
 | 表达式之间的依赖成环时如何收敛 | 各任务读取的事实及变化 | [固定点求解](#固定点求解) |
@@ -325,7 +325,7 @@ Python 适配器保留 `with` 语句体和 `match` 分支内部的求值顺序�
 离开这些区域时，`InvalidateWrites` 用 `UnknownWrites` 记录其中可能改写的名称。
 Flow Conditions 在此清空路径条件。到达定义只对可能改写的名称放弃原有结论，因此无关的循环不会让已被覆盖的导入重新生效。
 
-[imports](../../internal/compiler/analysis/module/bindings.go) 在本轮 `Index.BoundImports` 中按源码项保存绑定。
+[imports](../../internal/compiler/analysis/module/bindings.go) 把临时绑定挂在本轮的 Import 或转导出节点上，后续 Pass 通过 `Node.BoundImport()` 读取。
 在[模块导出表](#模块导出表)的例子中，`app.js` 的导入项同时保留供导航使用的 `bridge.ts` 转导出项和可调用的 `impl.tsx` 声明。
 命名空间导入保留目标模块，在看到具体成员名时查询其导出表。纯类型导入不提供运行时的值。
 
@@ -1704,7 +1704,7 @@ TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` �
 供后续成员查找和方法契约推导使用。
 
 调用解析开始前，[PrepareDiscovery](../../internal/compiler/analysis/dependency/prepare.go) 根据可见绑定和到达定义补齐显式子句的直接导入项，
-同时保存调用与引用的来源、直接导入项及其失败原因。调用分派结束后，流水线处理使用位置。
+同时保存调用与引用的来源及直接导入项的 `Ref`。调用分派结束后，流水线处理使用位置。
 
 1. [Dependency Discovery](../../internal/compiler/analysis/dependency/discovery.go) 将引用、调用和资源的解析结果按源码位置组织为 `Use`。
    `UseSite` 记录语法来源、序号、所属声明和直接导入项。

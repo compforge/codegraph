@@ -78,17 +78,20 @@ func TestImportOperandVisibility(t *testing.T) {
 				References: []ir.Reference{{Span: site, Name: "run", Owner: -1, TypeQuery: tc.typeQuery}},
 				Values:     &ir.ValueFlow{Values: map[ir.Span]ir.ValueExpr{site: {Op: ir.ValueName, Name: "run", LocalScalar: tc.scalar}}},
 			}
-			lib := ir.Facts{Path: "lib", Declarations: []ir.Declaration{{Name: "first", Parent: -1}, {Name: "last", Parent: -1}}}
-			bound := make(map[ir.Ref]ir.BoundImport)
+			lib := ir.Facts{Path: "lib", Declarations: []ir.Declaration{{Name: "first", Kind: "function", Parent: -1}, {Name: "last", Kind: "function", Parent: -1}}}
+			imp := ir.Import{Path: lib.Path}
 			for i, span := range []ir.Span{first, last} {
 				item := ir.ImportSite{Binding: i}
 				f.Lexical.Add(ir.Binding{Name: "run", Kind: "import", Target: -1, Item: item, NameSite: span})
-				targets := []ir.BindingTarget{{Ref: ir.DeclarationRef(lib.Path, i), Confidence: ir.Exact}}
-				bound[item.Ref(f.Path)] = ir.BoundImport{TypeOnly: tc.typeQuery, Targets: &ir.BindingTargets{Values: targets, QueriedValues: targets}}
+				imp.Bindings = append(imp.Bindings, ir.ImportBinding{Name: lib.Declarations[i].Name, Local: "run", Span: span, TypeOnly: tc.typeQuery})
 			}
-			g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f, lib.Path: lib}), ir.Limits{})
+			f.Imports = []ir.Import{imp}
+			g := importGraph(t, f, lib)
 			g.Plan.DemandDriven = true
-			g.Index.BoundImports = bound
+			for i, item := range g.Index.ModuleItems[f.Path] {
+				targets := []ir.BindingTarget{{Ref: ir.DeclarationRef(lib.Path, i), Confidence: ir.Exact}}
+				g.Index.RecordImportBinding(item.Ref, ir.BoundImport{Targets: &ir.BindingTargets{Values: targets, QueriedValues: targets}}, "")
+			}
 			g.Index.Reaching = map[string]ir.ReachingDefinitions{f.Path: {Uses: map[ir.Span]ir.DefinitionSet{site: {Sites: []ir.Span{last}, MayBeUnbound: tc.unbound}}}}
 			if err := (Rules{}).Names(t.Context(), g, g.Scope.Names, 4); err != nil {
 				t.Fatal(err)

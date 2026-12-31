@@ -14,7 +14,7 @@ func (v moduleBinder) bindName(f ir.Facts, r ir.Reference, local ir.LexicalMatch
 		// +link=component://docs/compiler/analysis.md#从导入项到使用位置
 		ref := item.Ref(f.Path)
 		space := valueDeclarations
-		if v.namespaces.BoundImports[ref].TypeOnly {
+		if binding := v.namespaces.Nodes[ref].Binding; binding != nil && binding.TypeOnly {
 			space = allDeclarations
 		}
 		targets, _, err := v.itemTargets(ref, r.Name, false, space)

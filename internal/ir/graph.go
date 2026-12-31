@@ -203,7 +203,6 @@ func (g *Graph) FinishPreparation() {
 		}
 	}
 	g.Index.ModuleItems = nil
-	g.Index.BoundImports = nil
 	for _, reads := range g.Preparation.OmittedMemberReads {
 		g.OmittedReadCount += len(reads)
 	}

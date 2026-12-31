@@ -25,9 +25,16 @@ Engine 还可以[分批发布](#按批次执行分析)，让调用方在分析�
 **Semantic Graph 是 Engine 下各组件共享分析进度和语义事实的地方。**
 设计组件边界时，先明确谁写入事实、谁读取事实，以及新证据何时改变结论。内存占用用于检验表示方式和生命周期是否合理。
 
-Frontend 提供语义事实和语言能力，Compiler 编排 Pass，
-每个 Pass 从图中读取当前动作所需的事实，增删或更新节点、边及其属性。Scheduler 根据分析目标和已知证据选择后续文档，
-Backend 从求解结果生成 Symbol Graph 及其衍生图。
+[IR](ir/README.md#共享分析进展) 定义有哪些节点、边和属性，以及哪些证据缺口会影响它们的完成度。
+Frontend、Compiler 和 Scheduler 围绕同一张 Semantic Graph 读取、贡献和检查分析进展。
+
+| 组件 | 围绕图做什么 |
+|---|---|
+| Frontend | 提取新文档的源码事实，提供语言特有的 Pass 和 Resolver |
+| Compiler | 统一编排 Pass，按证据增删或更新节点、边及其属性，依据 IR 规则检查缺口 |
+| Scheduler | 读取与 Goal 有关的缺口，结合候选文档选择下一批路径 |
+| Engine | 接纳文档，决定何时求解和发布，管理各批次的资源与生命周期 |
+| Backend | 将求解结果投影为 Symbol Graph 及其衍生图 |
 
 ```mermaid
 flowchart TB

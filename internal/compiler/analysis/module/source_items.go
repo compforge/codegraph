@@ -74,8 +74,8 @@ func sourceItemEdges(ctx context.Context, f ir.Facts, namespaces *NamespaceIndex
 				return nil, err
 			}
 		}
-		bound := namespaces.BoundImports[item.Ref]
-		if bound.Targets == nil {
+		bound := namespaces.Nodes[item.Ref].BoundImport()
+		if bound == nil || bound.Targets == nil {
 			continue
 		}
 		if bound.Namespace != nil {

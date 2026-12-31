@@ -70,12 +70,13 @@ func (x *Index) resolveModule(f Facts, ordinal, targets int) *ModuleResolution {
 	return row
 }
 
-func (x *Index) RecordImportFailure(path string, item ModuleItem, span Span, reason string) {
-	row := x.ModuleResolution(path, item.Site.Import)
-	if row.Failures == nil {
-		row.Failures = make(map[int]importFailure)
+// ImportFailure belongs to the selected name, independent of its uses.
+func (n Node) ImportFailure() string {
+	b := n.Binding
+	if b == nil || b.module == nil {
+		return ""
 	}
-	row.Failures[item.Site.Binding] = importFailure{Name: item.ImportedName, Span: span, Reason: reason}
+	return b.module.Failures[b.Site.Binding].Reason
 }
 
 // ModuleStatus is independent of the name selected from that module.
@@ -128,7 +129,7 @@ func (n Node) Gaps(ctx graph.GapContext) iter.Seq[graph.Gap] {
 			yield(graph.Gap{Kind: kind, Required: graph.O1})
 			return
 		}
-		if _, failed := b.module.Failures[b.Site.Binding]; failed && b.module.Status == ModuleResolved {
+		if b.module.Status == ModuleResolved && n.ImportFailure() != "" {
 			yield(graph.Gap{Kind: MissingBinding, Required: graph.O1})
 		}
 	}
@@ -178,6 +179,7 @@ func (g *Graph) refreshBindings() {
 			}
 			n := x.Nodes[item.Ref]
 			n.Level = graph.EvaluateLevel(n, ctx)
+			n.Binding.bound = nil
 			x.Nodes[item.Ref] = n
 		}
 	}
