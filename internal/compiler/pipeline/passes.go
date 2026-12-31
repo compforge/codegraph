@@ -16,8 +16,8 @@ func (c *compilation) linkExports(ctx context.Context) error {
 	return nil
 }
 
-func (c *compilation) declare(ctx context.Context) error {
-	return c.Index.DeclareSources(ctx, c.Scope.Names)
+func (c *compilation) moduleItems(ctx context.Context) error {
+	return c.Index.DeclareModuleItems(ctx, c.Scope.Names)
 }
 
 func (c *compilation) organize(ctx context.Context) error {

@@ -42,7 +42,7 @@ func (a Config) start(input extension.Input) *compilation {
 	input.Graph.BeginAnalysis(a.Limits)
 	c := &compilation{Graph: input.Graph, limits: a.Limits, units: input.Units}
 	c.Preparation.Incremental = a.Incremental
-	c.Index.GrowEdges(a.EdgeCapacity)
+	c.Index.GrowEdges(a.EdgeCapacity - len(c.Index.Edges))
 	if !c.Plan.StructureOnly {
 		// Reuse the engine's candidate count. A deferred selector can bind
 		// in a later pass and a language may skip a candidate altogether.

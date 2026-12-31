@@ -27,7 +27,7 @@ func TestLocalAdmissionSteps(t *testing.T) {
 	}}
 	f.Lexical.Add(ir.Binding{Name: "anon", Target: 2, Scope: anonymous})
 	x := ir.NewSources(ir.NewAnalysisScope(map[string]ir.Facts{path: f})).Index
-	if err := x.DeclareSources(t.Context(), []string{path}); err != nil {
+	if err := x.DeclareSources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	ref := func(i int) ir.Ref { return ir.DeclarationRef(path, i) }

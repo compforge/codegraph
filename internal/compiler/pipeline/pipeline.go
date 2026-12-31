@@ -40,7 +40,8 @@ func (p *phase) add(c *compilation, name string, paths []string, passes []extens
 // +link=component://docs/compiler/pipeline.md#编译顺序
 func (c *compilation) preparationPhases() []phase {
 	phases := []phase{{name: "declaration analysis", verify: c.VerifyDeclarations, passes: []step{
-		{name: "declarations", run: c.declare},
+		{name: "declarations", run: c.Index.DeclareSources},
+		{name: "module items", run: c.moduleItems},
 		{name: "organization", run: c.organize},
 		{name: "structure", run: c.structure},
 	}}}

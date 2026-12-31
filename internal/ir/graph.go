@@ -85,7 +85,7 @@ type Graph struct {
 }
 
 // NewSources starts a semantic graph with directories, documents and their
-// extracted facts. Declaration and binding passes run only after preparation.
+// extracted facts. The declaration pass extends this graph across solves.
 // +link=component://docs/ir/README.md#事实的生命周期
 func NewSources(scope AnalysisScope) *Graph {
 	if scope.Files == nil {
@@ -111,20 +111,33 @@ func (g *Graph) AddDocument(f Facts) {
 	g.registerDocument(f.Path, f)
 }
 
-// ForkSources gives one solve private node tables. The source map and
-// its facts remain read-only until the solve finishes.
+// ForkSources gives the compiler private tables. Only a completed source
+// declaration pass contributes back to the growing graph. Admission
+// and solves are serialized by the owner of the source graph.
+// +link=component://docs/ir/README.md#事实的生命周期
 func (g *Graph) ForkSources() *Graph {
+	work := g.cloneSources()
+	work.Index.source = g.Index
+	return work
+}
+
+func (g *Graph) cloneSources() *Graph {
 	scope := g.Scope
 	scope.Names = slices.Clone(scope.Names)
 	x := NewIndex(scope.Files)
 	x.Nodes = maps.Clone(g.Index.Nodes)
 	x.Gitlinks = maps.Clone(g.Index.Gitlinks)
+	x.groups = maps.Clone(g.Index.groups)
+	x.Edges = slices.Clone(g.Index.Edges)
+	x.edgeIDs = maps.Clone(g.Index.edgeIDs)
+	x.EvidenceCount = g.Index.EvidenceCount
+	x.pendingDeclarations = slices.Clip(g.Index.pendingDeclarations)
 	return &Graph{Result: Result{Index: x}, Scope: scope}
 }
 
 // StageSources also isolates the file table for transactional admission.
 func (g *Graph) StageSources() *Graph {
-	staged := g.ForkSources()
+	staged := g.cloneSources()
 	staged.Scope.Resolution.Providers = g.Scope.Resolution.Providers.clone()
 	staged.Scope.DocumentTags = maps.Clone(g.Scope.DocumentTags)
 	staged.Scope.documentsByDir = maps.Clone(g.Scope.documentsByDir)
@@ -148,8 +161,7 @@ func (g *Graph) BeginAnalysis(limits Limits) {
 	x := g.Index
 	x.Files = g.Scope.Files
 	x.Resolution = g.Scope.Resolution
-	x.limits = limits
-	x.reserve("Entities", 0, len(x.Nodes), limits.Entities)
+	x.setLimits(limits)
 	g.Uses = make(map[string][]Use)
 	g.Values = NewValueGraph(limits.TypeSteps)
 	g.Preparation = Preparation{

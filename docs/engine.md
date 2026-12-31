@@ -85,7 +85,9 @@ flowchart TB
 
 Frontend 从文档提取声明、导入和使用位置。文档通过接纳检查后，Engine 调用
 [`Graph.AddDocument`](../internal/ir/graph.go)，在 [Semantic Graph](ir/README.md) 中登记 Document、关联的 Facts 和祖先 Directory。
-此时依赖发现就可以读取导入位置和[项目配置](frontend/README.md#manifest-格式)。Compiler 的声明 Pass 再添加符号节点和 `declares` 边，后续 Pass 补全绑定和调用目标。
+此时依赖发现就可以读取导入位置和[项目配置](frontend/README.md#manifest-格式)。
+Compiler 的 `declarations` Pass 只为新文档添加[声明节点、声明组和 `declares` 边](ir/README.md#声明与符号身份)。
+同一文档的导入目标可能随补料变化，`module items` Pass 为本轮求解单独建立导入导出项。
 
 例如接纳 `src/lib/run.go` 后，图中就有 `src/lib`、`src` 和根目录 `.`。
 Scheduler 可以在候选清单里看到同目录的 `other.go`，Frontend 只能从图中查询已经接纳的文档。
@@ -98,7 +100,7 @@ Backend 读取本轮结果，发布有证据的调用边。Scheduler 保留候�
 Frontend 可以临时建立[包索引](frontend/go.md#声明与组织)。这些私有结构随任务结束释放。恢复检查点时，Compiler 直接从已有的 `contains` 边重建构造器索引。
 
 逐步补充文档是当前的调度方式。**跨批增量求解的目标是只重新检查受新证据影响的结论。**
-新声明也可能让原本唯一的目标变得有歧义。每批复用单文件事实，在已接纳的文档集合上
+新声明也可能让原本唯一的目标变得有歧义。每批复用单文件事实和声明，在已接纳的文档集合上
 验证模块匹配、导出绑定和到达定义的输入，重新绑定名称，成功后再发布新结果。
 
 ## 会话与单次分析

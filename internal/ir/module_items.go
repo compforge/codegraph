@@ -2,6 +2,7 @@ package ir
 
 import (
 	"cmp"
+	"context"
 	"strings"
 
 	"github.com/compforge/codegraph/pkg"
@@ -111,6 +112,21 @@ func ModuleItems(f Facts) []ModuleItem {
 			Binding: ModuleBinding{LocalName: e.Local, ExportedName: e.Name, Form: e.Form, TypeOnly: e.TypeOnly}, Site: ImportSite{Import: -1, Binding: -1}, Owner: owner})
 	}
 	return out
+}
+
+// DeclareModuleItems gives each solve its own binding slots. A newly
+// admitted provider can change an import in a previously declared file.
+func (x *Index) DeclareModuleItems(ctx context.Context, names []string) error {
+	for _, p := range names {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		x.addModuleItems(x.Files[p])
+		if err := x.Err(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (x *Index) addModuleItems(f Facts) {

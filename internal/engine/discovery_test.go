@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/graph"
@@ -374,8 +375,8 @@ func TestMissingImportFeedback(t *testing.T) {
 }
 
 // +case=The document and its imports exist before discovery. Only the
-// compiler adds declarations. An intermediate solve leaves the growing
-// graph intact and the last solve takes ownership of it.
+// compiler adds declarations. Later solves inherit these facts, while
+// module bindings and namespace membership belong to one solve.
 // +link=component://docs/engine.md#按批次执行分析
 func TestDocumentBeforeDiscovery(t *testing.T) {
 	ctx := t.Context()
@@ -412,8 +413,18 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.result.Index.Nodes[ref].Location != doc.Location || len(first.result.Index.Nodes) <= 2 || len(x.Nodes) != 2 || len(x.Edges) != 0 {
-		t.Fatal("intermediate solve replaced the document or leaked derived facts")
+	symbol := ir.DeclarationRef(ref.Path, 0)
+	loc := x.Nodes[symbol].Location
+	if first.result.Index.Nodes[ref].Location != doc.Location || loc == nil || first.result.Index.Nodes[symbol].Location != loc {
+		t.Fatal("the declaration pass did not retain the source declaration")
+	}
+	if len(x.Nodes) != 3 || len(x.Edges) != 1 || x.Edges[0].RelationKind != pkg.Declares || x.Edges[0].Target != symbol || x.EvidenceCount != 1 {
+		t.Fatalf("unexpected source graph after solving: nodes=%d edges=%v", len(x.Nodes), x.Edges)
+	}
+	proof := &x.Edges[0].Evidence[0]
+	item := ir.ImportItemRef(ref.Path, 0, 0)
+	if first.result.Index.Nodes[item].Binding.ModuleStatus() != ir.ModuleMissing {
+		t.Fatal("missing module expected before lib.ts arrives")
 	}
 	names = e.schedule.Next(1)
 	if !slices.Equal(names, []string{"lib.ts"}) {
@@ -425,9 +436,21 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	if _, ok := first.result.Index.Nodes[ir.DocumentRef("lib.ts")]; ok {
 		t.Fatal("new document leaked into earlier solution")
 	}
+	var trace strings.Builder
+	ctx = WithCompilerDebug(ctx, CompilerDebug{Trace: &trace, VerifyPhases: true})
 	last, err := e.solve(ctx, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	line, _, _ := strings.Cut(trace.String(), "\n")
+	if !strings.Contains(line, `pass="declarations"`) || !strings.Contains(line, "entities=+1 edges=+1") {
+		t.Fatalf("expected only the new function: %s", line)
+	}
+	if x.Nodes[symbol].Location != loc || &x.Edges[0].Evidence[0] != proof {
+		t.Fatal("replaced a source declaration or its evidence")
+	}
+	if first.result.Index.Nodes[item].Binding.ModuleStatus() != ir.ModuleMissing || x.Nodes[item].Binding.ModuleStatus() != ir.ModuleResolved {
+		t.Fatal("shared a mutable import decision")
 	}
 	if last.result.Index != x || x.Nodes[ref].Location != doc.Location || x.Nodes[ir.DocumentRef("lib.ts")].NodeKind != pkg.DocumentNodeKind {
 		t.Fatal("final solve lost admitted documents")
