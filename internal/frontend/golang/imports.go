@@ -41,7 +41,7 @@ func bindImports(ctx context.Context, g *ir.Graph, paths []string, _ int) error 
 				targets = packageRoots(dir)
 				links = x.GitlinkPaths([]string{dir})
 			}
-			if x.ResolveModule(f, i, len(targets)+len(links)) != ir.ModuleResolved {
+			if x.ResolvePackage(f, i, len(targets)+len(links)) != ir.ModuleResolved {
 				continue
 			}
 			item := ir.ImportItemRef(name, i, -1)

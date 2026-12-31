@@ -154,7 +154,8 @@ func (b moduleBinder) itemTargets(ref Ref, name string, qualified bool, space lo
 
 func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport, error) {
 	imp := f.Imports[item.Site.Import]
-	paths := b.namespaces.ModulePaths(f, imp)
+	row := b.namespaces.ModuleResolution(f.Path, item.Site.Import)
+	paths := row.Match().Documents
 	confidence := b.namespaces.ImportConfidence(f, imp, len(paths))
 	bound := ir.BoundImport{TypeOnly: item.TypeOnly}
 	if item.Form == ir.FormNamespace {
@@ -203,7 +204,7 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 	}
 	if bound.Targets == nil || len(bound.Targets.Declarations) == 0 {
 		switch {
-		case imp.Form == ir.FormDynamic:
+		case row.Status == ir.ModuleDynamic:
 			bound.Failure = "dynamic_specifier"
 		case len(paths) == 0:
 			bound.Failure = "module_not_loaded"
@@ -266,7 +267,7 @@ func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, error) {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
-		if item.Site.Binding < 0 || item.Form == ir.FormWildcard || b.namespaces.Resolution.ExternalImport(f.Path, item.Site.Import) {
+		if item.Site.Binding < 0 || item.Form == ir.FormWildcard || b.namespaces.ModuleResolution(f.Path, item.Site.Import).Status == ir.ModuleExternal {
 			continue
 		}
 		bound, err := b.bindImport(f, item)

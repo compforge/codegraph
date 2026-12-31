@@ -197,7 +197,13 @@ func (g *Graph) BeginAnalysis(limits Limits) {
 // +link=component://docs/ir/README.md#事实的生命周期
 func (g *Graph) FinishPreparation() {
 	g.refreshBindings()
+	for _, rows := range g.Index.imports {
+		for i := range rows {
+			rows[i].match = nil
+		}
+	}
 	g.Index.ModuleItems = nil
+	g.Index.BoundImports = nil
 	for _, reads := range g.Preparation.OmittedMemberReads {
 		g.OmittedReadCount += len(reads)
 	}

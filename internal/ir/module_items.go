@@ -31,7 +31,7 @@ func (d ImportDemand) Includes(ordinal int) bool { return d == nil || d[ordinal]
 // without a named binding has a negative binding ordinal.
 type ModuleBinding struct {
 	Site                                                   ImportSite
-	module                                                 *moduleResolution
+	module                                                 *ModuleResolution
 	Specifier, ImportedName, LocalName, ExportedName, Form string
 	TypeOnly                                               bool
 }
@@ -160,11 +160,11 @@ func (x *Index) PrepareImports(ctx context.Context) error {
 			continue
 		}
 		if x.imports == nil {
-			x.imports = make(map[string][]moduleResolution)
+			x.imports = make(map[string][]ModuleResolution)
 		}
-		rows := make([]moduleResolution, len(imports))
+		rows := make([]ModuleResolution, len(imports))
 		for i, imp := range imports {
-			rows[i] = moduleResolution{Reference: imp.Path, Span: imp.Span}
+			rows[i] = ModuleResolution{Reference: imp.Path, Span: imp.Span}
 		}
 		x.imports[path] = rows
 		for _, item := range items {

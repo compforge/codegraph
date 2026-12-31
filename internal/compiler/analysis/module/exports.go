@@ -12,14 +12,15 @@ func (r Rules) ForwardExport(g *ir.Graph, key ir.ExportKey, site ir.ImportSite, 
 	if binding.Form == ir.FormNamespace {
 		return nil
 	}
-	targets := ns.ModulePaths(f, imp)
+	row := ns.ModuleResolution(f.Path, site.Import)
+	targets := row.Match().Documents
 	rule := ir.ExportRule{Key: key, Confidence: ns.ImportConfidence(f, imp, len(targets)), TypeOnly: typeOnly || binding.TypeOnly}
 	if len(targets) == 0 {
 		switch {
-		case key.Wildcard || imp.Form == ir.FormDynamic:
+		case key.Wildcard || row.Status == ir.ModuleDynamic:
 			// An unenumerated wildcard cannot prove which names exist.
 			rule.Boundary = ir.ExportOpaque
-		case ns.Resolution.ExternalImport(f.Path, site.Import):
+		case row.Status == ir.ModuleExternal:
 			rule.Boundary = ir.ExportExternal
 			if e, ok := ns.Resolution.External[f.Path].(*externalUses); ok && e.environment.Modules != nil {
 				rule.External = ir.ExternalSymbol{Module: imp.Path, Name: binding.Name}

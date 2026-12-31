@@ -12,7 +12,7 @@ import (
 // receive detached pointers and slices.
 // +link=component://docs/ir/README.md#共享索引
 type View struct {
-	imports map[string][]moduleResolution
+	imports map[string][]ModuleResolution
 	EmitIndex
 	groups            map[Ref]*Symbol
 	declarationGroups map[string][][]int

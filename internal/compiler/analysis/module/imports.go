@@ -19,19 +19,18 @@ func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, nam
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		targets := namespaces.ModulePaths(f, imp)
-		gitlinks := namespaces.Modules[imp.Key(f.Path)].Gitlinks
-		count := len(targets) + len(gitlinks)
-		if namespaces.ResolveModule(f, i, count) != ir.ModuleResolved {
+		row := namespaces.ModuleResolution(f.Path, i)
+		if row.Status != ir.ModuleResolved {
 			continue
 		}
-		confidence := namespaces.ImportConfidence(f, imp, count)
-		for _, target := range gitlinks {
+		match := row.Match()
+		confidence := namespaces.ImportConfidence(f, imp, len(match.Documents)+len(match.Gitlinks))
+		for _, target := range match.Gitlinks {
 			if err := add(Edge{Edge: ir.DocumentRef(f.Path).To(ir.DocumentRef(target)), RelationKind: "imports", Confidence: confidence, Basis: "gitlink_boundary", Path: f.Path, Span: imp.Span}); err != nil {
 				return nil, err
 			}
 		}
-		for _, target := range targets {
+		for _, target := range match.Documents {
 			// Only module resolution knows the target file. A namespace may
 			// have no declaration location or be shared by several documents.
 			proof := ir.Evidence{

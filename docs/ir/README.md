@@ -18,6 +18,18 @@ Frontend、Compiler 和 Scheduler 还需要知道哪些关系已经得到证明�
 **Semantic Graph 用节点、边及其属性共享已知事实，用各 Kind 的完整性规则表达分析进展。**
 同一事实可以先作为属性存在，等到目标确定后再形成有端点的边。
 
+决定是否新增 Kind 时，先看哪些组件要用这份事实回答什么问题。下表以[导入与转导出](#导入完整性)为例。
+
+| 要回答的问题 | Semantic Graph 如何表达 |
+|---|---|
+| 哪个名字出现在源码的哪个位置，后续使用能否指向它？ | 需要独立身份的对象建节点。每个 Import 或 Export 项有自己的 `Ref`，即使模块尚未找到也能被引用。 |
+| 它出现在哪里，依赖哪个模块，别名指向谁？ | 已有端点之间的关系建边。`occurs_in` 在声明阶段就能确定，`imports` 和 `aliases` 各自需要目标证据。 |
+| 多个名字来自同一条语句，模块查到了吗？ | 共享属性记录同一次判断。各项引用同一份 `ModuleResolution`，按名称分别检查绑定缺口。 |
+| 新文档会使哪次查找失效？ | 查找时探测过的候选路径由 [ModuleCache](../resource.md#跨批次复用模块匹配) 保管。缺失的候选路径无需占用 Document 节点。 |
+
+检查表示是否完整时，可以逐步加入文档，观察已有节点的身份、边的证据和缺口如何变化。
+例如模块尚未检查、缺少文档、已确认外部依赖这三种情况都可能没有 `imports` 边，只有第二种能推动文档调度。
+
 以 [TypeScript 的 `store.save()`](../../tests/cases/testdata/typescript/calls/namespace-callees/) 为例。
 Frontend 记录 `store` 的位置和命名空间导入，Compiler 检查可见性后，把导入项记为调用的 `Use.Qualifier`。
 这份证据能回答“从哪里找”，调用目标还要由成员解析证明。
@@ -29,7 +41,7 @@ Frontend 记录 `store` 的位置和命名空间导入，Compiler 检查可见�
 | 已绑定到导出的 `save` | 调用目标缺口消失 | Backend 可发布指向 `save` 的 `calls` 边 |
 
 一处缺口还可以沿已知关系定位到另一处缺口。例如加载 `api.ts` 后，入口导入的模块缺口消失，
-但 `api.save()` 的调用目标仍可能缺失。[转导出查询](../internal/ir/callee_imports.go)沿命名空间和别名关系，
+但 `api.save()` 的调用目标仍可能缺失。[转导出查询](../../internal/ir/callee_imports.go)沿命名空间和别名关系，
 找到 `api.ts` 中仍缺模块的导出项。下一批调度使用该导出项的语句位置，入口的导入状态保持已解析。
 
 各组件按职责贡献和检查事实。Compiler 依据当前分析级别计算元素的 [Gaps 和 Level](#语义完整性)，
@@ -139,7 +151,9 @@ import { foo, bar } from "./lib";
 
 上例中的 `foo` 和 `bar` 各有一个节点。`prepare imports` 为本轮的 `./lib` 导入语句分配一份模块解析记录，
 两个节点通过 `ImportSite` 共用它，各自按绑定序号读取名称绑定结果。带来源模块的转导出遵循同一规则，本地导出无需模块解析记录。
-语句位置用于模块查找，名称位置用于绑定诊断。推导出的 Go 包名、`imports` 和 `aliases` 边都留在本轮图中。
+[模块匹配](../../internal/compiler/analysis/module/policy.go)按文档路径和导入序号把状态与目标一起写入 `ModuleResolution`。
+此时转导出已能查到目标文档，`imports` 和 `aliases` 边要等绑定阶段根据证据生成。
+Go 在绑定阶段直接解析到包根，按同一规则记录模块状态。语句位置用于模块查找，名称位置用于绑定诊断。
 [完整性规则](../../internal/ir/completeness.go) 在语言 Pass 完成后、写入检查点前评估导入节点和 `imports` 边。
 
 | 已有证据 | 缺口 | 完成度 |
@@ -494,7 +508,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图按名称查找成
 
 语言适配器逐项记录 `ImportBinding.Form` 和 `ExportItem.Form`。没有分项的导入语句使用 `Import.Form`。
 [`ModuleItems`](../../internal/ir/module_items.go) 将形式与名称分别写入 `ModuleBinding`，目标按本轮材料解析。
-`Index.Modules` 保存每条导入的模块匹配结果，`Index.Exports` 保存每个模块的公开名称及目标。
+`Index.ModuleResolution` 按语句读取模块状态和准备阶段的匹配目标，`Index.Exports` 保存每个模块的公开名称及目标。
 模块语言的 `Index.BoundImports` 按导入项区分导航、类型和值目标。[Go 前端](../frontend/go.md#声明与组织)在需要解析包时从 `imports` 边查找导入目标。
 `ir.Graph.Resolution.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
 [单文件作用域分析](../frontend/README.md#单文件作用域分析)产出的 `Facts.Lexical` 供引用、调用和接收者类型线索共享。

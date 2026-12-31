@@ -56,9 +56,6 @@ type NamespaceIndex struct {
 func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	x := g.Index
 	matcher := moduleMatcher{policy: r.Policy, index: x, lookup: ir.AdmittedModules(x.Files), cache: g.Preparation.Incremental.Modules}
-	if x.Modules == nil {
-		x.Modules = make(map[ir.ImportKey]ir.ModuleMatch)
-	}
 	for _, name := range paths {
 		f := x.Files[name]
 		var entries []*ir.ModuleSolution
@@ -67,6 +64,7 @@ func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, l
 				return err
 			}
 			if imp.Form == ir.FormDynamic || x.Resolution.ExternalImport(name, i) {
+				x.ResolveModule(f, i, ir.ModuleMatch{})
 				continue
 			}
 			if cache := matcher.cache; cache != nil && entries == nil {
@@ -77,7 +75,7 @@ func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, l
 				return err
 			}
 			limit -= len(match.Documents) + len(match.Gitlinks)
-			x.Modules[imp.Key(name)] = match
+			x.ResolveModule(f, i, match)
 		}
 	}
 	return nil
@@ -175,10 +173,6 @@ func (m moduleMatcher) resolve(ctx context.Context, f *ir.Facts, ordinal int, en
 		entries[ordinal] = solution
 	}
 	return match, nil
-}
-
-func (x *NamespaceIndex) ModulePaths(f ir.Facts, imp ir.Import) []string {
-	return x.Modules[imp.Key(f.Path)].Documents
 }
 
 func (x *NamespaceIndex) ImportConfidence(f ir.Facts, imp ir.Import, count int) ir.Confidence {

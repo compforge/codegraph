@@ -18,13 +18,14 @@ const (
 	UncheckedModule graph.GapKind = "unchecked_module"
 )
 
-// moduleResolution belongs to the statement, including re-exports. Each
+// ModuleResolution belongs to the statement, including re-exports. Each
 // binding borrows the same record for the lifetime of this compilation.
-type moduleResolution struct {
+type ModuleResolution struct {
 	Status    ModuleStatus
 	Reference string
 	Span      Span
 	Failures  map[int]importFailure
+	match     *ModuleMatch // Borrowed until FinishPreparation. Never checkpointed.
 }
 
 type importFailure struct {
@@ -32,15 +33,45 @@ type importFailure struct {
 	Span         Span
 }
 
-func (x *Index) ResolveModule(f Facts, ordinal, targets int) ModuleStatus {
-	status := x.Resolution.ModuleStatus(f, ordinal, targets)
-	row := &x.imports[f.Path][ordinal]
-	row.Status, row.Failures = status, nil
-	return status
+// ModuleResolution returns the same statement record as its import and
+// re-export nodes. Use the original import ordinal, even for filtered work.
+func (x *Index) ModuleResolution(path string, ordinal int) *ModuleResolution {
+	return &x.imports[path][ordinal]
+}
+
+// Match borrows the immutable document and gitlink targets during preparation.
+func (r *ModuleResolution) Match() ModuleMatch {
+	if r.match == nil {
+		return ModuleMatch{}
+	}
+	return *r.match
+}
+
+// +spec=Publish the module decision with its targets before linking exports.
+// Name binding can add failures without changing that decision.
+// +link=component://docs/ir/README.md#导入完整性
+func (x *Index) ResolveModule(f Facts, ordinal int, match ModuleMatch) {
+	row := x.resolveModule(f, ordinal, len(match.Documents)+len(match.Gitlinks))
+	if row.Status == ModuleResolved {
+		row.match = &match
+	}
+}
+
+// ResolvePackage records the same decision for package roots. The package
+// linker emits their edges directly without a document matching pass.
+func (x *Index) ResolvePackage(f Facts, ordinal, targets int) ModuleStatus {
+	return x.resolveModule(f, ordinal, targets).Status
+}
+
+func (x *Index) resolveModule(f Facts, ordinal, targets int) *ModuleResolution {
+	row := x.ModuleResolution(f.Path, ordinal)
+	row.Status = x.Resolution.ModuleStatus(f, ordinal, targets)
+	row.match, row.Failures = nil, nil
+	return row
 }
 
 func (x *Index) RecordImportFailure(path string, item ModuleItem, span Span, reason string) {
-	row := &x.imports[path][item.Site.Import]
+	row := x.ModuleResolution(path, item.Site.Import)
 	if row.Failures == nil {
 		row.Failures = make(map[int]importFailure)
 	}
@@ -58,7 +89,7 @@ func (b ModuleBinding) ModuleStatus() ModuleStatus {
 // +spec=An unknown module has not been checked. A missing static target
 // may benefit from discovery. External and dynamic boundaries end lookup.
 // +link=component://docs/ir/README.md#导入完整性
-func (r *moduleResolution) gap() graph.GapKind {
+func (r *ModuleResolution) gap() graph.GapKind {
 	// Retained source items have a site but no solve-local decision yet.
 	if r == nil {
 		return UncheckedModule
