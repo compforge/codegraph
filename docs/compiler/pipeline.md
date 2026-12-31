@@ -253,7 +253,7 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 | prepare imports | 已登记的导入项、转导出项及对应的导入语句 | 每条语句在本轮独享的模块解析记录，供该语句下的各个名称共用 |
 | organization | 已登记的文档根、语言和模块上下文 | 本轮的跨文档组织关系和限定名 |
 | reaching definitions | [StructuredFlow](analysis.md#结构化控制流) 中的执行体、读写、分支、异常处理和跳转 | 读取位置和模块出口的定义集合（含[稳定闭包捕获](analysis.md#闭包捕获)）、可能未赋值的路径、函数摘要和路径条件所需的 CFG |
-| module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |
+| module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的[语句级解析状态](../ir/README.md#导入完整性)、匹配文档及 gitlink 边界 |
 | exports | 直接成员、导入导出项、已定位的模块、模块出口定义 | 每种语言登记的公开名称、局部声明与转导出规则 |
 | link exports | 全部语言的导出规则 | 以文档和公开名称为键的导出表，区分导航、类型、值及类型查询 |
 | imports | 组织根、模块目标、导出表或 Go 包路径 | 按源码项绑定的导入目标、别名和重导出关系 |

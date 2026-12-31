@@ -13,7 +13,7 @@ import (
 // +link=component://docs/ir/README.md#导入完整性
 func TestImportCompleteness(t *testing.T) {
 	ctx := graph.GapContext{Through: graph.O2}
-	row := &moduleResolution{}
+	row := &ModuleResolution{}
 	n := Node{NodeKind: pkg.Import, Binding: &ModuleBinding{module: row}, Location: &SourceLocation{}}
 	source := Node{NodeKind: pkg.Import, Binding: &ModuleBinding{}, Location: &SourceLocation{}}
 	if got := slices.Collect(source.Gaps(ctx)); !slices.Equal(got, []graph.Gap{{Kind: UncheckedModule, Required: graph.O1}}) {

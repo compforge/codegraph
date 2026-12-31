@@ -15,7 +15,7 @@ import (
 // original order so omitted uses never renumber the retained ones.
 // +link=component://docs/ir/README.md#跨进程复用
 type fileRecord struct {
-	Imports                          []moduleResolution
+	Imports                          []ModuleResolution
 	Path, Language, Gitlink, Symlink string
 	Source                           []byte
 	Manifest                         *Manifest
@@ -161,7 +161,7 @@ func (d *graphRecord) restore(ctx context.Context) (*Result, error) {
 		x.Files[f.Path], g.Uses[f.Path] = f, r.Uses
 		if len(r.Imports) > 0 {
 			if x.imports == nil {
-				x.imports = make(map[string][]moduleResolution)
+				x.imports = make(map[string][]ModuleResolution)
 			}
 			for ordinal, row := range r.Imports {
 				if row.Status > ModuleMissing || !inSource(row.Span, f.Source) {
@@ -190,7 +190,7 @@ func (d *graphRecord) restore(ctx context.Context) (*Result, error) {
 			if e.Location == nil || b.Site.Import >= len(x.imports[e.Location.Path]) || e.Ref != b.Site.Ref(e.Location.Path) {
 				return nil, fmt.Errorf("invalid import site for %+v", e.Ref)
 			}
-			b.module = &x.imports[e.Location.Path][b.Site.Import]
+			b.module = x.ModuleResolution(e.Location.Path, b.Site.Import)
 		}
 		if a := e.Alias; a.direct() {
 			if e.NodeKind != pkg.TypeAlias || a.Edge < 0 || a.Edge >= len(x.Edges) ||

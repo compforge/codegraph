@@ -46,7 +46,7 @@ func (r *Result) MissingModules() iter.Seq2[string, int] {
 
 func (v View) MissingModules() iter.Seq2[string, int] { return missingModules(v.imports) }
 
-func missingModules(imports map[string][]moduleResolution) iter.Seq2[string, int] {
+func missingModules(imports map[string][]ModuleResolution) iter.Seq2[string, int] {
 	return func(yield func(string, int) bool) {
 		for path, rows := range imports {
 			for i := range rows {
@@ -62,7 +62,7 @@ func missingModules(imports map[string][]moduleResolution) iter.Seq2[string, int
 // projected once per statement, even when several names share the module.
 func (r *Result) Findings() iter.Seq[Gap] { return findings(r.Gaps, r.Index.imports) }
 
-func findings(recorded []Gap, imports map[string][]moduleResolution) iter.Seq[Gap] {
+func findings(recorded []Gap, imports map[string][]ModuleResolution) iter.Seq[Gap] {
 	return func(yield func(Gap) bool) {
 		for _, gap := range recorded {
 			if !yield(gap) {

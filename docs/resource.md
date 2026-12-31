@@ -231,9 +231,12 @@ Go checker 到接收者绑定阶段才创建文件集和工作表。它的多个
 ## 跨批次复用模块匹配
 
 同一请求只追加文档，已经接纳的源码和导入顺序固定。O1 和 O2 分批分析 JavaScript、TypeScript、TSX 和 Python 时，
-[模块解析](../internal/compiler/analysis/module/policy.go)按文档路径和导入序号记录匹配结果。每批仍将结果写入当前
-Semantic Graph 的 `Index.Modules`，供后续导入导出绑定使用。绑定阶段按导入语句记录解析状态并分别保留名称绑定失败的原因，
-[Scheduler](scheduler.md#根据导入事实调度) 从中查询仍然缺少目标的静态导入。
+[模块解析](../internal/compiler/analysis/module/policy.go)按文档路径和导入序号查找可复用的匹配结果。
+每一批都有自己的 [`ModuleResolution`](ir/README.md#导入完整性)。即使命中缓存，也要在本批记录模块状态，
+供转导出、导入绑定和语言分析读取。各个名称的绑定失败只属于本批。
+
+`FinishPreparation` 释放语句借用的匹配目标和导入绑定工作表。图中保留已证明的边、语句位置、解析状态和名称绑定失败原因。
+[Scheduler](scheduler.md#根据导入事实调度) 据此查询缺少目标的静态导入。检查点无需保存候选路径或跨批次缓存。
 
 即使已经命中，**缺失的路径也可能影响结论**。例如 TypeScript 导入 `./lib.js`，首批只有 `lib.ts` 时可以匹配它。
 补入 `lib.js` 后，原匹配需要替换。Python 查找模块时检查的 `__init__.py`、`pyproject.toml` 和候选路径上

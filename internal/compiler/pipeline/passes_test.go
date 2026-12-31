@@ -244,7 +244,11 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 				if len(f.Imports) != 1 {
 					t.Fatalf("%s: %v", path, f.Imports)
 				}
-				match := c.Index.Modules[f.Imports[0].Key(path)]
+				node := c.Index.Nodes[ir.ImportItemRef(path, 0, 0)]
+				if node.Binding == nil || node.Binding.ModuleStatus() != ir.ModuleResolved {
+					t.Fatalf("%s: module status unavailable before linking exports", path)
+				}
+				match := c.Index.ModuleResolution(path, 0).Match()
 				if !slices.Equal(match.Documents, []string{want}) {
 					t.Fatalf("%s: %+v", path, match)
 				}

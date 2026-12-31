@@ -272,12 +272,12 @@ func TestImportDecisionsAcrossSolves(t *testing.T) {
 	old := solve()
 	items := old.ModuleItems[f.Path]
 	read, write, save := items[0].Ref, items[1].Ref, items[2].Ref
-	old.ResolveModule(f, 0, 1)
+	old.ResolveModule(f, 0, ModuleMatch{Documents: []string{"lib.ts"}})
 	old.RecordImportFailure(f.Path, items[1], Span{}, "missing_export")
-	old.ResolveModule(f, 1, 0)
+	old.ResolveModule(f, 1, ModuleMatch{})
 	next := solve()
-	next.ResolveModule(f, 0, 1)
-	next.ResolveModule(f, 1, 1)
+	next.ResolveModule(f, 0, ModuleMatch{Documents: []string{"lib.ts"}})
+	next.ResolveModule(f, 1, ModuleMatch{Documents: []string{"peer.ts"}})
 	row := old.Nodes[read].Binding.module
 	if row != old.Nodes[write].Binding.module || row == next.Nodes[read].Binding.module || row.Failures[1].Name != "write" || len(next.Nodes[write].Binding.module.Failures) != 0 {
 		t.Fatal("shared an import decision outside its statement or solve")

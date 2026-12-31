@@ -68,10 +68,9 @@ type Index struct {
 	limits        Limits
 	err           error
 	Resolution    ResolutionContext
-	imports       map[string][]moduleResolution
+	imports       map[string][]ModuleResolution
 	ModuleItems   map[string][]ModuleItem
 	DirectImports map[SourceLocation]Ref // compiler-resolved import uses, including implicit namespace names
-	Modules       map[ImportKey]ModuleMatch
 	Exports       ExportTable
 	BoundImports  map[Ref]BoundImport
 	Nodes         map[Ref]Node

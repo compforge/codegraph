@@ -57,18 +57,19 @@ func sourceItemEdges(ctx context.Context, f ir.Facts, namespaces *NamespaceIndex
 			}
 			continue
 		}
-		if namespaces.Resolution.ExternalImport(f.Path, item.Site.Import) {
+		row := namespaces.ModuleResolution(f.Path, item.Site.Import)
+		if row.Status == ir.ModuleExternal {
 			continue
 		}
 		imp := f.Imports[item.Site.Import]
-		paths := namespaces.ModulePaths(f, imp)
-		c := namespaces.ImportConfidence(f, imp, len(paths))
-		for _, p := range paths {
+		match := row.Match()
+		c := namespaces.ImportConfidence(f, imp, len(match.Documents))
+		for _, p := range match.Documents {
 			if err := add(item, namespaces.Roots[p], "imports", c, namespaces.ImportBasis(f, imp)); err != nil {
 				return nil, err
 			}
 		}
-		for _, p := range namespaces.Modules[imp.Key(f.Path)].Gitlinks {
+		for _, p := range match.Gitlinks {
 			if err := add(item, ir.DocumentRef(p), "imports", c, "gitlink_boundary"); err != nil {
 				return nil, err
 			}

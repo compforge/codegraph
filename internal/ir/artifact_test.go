@@ -70,7 +70,7 @@ func TestArtifactInvalidReferences(t *testing.T) {
 		},
 		"node level":    func(d *graphRecord) { d.Nodes[0].Level = "O3" },
 		"edge level":    func(d *graphRecord) { d.Edges[0].Level = "O3" },
-		"module status": func(d *graphRecord) { d.Files[0].Imports = []moduleResolution{{Status: 99}} },
+		"module status": func(d *graphRecord) { d.Files[0].Imports = []ModuleResolution{{Status: 99}} },
 		"import site":   func(d *graphRecord) { d.Nodes[0].Binding = &ModuleBinding{Site: ImportSite{Import: 1}} },
 		"duplicate":     func(d *graphRecord) { d.Nodes = append(d.Nodes, d.Nodes[0]) },
 		"alias": func(d *graphRecord) {

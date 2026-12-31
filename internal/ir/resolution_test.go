@@ -47,7 +47,7 @@ func TestGoModuleContextSharedByOrganizationAndImports(t *testing.T) {
 // wording. Consumers can stop after the first relevant site.
 // +link=component://docs/scheduler.md#根据导入事实调度
 func TestMissingModules(t *testing.T) {
-	r := Result{Index: &Index{imports: map[string][]moduleResolution{"main": {
+	r := Result{Index: &Index{imports: map[string][]ModuleResolution{"main": {
 		{Status: ModuleDynamic},
 		{Status: ModuleUnknown},
 		{Status: ModuleMissing, Span: Span{Start: 8}},
@@ -81,7 +81,7 @@ func TestModuleProgress(t *testing.T) {
 	f := Facts{Path: "app.ts", Imports: []Import{{Path: "./lib", Bindings: []ImportBinding{{Name: "foo"}, {Name: "bar"}}}}}
 	x := moduleIndex(t, map[string]Facts{f.Path: f})
 	r := Result{Index: x}
-	x.ResolveModule(f, 0, 0)
+	x.ResolveModule(f, 0, ModuleMatch{})
 	for _, item := range x.ModuleItems[f.Path] {
 		x.RecordImportFailure(f.Path, item, Span{}, "module_not_loaded")
 	}
@@ -104,10 +104,10 @@ func TestModuleProgress(t *testing.T) {
 		}
 	}
 	check(1, 2)
-	x.ResolveModule(f, 0, 1)
+	x.ResolveModule(f, 0, ModuleMatch{Documents: []string{"lib.ts"}})
 	x.RecordImportFailure(f.Path, x.ModuleItems[f.Path][1], Span{}, "export_not_bound")
 	check(0, 1)
-	x.ResolveModule(f, 0, 1)
+	x.ResolveModule(f, 0, ModuleMatch{Documents: []string{"lib.ts"}})
 	check(0, 0)
 }
 
@@ -140,7 +140,7 @@ func TestMissingCalleeImports(t *testing.T) {
 		}
 	}
 	check(u, 0)
-	x.ResolveModule(f, 0, 0)
+	x.ResolveModule(f, 0, ModuleMatch{})
 	check(u, 1)
 	for _, alter := range []func(*Use){
 		func(v *Use) { v.Owner = 0 },
@@ -155,7 +155,7 @@ func TestMissingCalleeImports(t *testing.T) {
 		alter(&other)
 		check(other, 0)
 	}
-	x.ResolveModule(f, 0, 1)
+	x.ResolveModule(f, 0, ModuleMatch{Documents: []string{"store.ts"}})
 	x.RecordImportFailure(f.Path, x.ModuleItems[f.Path][0], Span{}, "missing_export")
 	check(u, 0)
 }
@@ -171,10 +171,10 @@ func TestReexportCalleePath(t *testing.T) {
 	a, b, c := forward("api.ts", 10), forward("service.ts", 20), forward("other.ts", 30)
 	x := moduleIndex(t, map[string]Facts{root.Path: root, a.Path: a, b.Path: b, c.Path: c})
 	for _, f := range x.Files {
-		x.ResolveModule(f, 0, 0)
+		x.ResolveModule(f, 0, ModuleMatch{})
 	}
-	x.ResolveModule(root, 0, 1)
-	x.ResolveModule(a, 0, 1)
+	x.ResolveModule(root, 0, ModuleMatch{Documents: []string{"api.ts"}})
+	x.ResolveModule(a, 0, ModuleMatch{Documents: []string{"service.ts"}})
 	start, mid := ImportItemRef(root.Path, 0, 0), ImportItemRef(a.Path, 0, 0)
 	end, other := ImportItemRef(b.Path, 0, 0), ImportItemRef(c.Path, 0, 0)
 	alias := func(from, to Ref) Edge {

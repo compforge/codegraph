@@ -21,6 +21,22 @@ func namedImport(path string) ir.Facts {
 	return ir.Facts{Path: path, Imports: []ir.Import{{Path: "./api", Bindings: []ir.ImportBinding{{Form: ir.FormNamed, Name: "run"}}}}}
 }
 
+func importGraph(t testing.TB, files ...ir.Facts) *ir.Graph {
+	t.Helper()
+	input := make(map[string]ir.Facts, len(files))
+	for _, f := range files {
+		input[f.Path] = f
+	}
+	g := ir.NewGraph(ir.NewAnalysisScope(input), ir.Limits{})
+	if err := g.Index.DeclareSources(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Index.PrepareImports(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
 // +case=The same export survives unrelated changes. Its value, type-only and
 // weaker routes share data without changing one another or the old graph.
 // +link=component://docs/resource.md#跨批次复用导入绑定
@@ -33,7 +49,7 @@ func TestIncrementalImportTargets(t *testing.T) {
 	item := ir.ModuleItems(f)[0]
 	link := func(rules ...ir.ExportRule) moduleBinder {
 		t.Helper()
-		g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{})
+		g := importGraph(t, f)
 		g.Preparation.Incremental.Exports = state
 		for _, r := range rules {
 			if err := g.AddExport(r, 20); err != nil {
@@ -43,7 +59,7 @@ func TestIncrementalImportTargets(t *testing.T) {
 		if err := binding.LinkExports(t.Context(), g, 20); err != nil {
 			t.Fatal(err)
 		}
-		g.Index.Modules = map[ir.ImportKey]ir.ModuleMatch{f.Imports[0].Key(f.Path): {Documents: []string{key.Path}}}
+		g.Index.ResolveModule(f, 0, ir.ModuleMatch{Documents: []string{key.Path}})
 		return moduleBinder{ctx: t.Context(), namespaces: &NamespaceIndex{Index: g.Index, policy: importPolicy{confidence: ir.Exact}}, limit: 1}
 	}
 	bind := func(b moduleBinder, confidence ir.Confidence) ir.BoundImport {
@@ -97,9 +113,7 @@ func TestIncrementalImportTargets(t *testing.T) {
 func TestImportRouteChanges(t *testing.T) {
 	f := namedImport("app.ts")
 	item := ir.ModuleItems(f)[0]
-	key := f.Imports[0].Key(f.Path)
-	x := ir.NewIndex(nil)
-	x.Modules = make(map[ir.ImportKey]ir.ModuleMatch)
+	x := importGraph(t, f).Index
 	x.Exports = ir.ExportTable{}
 	for _, path := range []string{"a.ts", "b.ts"} {
 		x.Exports[ir.ExportKey{Path: path, Name: "run"}] = &ir.ExportBinding{BindingTargets: ir.BindingTargets{
@@ -109,7 +123,7 @@ func TestImportRouteChanges(t *testing.T) {
 	b := moduleBinder{ctx: t.Context(), namespaces: &NamespaceIndex{Index: x, policy: importPolicy{confidence: ir.Constrained}}, limit: 2}
 	bind := func(paths ...string) *ir.BindingTargets {
 		t.Helper()
-		x.Modules[key] = ir.ModuleMatch{Documents: paths}
+		x.ResolveModule(f, 0, ir.ModuleMatch{Documents: paths})
 		got, err := b.bindImport(f, item)
 		if err != nil || got.Targets == nil || len(got.Targets.Declarations) != len(paths) {
 			t.Fatalf("paths=%v targets=%v err=%v", paths, got.Targets, err)
@@ -128,8 +142,8 @@ func TestForwardedImportEnvironment(t *testing.T) {
 	item := ir.ModuleItems(f)[0]
 	origin := ir.ExternalSymbol{Module: "sdk", Name: "run"}
 	key := ir.ExportKey{Path: "api.ts", Name: "run"}
-	x := ir.NewIndex(nil)
-	x.Modules = map[ir.ImportKey]ir.ModuleMatch{f.Imports[0].Key(f.Path): {Documents: []string{key.Path}}}
+	x := importGraph(t, f).Index
+	x.ResolveModule(f, 0, ir.ModuleMatch{Documents: []string{key.Path}})
 	x.Exports = ir.ExportTable{key: {Boundary: ir.ExportExternal, External: []ir.ExternalSymbol{origin}}}
 	b := moduleBinder{ctx: t.Context(), namespaces: &NamespaceIndex{Index: x, policy: importPolicy{confidence: ir.Constrained}}, limit: 1}
 	for _, visible := range []bool{false, true, true, false} {
@@ -158,21 +172,23 @@ func BenchmarkImportBindings(b *testing.B) {
 		b.Run(string(level), func(b *testing.B) {
 			const batchSize = 64
 			const waves = 8
-			ns := &NamespaceIndex{Index: &ir.Index{Modules: make(map[ir.ImportKey]ir.ModuleMatch), Exports: make(ir.ExportTable)}, policy: importPolicy{confidence: level}}
-			var files []ir.Facts
+			files := make([]ir.Facts, batchSize*waves)
+			for n := range files {
+				files[n] = namedImport(fmt.Sprintf("use%d.ts", n))
+			}
+			ns := &NamespaceIndex{Index: importGraph(b, files...).Index, policy: importPolicy{confidence: level}}
+			ns.Exports = make(ir.ExportTable)
 			var items []ir.ModuleItem
-			for n := range batchSize * waves {
-				file := namedImport(fmt.Sprintf("use%d.ts", n))
+			for n, file := range files {
 				source := fmt.Sprintf("api%d.ts", n%batchSize)
-				ns.Modules[file.Imports[0].Key(file.Path)] = ir.ModuleMatch{Documents: []string{source}}
+				ns.ResolveModule(file, 0, ir.ModuleMatch{Documents: []string{source}})
 				key := ir.ExportKey{Path: source, Name: "run"}
 				target := ir.BindingTarget{Ref: ir.DeclarationRef(source, 0), Confidence: ir.Exact}
 				ns.Exports[key] = &ir.ExportBinding{BindingTargets: ir.BindingTargets{
 					Declarations: []ir.BindingTarget{target}, Values: []ir.BindingTarget{target},
 					QueriedValues: []ir.BindingTarget{target}, Items: []ir.BindingTarget{{Ref: ir.ExportItemRef(source, 0), Confidence: ir.Exact}},
 				}}
-				files = append(files, file)
-				items = append(items, ir.ModuleItems(file)[0])
+				items = append(items, ns.ModuleItems[file.Path][0])
 			}
 			binder := moduleBinder{ctx: b.Context(), namespaces: ns, limit: len(files)}
 			b.ReportAllocs()
