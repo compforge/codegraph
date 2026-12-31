@@ -25,3 +25,12 @@ target = "lib"
 source = "lib"
 target = "app"
 absent = true
+
+[[callees]]
+source = "app/main.js#start"
+reads = ["app/main.js", "api/index.js", "lib/work.js"]
+
+[[callers]]
+target = "lib/work.js#work"
+reads = ["lib/work.js", "api/index.js", "app/main.js"]
+documents = ["api/index.js", "app/main.js", "lib/work.js"]

@@ -44,7 +44,7 @@ func TestCases(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkCase(t, spec, docs, g, report)
-			checkCallGoals(ctx, t, spec, docs, g)
+			checkGoals(ctx, t, spec, docs, g)
 		})
 	}
 }

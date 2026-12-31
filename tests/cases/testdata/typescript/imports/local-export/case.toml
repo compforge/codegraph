@@ -14,3 +14,7 @@ source = "main.ts#run"
 kind = "calls"
 expression = 'load("input")'
 targets = ["lib.ts:3#parse"]
+
+[[callees]]
+source = "main.ts#run"
+reads = ["main.ts", "api.ts", "lib.ts"]

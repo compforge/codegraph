@@ -6,3 +6,7 @@ source = "main.ts#entry"
 kind = "calls"
 expression = "run()"
 targets = ["lib.ts#run"]
+
+[[callees]]
+source = "main.ts#entry"
+reads = ["main.ts", "lib.ts"]

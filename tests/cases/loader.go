@@ -20,6 +20,10 @@ type Case struct {
 		Name string
 		Kind cg.NodeKind
 	}
+	Prefix *struct {
+		Documents []string
+		Relations []relationSpec
+	}
 	Callees []struct {
 		Source string
 		Reads  []string
@@ -82,6 +86,9 @@ func Select(root fs.FS, language, prefix string) ([]Case, error) {
 		}
 		if c.Description == "" || len(c.Symbols)+len(c.Relations)+len(c.Documents)+len(c.Directories) == 0 && c.Diagnostics == nil && c.Missed == nil && c.Analysis == nil {
 			return nil, fmt.Errorf("%s requires a description and at least one assertion", name)
+		}
+		if p := c.Prefix; p != nil && (len(p.Documents) == 0 || len(p.Relations) == 0) {
+			return nil, fmt.Errorf("%s: prefix requires documents and relations", name)
 		}
 		if o := c.Oracle; o != nil {
 			if o.Calls == nil || *o.Calls < 0 {
