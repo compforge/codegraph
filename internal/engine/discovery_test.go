@@ -346,7 +346,8 @@ func TestMissingImportFeedback(t *testing.T) {
 				t.Fatalf("unexpected missing imports: %v", missing)
 			}
 			span := solved.result.Index.ModuleResolution(missing[0].Path, missing[0].Ordinal).Span
-			g, err := solved.publish(t.Context())
+			out, err := solved.publish(t.Context())
+			g := out.graph
 			if err != nil {
 				t.Fatal(err)
 			}

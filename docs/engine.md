@@ -18,7 +18,8 @@ result = backend.run(graph)
 
 目标决定了需要哪些证据。例如查找调用者时，找到一条调用边后还要继续检查范围内的其他候选。
 反过来，图中仍有只能在运行时判定的调用，也可以完成静态分析。
-Engine 还可以[分批发布](#按批次执行分析)，让调用方在分析完成前读取已确认的关系。
+伪代码只画出最终投影。实际执行中，Engine 在批次边界[分批发布](#按批次执行分析)，供调用方观察进度，并在中断时返回最近一次成功的结果。
+一次批内求解可以只补充调度证据。后续分析从 Semantic Graph 读取这些证据，无需查询已发布的 Symbol Graph。
 
 ## 围绕 Semantic Graph 协作
 
@@ -128,7 +129,9 @@ Session 由调度器逐批扩充工作集。两种入口和可继续补料的 Ba
 
 [Session.Analyze 和 Session.Stream](analysis.md#分批发布) 先将[请求范围](../internal/engine/request.go)与快照目录和组件归属相交。
 `analysis.ComponentRoot` 按声明顺序展开为[组件入口文档](analysis.md#组件入口)。`analysis.DocumentRoot` 指定一份文档，`analysis.SymbolRoot` 在文档内定位声明。
-Engine 保留声明位置，校验起点并把路径交给 [Scheduler](scheduler.md#按分析请求调度文档)。
+Engine 校验起点并把路径交给 [Scheduler](scheduler.md#按分析请求调度文档)。入口文档提取后，Compiler 用声明名的字节位置定位唯一的可调用声明。
+`Callers` 和 `Callees` 共用这份声明的 `ir.Ref`。前者从声明节点读取名称来搜索候选，后者按声明追踪导入和调用缺口。
+Backend 发布时将该引用映射为本次图的 `SubjectID`。若筛选策略排除了目标声明，本批发布失败。
 
 [Evaluator](../internal/engine/evaluator.go) 按[批次计划](../internal/engine/batch_plan.go)决定本批还能读取多少份文档，
 [Scheduler](scheduler.md) 通过 `Next(limit)` 返回这次选择的路径。一次编译可以包含多轮选择。

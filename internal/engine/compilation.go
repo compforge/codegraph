@@ -215,14 +215,21 @@ func (o Options) publicationInput(report analysis.GraphReport) publicationInput 
 	}
 }
 
-func (p *publicationInput) publish(ctx context.Context, view ir.EmitIndex, policy selection.Policy, opts emission.Options) (*graph.Graph, error) {
+// A query's public ID belongs to the same successful projection as its graph.
+type publication struct {
+	graph     *graph.Graph
+	subjectID string
+}
+
+func (p *publicationInput) publish(ctx context.Context, view ir.EmitIndex, policy selection.Policy, opts emission.Options) (publication, error) {
 	if p.Report.Analysis.Level == "" {
-		return graph.New(ctx, emission.Output{}, p.Report, p.queryOptions(), time.Time{})
+		g, err := graph.New(ctx, emission.Output{}, p.Report, p.queryOptions(), time.Time{})
+		return publication{graph: g}, err
 	}
 	pipeline.ObserveStage(ctx, "emit index")
 	selected := selection.New(view, policy, p.SelectionSteps)
 	if err := selected.Analyze(ctx); err != nil {
-		return nil, err
+		return publication{}, err
 	}
 	pipeline.ObserveStage(ctx, "selection")
 	report := p.Report.Clone()
@@ -231,14 +238,15 @@ func (p *publicationInput) publish(ctx context.Context, view ir.EmitIndex, polic
 	out, err := emission.Emit(ctx, view, selected, opts, p.Failures)
 	selected.Release()
 	if err != nil {
-		return nil, err
+		return publication{}, err
 	}
 	pipeline.ObserveStage(ctx, "emission")
 	report.Diagnostics = append(report.Diagnostics, out.Diagnostics...)
 	report.Publication.References = out.References
 	report.SortFindings()
 	report.Nodes, report.Relations = len(out.Nodes), out.RelationCount()
-	return graph.New(ctx, out, report, p.queryOptions(), started)
+	g, err := graph.New(ctx, out, report, p.queryOptions(), started)
+	return publication{graph: g, subjectID: out.SubjectID}, err
 }
 
 func (b *Batch) newCompilation(sources *ir.Graph, failures map[string]pkg.Diagnostic) *compilation {
@@ -282,23 +290,24 @@ func (b *Batch) evaluate(ctx context.Context, sources *ir.Graph, failures map[st
 	if err != nil {
 		return nil, err
 	}
-	return solved.publish(ctx)
+	out, err := solved.publish(ctx)
+	return out.graph, err
 }
 
-func (s *solution) publish(ctx context.Context) (*graph.Graph, error) {
+func (s *solution) publish(ctx context.Context) (publication, error) {
 	index, err := s.result.EmitIndex(ctx)
 	s.result = ir.Result{} // Release solver tables before Backend selection.
 	if err != nil {
-		return nil, err
+		return publication{}, err
 	}
-	g, err := s.input.publish(ctx, index, s.input.Policy, s.options)
+	out, err := s.input.publish(ctx, index, s.input.Policy, s.options)
 	if err != nil {
-		return nil, err
+		return publication{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return publication{}, err
 	}
-	return g, nil
+	return out, nil
 }
 
 // +spec=Only counts from the last successful publication size fresh storage.

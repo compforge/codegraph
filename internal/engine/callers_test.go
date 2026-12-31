@@ -14,6 +14,64 @@ import (
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
+// +case=A mention alone can propose a caller before any public graph exists.
+// +link=component://docs/scheduler.md#反向查找调用者
+func TestCallersBeforePublication(t *testing.T) {
+	ctx := t.Context()
+	const target = "function skip(){} function save(){}"
+	s, _ := dependencySession(t, map[string]string{
+		"target.ts": target,
+		"caller.ts": "function run(){ save() }",
+		"a.ts":      "function other(){ skip() }",
+	}, nil, Options{Level: analysis.O1})
+	b, err := s.config.newBatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("target.ts", strings.Index(target, "save")+1)}}
+	e, err := s.newEvaluator(ctx, req, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.solveBatch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.indexCallers(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.schedule.Pending(); !slices.Equal(got, []string{"target.ts", "caller.ts"}) {
+		t.Fatalf("pending before first publication = %v", got)
+	}
+}
+
+// +case=Both directions publish the selected declaration or fail without a public ID.
+// +link=component://docs/analysis.md#按声明查找直接调用
+func TestCallSubjectProjection(t *testing.T) {
+	const text = "class A { save(){} } class B { save(){} }"
+	files := map[string]string{"lib.ts": text}
+	offset := strings.LastIndex(text, "save")
+	roots := []analysis.Root{analysis.SymbolRoot("lib.ts", offset+1)}
+	s, _ := dependencySession(t, files, nil, Options{})
+	excluded, _ := dependencySession(t, files, nil, Options{Admission: &AdmissionPolicy{NodeKinds: []pkg.NodeKind{}}})
+	var id string
+	for _, goal := range []analysis.Goal{analysis.Callers, analysis.Callees} {
+		req := analysis.Request{Goal: goal, Roots: roots}
+		g, r, err := s.Analyze(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, ok := g.Node(r.SubjectID)
+		if !ok || n.NameLocation == nil || n.NameLocation.StartByte != offset || (id != "" && r.SubjectID != id) {
+			t.Fatalf("%v subject = %q, location = %v, previous = %q", goal, r.SubjectID, n.NameLocation, id)
+		}
+		id = r.SubjectID
+		g, r, err = excluded.Analyze(t.Context(), req)
+		if err == nil || !strings.Contains(err.Error(), "was not published") || g != nil || r.SubjectID != "" || r.Status != analysis.Failed {
+			t.Fatalf("%v excluded subject = %q, status = %s, err = %v", goal, r.SubjectID, r.Status, err)
+		}
+	}
+}
+
 // +case=Every importer of a Go package contributes callers, including a sibling.
 // +link=component://docs/scheduler.md#反向查找调用者
 func TestSessionCallersGo(t *testing.T) {

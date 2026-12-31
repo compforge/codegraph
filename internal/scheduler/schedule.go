@@ -36,6 +36,8 @@ func (s *Schedule) DiscoverImports() bool {
 	return s.goal == analysis.Dependencies || s.goal == analysis.Callees || s.goal == analysis.Callers
 }
 
+func (s *Schedule) PrioritizeCallees() bool { return s.goal == analysis.Callees }
+
 func (s *Schedule) NeedsIndex() bool { return s.goal == analysis.Callers }
 
 // Next reserves up to limit additional paths. The returned slice is

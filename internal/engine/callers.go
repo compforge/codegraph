@@ -137,9 +137,9 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 		}
 		e.scanBytes = b.sourceBytes
 	}
-	root := e.subject.Path()
+	root := e.subject.Path
 	owner := b.resolution.Owner(root).Root
-	target, _ := e.published.Node(e.subjectID)
+	target := b.sources.Index.Nodes[e.subject]
 	search, err := c.index.Search(ctx, root, target.Name, func(name string, dependent bool) {
 		e.schedule.Propose(scheduler.Proposal{
 			Path: name, Manifest: frontend.IsManifest(name), Dependent: dependent,

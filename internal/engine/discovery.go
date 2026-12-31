@@ -56,7 +56,7 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 		}
 		owner := e.batch.resolution.Owner(name).Root
 		var demand ir.ImportDemand
-		if name == e.subject.Path() {
+		if name == e.subject.Path {
 			demand = e.demand
 		}
 		if err := e.dependencies.Visit(ctx, f, demand, func(dep frontend.Dependency) {
@@ -66,7 +66,7 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 			}
 			// A back edge can consume a different export of the root.
 			// Revisit its facts once with all imports enabled.
-			if dep.Import.Path != "" && e.demand != nil && dep.Path == e.subject.Path() {
+			if dep.Import.Path != "" && e.demand != nil && dep.Path == e.subject.Path {
 				e.demand = nil
 				paths = append(paths, dep.Path)
 			}
