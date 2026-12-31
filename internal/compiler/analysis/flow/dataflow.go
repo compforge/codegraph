@@ -4,7 +4,6 @@ import (
 	"context"
 	"maps"
 
-	"github.com/compforge/codegraph/internal/compiler/analysis/fixpoint"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
@@ -75,19 +74,10 @@ func mergeInput[V any, S ~map[ir.FlowVariable]V](g *ir.Graph, analysis forwardAn
 // +link=component://docs/compiler/README.md#数据流求解
 func solveForward[V any, S ~map[ir.FlowVariable]V](ctx context.Context, g *ir.Graph, flow ir.ControlFlow, analysis forwardAnalysis[S]) ([]S, error) {
 	inputs := make([]*flowState[S], len(flow.Blocks))
-	var work fixpoint.Worklist[int]
-	blocks := make([]fixpoint.Task[int], len(flow.Blocks))
-	// Lowering usually places a join after both arms. A first sweep in
-	// block order coalesces their updates. Back edges reschedule as usual.
-	for i := range blocks {
-		blocks[i].State = i
-		work.Schedule(&blocks[i])
-	}
 	for _, at := range flow.Entries {
 		inputs[at] = &flowState[S]{facts: make(S)}
 	}
-	err := work.Solve(ctx, func(task *fixpoint.Task[int]) error {
-		at := task.State
+	err := solveBlocks(ctx, flow.Blocks, func(at int, schedule func(int)) error {
 		if inputs[at] == nil {
 			return nil
 		}
@@ -133,8 +123,8 @@ func solveForward[V any, S ~map[ir.FlowVariable]V](ctx context.Context, g *ir.Gr
 			if err != nil {
 				return err
 			}
-			if changed {
-				work.Schedule(&blocks[edge.To])
+			if changed && schedule != nil {
+				schedule(edge.To)
 			}
 		}
 		return nil
