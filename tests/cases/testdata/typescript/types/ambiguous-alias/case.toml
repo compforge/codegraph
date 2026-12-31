@@ -5,9 +5,19 @@ source = "app.ts#Item"
 kind = "uses_type"
 expression = "Entry"
 targets = ["one.ts#Entry", "two.ts#Entry"]
+confidence = "constrained"
 
 [[relations]]
 source = "app.ts#Item"
 kind = "aliases"
 expression = "Entry"
 targets = []
+
+[prefix]
+documents = ["app.ts", "api.ts", "one.ts"]
+
+[[prefix.relations]]
+source = "app.ts#Item"
+kind = "aliases"
+expression = "Entry"
+targets = ["one.ts#Entry"]

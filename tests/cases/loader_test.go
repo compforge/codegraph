@@ -52,3 +52,13 @@ func TestOracleContract(t *testing.T) {
 		}
 	}
 }
+
+func TestPrefixContract(t *testing.T) {
+	const name = "typescript/types/demo/case.toml"
+	for _, body := range []string{"", "documents=['app.ts']", "[[prefix.relations]]\nkind='aliases'"} {
+		data := []byte("description='demo'\ndiagnostics=[]\n[prefix]\n" + body)
+		if _, err := Select(fstest.MapFS{name: {Data: data}}, "", ""); err == nil || !strings.Contains(err.Error(), "prefix requires") {
+			t.Fatalf("prefix %q: %v", body, err)
+		}
+	}
+}

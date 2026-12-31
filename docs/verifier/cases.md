@@ -1,7 +1,7 @@
 # 语言案例
 
 [tests/cases](../../tests/cases/) 中的每个案例用一组源码和一份 `case.toml` 说明 CodeGraph 应该产生的结果。案例通过公共 API 构图，
-使用默认 `Options`。Go 依赖已就绪后可以离线运行，无需安装示例项目的依赖、启动解释器或下载真实仓库。
+默认使用 `Options{}`，声明[分批分析](#分批分析的一致性)预期的案例还会分别验证 O1 和 O2。Go 依赖已就绪后可以离线运行，无需安装示例项目的依赖、启动解释器或下载真实仓库。
 
 ## 运行
 
@@ -25,7 +25,7 @@ make test-cases CASE=go/calls/method-values CASE_TRACE=1 DUMP_AFTER="call resolu
 常规 `go test ./...` 也会运行这些案例。需要对照编译器时，首次执行 `make setup-typescript-corpus`，
 再运行 `make test-case-oracles`。它使用相同的 `CASE` 和 `LANGUAGE` 筛选规则，只运行[启用独立参照的案例](#固定语义场景)。
 
-需要控制构建顺序、补料、预算或分析级别时，使用
+需要精确控制取消、预算或自定义补料流程时，使用
 [公共 API 测试](../../tests/semantics/)。真实项目见[仓库评测](corpus.md)，选择验证方式见[验证策略](README.md)。
 
 ## 增量测试
@@ -78,15 +78,41 @@ confidence = "constrained"
   `targets = []` 断言此处没有目标，见 [implements](../../tests/cases/testdata/typescript/calls/implements/)。
 - 可选的 `basis` 要求每条命中关系恰有一条对应依据，`confidence` 检查关系的置信度。见 [Go 方法值](../../tests/cases/testdata/go/calls/method-values/)。
 - 顶层 `diagnostics`、`missed`、`analysis` 分别断言诊断、未完成的绑定和已知分析边界。设置任一项即检查三组完整代码，未列出的组应为空。顺序无关，保留重复次数。全部省略则跳过检查。对照[循环继承](../../tests/cases/testdata/typescript/diagnostics/cyclic-inheritance/)和[动态接收者](../../tests/cases/testdata/typescript/diagnostics/dynamic-receiver/)。
-- `[[callees]]` 用 `source` 指定目标声明，`reads` 按顺序列出允许且必须读取的文档。每个目标都从空缓存开始，
+- `[[callees]]` 用 `source` 指定目标声明，`reads` 按顺序列出默认首批大小下必须读取的文档。每个目标都从空缓存开始，
   同时核对目标 ID、完整状态、实际读取顺序和与全量图相同的直接调用边及证据。
   见 [TypeScript 导入别名](../../tests/cases/testdata/typescript/calls/callee-imports/) 和 [Python 导入](../../tests/cases/testdata/python/calls/callee-imports/)。
-- `[[callers]]` 用 `target` 指定被调用声明，`reads` 检查冷查询读取顺序，`documents` 检查最终图中按路径排列的文档。
+- `[[callers]]` 用 `target` 指定被调用声明，`reads` 检查默认首批大小下的冷查询读取顺序，`documents` 检查最终图中按路径排列的文档。
   将目标的全部直接调用入边及证据与全量图比较。见 [TypeScript 重导出与同名遮蔽](../../tests/cases/testdata/typescript/calls/caller-imports/)。
 - `[[documents]]` 和 `[[directories]]` 通过 `source`、`target` 路径检查有向 `depends_on`。`absent = true` 要求两端存在且没有这条边。见 [JavaScript 重导出](../../tests/cases/testdata/javascript/imports/reexport/)。
 
 每个案例还会自动检查能定位到两端源码的直接依赖。跨文件时，文件依赖必须包含原始关系 ID；
 跨目录时，两端文件所在的直接父目录也必须保留该 ID。同一文件或同一目录内的使用不能产生对应层的自依赖。
+
+## 分批分析的一致性
+
+包含 `[[callers]]`、`[[callees]]` 或 `[prefix]` 的案例会通过 [Session.Stream](../../tests/cases/goals_test.go) 检验增量分析。
+O1 和 O2 各自以同级别、一次性分析所有文档的结果为基准。一次性分析和分批分析可能共享同一处语义错误，因此仍需保留源码目标断言。
+
+- `All` 按路径正序和逆序读取，首批分别请求 1 和 2 份文档，最终都要覆盖全部文档。
+- [调用查询](../../tests/cases/call_goals_test.go)分别以 1 和 2 为首批大小启动独立会话。每次发布都要能找到目标声明，最终只对照该声明的直接调用入边或出边及证据。
+  `reads` 记录实际读取，允许同一路径出现多次。例如 [Go 的反向查询](../../tests/cases/testdata/go/calls/package-callees/)先扫描 `init/init.go`，读到调用方的空白导入后再读取它参与编译。
+- 对所有目标，每批都按报告中的 `Documents` 独立构图，逐项比较节点、关系及证据、文件和目录依赖、去除耗时的报告。会话释放后再检查每份历史图。
+
+若补入文档会改变先前的判断，可用 `[prefix]` 指定额外一次 `All` 请求的首批文档及其关系。首批应为非空真子集。
+例如[同名星号导出](../../tests/cases/testdata/typescript/types/ambiguous-alias/)在首批只有一个可见目标。
+
+```toml
+[prefix]
+documents = ["app.ts", "api.ts", "one.ts"]
+
+[[prefix.relations]]
+source = "app.ts#Item"
+kind = "aliases"
+expression = "Entry"
+targets = ["one.ts#Entry"]
+```
+
+加入 `two.ts` 后，顶层 `[[relations]]` 要求撤回唯一的 `aliases` 边，并保留两个置信度为 `constrained` 的 `uses_type` 候选。
 
 ## 固定语义场景
 

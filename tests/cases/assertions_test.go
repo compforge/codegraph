@@ -35,13 +35,17 @@ func checkCase(t *testing.T, spec Case, docs []cg.Document, g *cg.Graph, report 
 		check("missed", report.Remarks.Missed, spec.Missed)
 		check("analysis", report.Remarks.Analysis, spec.Analysis)
 	}
-	content := map[string]string{}
+	checkRelations(t, g, contents(docs), spec.Relations)
+	checkDependencies(t, g, "Document", cg.DocumentID, spec.Documents)
+	checkDependencies(t, g, "Directory", cg.DirectoryID, spec.Directories)
+}
+
+func contents(docs []cg.Document) map[string]string {
+	content := make(map[string]string, len(docs))
 	for _, doc := range docs {
 		content[doc.Path] = string(doc.Content)
 	}
-	checkRelations(t, g, content, spec.Relations)
-	checkDependencies(t, g, "Document", cg.DocumentID, spec.Documents)
-	checkDependencies(t, g, "Directory", cg.DirectoryID, spec.Directories)
+	return content
 }
 
 func symbol(t *testing.T, g *cg.Graph, name string) cg.Node {
