@@ -262,8 +262,8 @@ func (b moduleBinder) exportFailure(path string, binding *ir.ExportBinding) stri
 	return "unresolved_reexport"
 }
 
-func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, error) {
-	var edges []Edge
+func (b moduleBinder) importEdges(f ir.Facts) ([]ir.EdgeProof, error) {
+	var edges []ir.EdgeProof
 	for _, item := range b.namespaces.ModuleItems[f.Path] {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
@@ -291,7 +291,10 @@ func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, error) {
 			if len(edges) >= b.limit {
 				return nil, ErrEdgeLimit
 			}
-			edges = append(edges, Edge{Edge: ir.SourceRef(f.Path, item.Owner).To(target.Ref), RelationKind: "imports", Confidence: target.Confidence, Basis: basis, Path: f.Path, Span: span})
+			edges = append(edges, ir.EdgeProof{
+				Key:      ir.EdgeKey{Source: ir.SourceRef(f.Path, item.Owner), Target: target.Ref, Kind: "imports", Path: f.Path, Span: span},
+				Evidence: ir.Evidence{Confidence: target.Confidence, Basis: basis},
+			})
 		}
 	}
 	return edges, nil

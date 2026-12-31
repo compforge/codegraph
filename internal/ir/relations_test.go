@@ -7,26 +7,29 @@ import (
 
 func TestRelationOccurrenceAndEvidence(t *testing.T) {
 	source, target := DocumentRef("a"), DocumentRef("b")
-	edge := Edge{Edge: source.To(target), RelationKind: "calls", Path: "a", Span: Span{1, 3}, Confidence: "constrained", Basis: "name"}
+	edge := EdgeProof{
+		Key:      EdgeKey{Source: source, Target: target, Kind: "calls", Path: "a", Span: Span{1, 3}},
+		Evidence: Evidence{Confidence: "constrained", Basis: "name"},
+	}
 	exact := edge
-	exact.Confidence = "exact"
-	exact.Basis = "binding"
+	exact.Evidence.Confidence = "exact"
+	exact.Evidence.Basis = "binding"
 	otherKind := edge
-	otherKind.RelationKind = "references"
+	otherKind.Key.Kind = "references"
 	otherSite := edge
-	otherSite.Span = Span{5, 7}
-	if edge.Key() != exact.Key() || edge.Key() == otherKind.Key() || edge.Key() == otherSite.Key() {
+	otherSite.Key.Span = Span{5, 7}
+	if edge.Key != exact.Key || edge.Key == otherKind.Key || edge.Key == otherSite.Key {
 		t.Fatal("edge key must distinguish roles and occurrences, independent of proof")
 	}
-	run := func(input []Edge) *Index {
+	run := func(input []EdgeProof) *Index {
 		x := NewIndex(nil)
 		for _, e := range input {
-			x.Add(e)
+			x.AddEvidence(e.Key, e.Evidence)
 		}
 		return x
 	}
-	a := run([]Edge{edge, exact, edge, otherKind, otherSite})
-	b := run([]Edge{exact, edge, otherKind, otherSite})
+	a := run([]EdgeProof{edge, exact, edge, otherKind, otherSite})
+	b := run([]EdgeProof{exact, edge, otherKind, otherSite})
 	if !reflect.DeepEqual(a.Edges, b.Edges) || len(a.Edges) != 3 || a.EvidenceCount != 4 {
 		t.Fatalf("unstable merge: %#v %#v", a, b)
 	}
@@ -34,14 +37,14 @@ func TestRelationOccurrenceAndEvidence(t *testing.T) {
 		t.Fatal(a.Edges)
 	}
 	next := edge
-	next.Basis = "another_candidate"
-	c := run([]Edge{edge, next})
+	next.Evidence.Basis = "another_candidate"
+	c := run([]EdgeProof{edge, next})
 	if c.Edges[0].Confidence != "constrained" {
 		t.Fatal(c.Edges)
 	}
 	conflict := exact
-	conflict.Target = DocumentRef("c")
-	a.Add(conflict)
+	conflict.Key.Target = DocumentRef("c")
+	a.AddEvidence(conflict.Key, conflict.Evidence)
 	if len(a.Conflicts()) != 1 {
 		t.Fatal(a.Conflicts())
 	}
@@ -50,25 +53,45 @@ func TestRelationOccurrenceAndEvidence(t *testing.T) {
 func TestConfidenceDerivedFromAllEvidence(t *testing.T) {
 	for _, best := range []Confidence{Speculative, Constrained, Exact} {
 		x := NewIndex(nil)
-		e := Edge{Edge: DocumentRef("a").To(DocumentRef("b")), RelationKind: "calls", Confidence: Exact,
-			Evidence: []Evidence{{Basis: "same_rule", Confidence: Speculative}, {Basis: "same_rule", Confidence: best}}}
-		x.Add(e)
-		// An explicit proof list is authoritative even if the edge field disagrees.
-		if x.Edges[0].Confidence != best {
-			t.Fatal(x.Edges)
-		}
-		e.Evidence = []Evidence{{Basis: "other_rule", Confidence: Speculative}}
-		x.Add(e)
+		key := EdgeKey{Source: DocumentRef("a"), Target: DocumentRef("b"), Kind: "calls"}
+		x.AddEvidence(key, Evidence{Basis: "same_rule", Confidence: Speculative})
+		x.AddEvidence(key, Evidence{Basis: "same_rule", Confidence: best})
+		x.AddEvidence(key, Evidence{Basis: "other_rule", Confidence: Speculative})
 		if len(x.Edges) != 1 || x.Edges[0].Confidence != best {
 			t.Fatal(x.Edges)
 		}
-		alternative := e
-		alternative.Target = DocumentRef("c")
-		alternative.Evidence = []Evidence{{Basis: "bounded", Confidence: Constrained}}
-		x.Add(alternative)
+		key.Target = DocumentRef("c")
+		x.AddEvidence(key, Evidence{Basis: "bounded", Confidence: Constrained})
 		if len(x.Conflicts()) != 0 {
 			t.Fatal("lower-tier alternative was a conflict")
 		}
+	}
+}
+
+// +case=Evidence replay is free at the budget boundary. Rejecting the first
+// proof of another relation leaves no empty edge or lookup entry behind.
+// +link=component://docs/resource.md#关系存储
+func TestAddEvidenceBudget(t *testing.T) {
+	x := NewGraph(AnalysisScope{}, Limits{Evidence: 1}).Index
+	key := EdgeKey{Source: DocumentRef("app"), Target: DocumentRef("lib"), Kind: "calls", Path: "app", Span: Span{1, 2}}
+	at := SourceLocation{Path: "lib", Span: Span{5, 7}}
+	proof := Evidence{Basis: "binding", Confidence: Exact, Location: &at}
+	id := x.AddEvidence(key, proof)
+	other := at
+	proof.Location = &other
+	if id != 0 || x.AddEvidence(key, proof) != id || x.Err() != nil || x.EvidenceCount != 1 {
+		t.Fatal(x.Edges, x.Err())
+	}
+	at.Path = "changed"
+	if edge := x.Edges[id]; edge.Key() != key || edge.Evidence[0].Location.Path != "lib" {
+		t.Fatal(edge)
+	}
+	key.Span = Span{3, 4}
+	if got := x.AddEvidence(key, proof); got != -1 || x.Err() == nil || len(x.Edges) != 1 {
+		t.Fatal(got, x.Edges, x.Err())
+	}
+	if _, ok := x.EdgeID(key); ok {
+		t.Fatal("rejected edge registered")
 	}
 }
 
@@ -110,20 +133,23 @@ func TestCallableEvidenceBudget(t *testing.T) {
 func TestEdgeIdentityCollision(t *testing.T) {
 	x := NewIndex(nil)
 	x.GrowEdges(2)
-	a := Edge{Edge: DocumentRef("a").To(DocumentRef("b")), RelationKind: "calls", Path: "a", Confidence: Constrained, Basis: "name"}
+	a := EdgeProof{
+		Key:      EdgeKey{Source: DocumentRef("a"), Target: DocumentRef("b"), Kind: "calls", Path: "a"},
+		Evidence: Evidence{Confidence: Constrained, Basis: "name"},
+	}
 	b := a
-	b.Target = DocumentRef("c")
-	x.Add(a)
-	slot, _, _ := x.edgeSlot(b.Key())
+	b.Key.Target = DocumentRef("c")
+	x.AddEvidence(a.Key, a.Evidence)
+	slot, _, _ := x.edgeSlot(b.Key)
 	x.edgeIDs[slot] = 0 // Force the first probe for b to land on a.
-	if _, ok := x.EdgeID(b); ok {
+	if _, ok := x.EdgeID(b.Key); ok {
 		t.Fatal("unregistered edge matched another target")
 	}
-	x.Add(b)
-	b.Confidence, b.Basis = Exact, "binding"
-	x.Add(b)
-	x.Add(b)
-	if id, ok := x.EdgeID(b); !ok || id != 1 || len(x.Edges) != 2 || x.EvidenceCount != 3 ||
+	x.AddEvidence(b.Key, b.Evidence)
+	b.Evidence.Confidence, b.Evidence.Basis = Exact, "binding"
+	x.AddEvidence(b.Key, b.Evidence)
+	x.AddEvidence(b.Key, b.Evidence)
+	if id, ok := x.EdgeID(b.Key); !ok || id != 1 || len(x.Edges) != 2 || x.EvidenceCount != 3 ||
 		x.Edges[0].Confidence != Constrained || x.Edges[1].Confidence != Exact {
 		t.Fatalf("collision changed identity or proofs: %+v", x.Edges)
 	}
@@ -135,12 +161,15 @@ func TestEdgeIdentityCollision(t *testing.T) {
 func TestGrowEdges(t *testing.T) {
 	for _, limits := range []Limits{{Relations: 3}, {Evidence: 4}} {
 		x := NewGraph(AnalysisScope{}, limits).Index
-		e := Edge{Edge: DocumentRef("a").To(DocumentRef("b")), RelationKind: "calls", Basis: "name", Confidence: Constrained}
-		x.Add(e)
-		e.Basis = "binding"
-		x.Add(e)
+		e := EdgeProof{
+			Key:      EdgeKey{Source: DocumentRef("a"), Target: DocumentRef("b"), Kind: "calls"},
+			Evidence: Evidence{Basis: "name", Confidence: Constrained},
+		}
+		x.AddEvidence(e.Key, e.Evidence)
+		e.Evidence.Basis = "binding"
+		x.AddEvidence(e.Key, e.Evidence)
 		x.GrowEdges(100)
-		if id, ok := x.EdgeID(e); !ok || id != 0 || cap(x.Edges) != 3 || len(x.Edges) != 1 || len(x.Edges[0].Evidence) != 2 || x.EvidenceCount != 2 || x.Err() != nil {
+		if id, ok := x.EdgeID(e.Key); !ok || id != 0 || cap(x.Edges) != 3 || len(x.Edges) != 1 || len(x.Edges[0].Evidence) != 2 || x.EvidenceCount != 2 || x.Err() != nil {
 			t.Fatalf("limits=%+v id=%d found=%t capacity=%d edges=%+v evidence=%d err=%v", limits, id, ok, cap(x.Edges), x.Edges, x.EvidenceCount, x.Err())
 		}
 		first := &x.Edges[0]

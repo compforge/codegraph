@@ -61,7 +61,7 @@ func TestCallTargetProgress(t *testing.T) {
 	g.Plan.DemandDriven = true
 	s := &CallSite{Origin: pkg.OriginExternal}
 	g.RecordUnbound(s, DynamicCallee)
-	proof := UseBinding{Target: DeclarationRef("app.ts", 0), Confidence: Constrained}
+	proof := UseBinding{Target: DeclarationRef("app.ts", 0), Evidence: Evidence{Confidence: Constrained}}
 	if err := g.BindCall(s, 0, proof); err != ErrEvidenceLimit || s.TargetGap() != MissingTarget || s.Level != graph.O0 {
 		t.Fatal(err, s)
 	}

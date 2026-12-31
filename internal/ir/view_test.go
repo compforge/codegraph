@@ -74,10 +74,10 @@ func TestViewIsolatesConsumers(t *testing.T) {
 		t.Fatal(err)
 	}
 	x.Nodes[ref] = Node{Node: ref.Node(), Binding: &ModuleBinding{LocalName: "run"}, Location: &at, NameLocation: &at, SignatureLocation: &at, Comments: []Comment{{Text: "comment"}}, Documentation: []Documentation{{Text: "doc"}}}
-	x.Add(Edge{Edge: DocumentRef(path).To(ref), RelationKind: pkg.Calls, Path: path, Span: at.Span, Evidence: []Evidence{{Location: &at, Basis: "test", Confidence: Exact}}})
-	site := UseSite{Form: pkg.Calls, Owner: -1, Direct: &ref}
-	x.Occurrences = map[string][]Occurrence{path: {{UseSite: site, Kind: pkg.Calls, Edges: []int{0}}}}
-	g := Result{Index: x, Uses: map[string][]Use{path: {{UseSite: site, Bindings: []UseBinding{{Target: ref, Location: &at}}}}},
+	x.AddEvidence(EdgeKey{Source: DocumentRef(path), Target: ref, Kind: pkg.Calls, Path: path, Span: at.Span}, Evidence{Location: &at, Basis: "test", Confidence: Exact})
+	site := UseSite{Form: pkg.Calls, Owner: -1}
+	x.Occurrences = map[string][]Occurrence{path: {{UseSite: site, Direct: &ref, Kind: pkg.Calls, Edges: []int{0}}}}
+	g := Result{Index: x, Uses: map[string][]Use{path: {{UseSite: site, Direct: &ref, Bindings: []UseBinding{{Target: ref, Evidence: Evidence{Location: &at}}}}}},
 		Bindings: []ReferenceBinding{{Targets: []BindingTarget{{Ref: ref}}}}, recordedFindings: []Finding{{Path: path}}}
 	v, err := g.View(t.Context())
 	if err != nil {
@@ -111,7 +111,7 @@ func TestViewIsolatesConsumers(t *testing.T) {
 	}
 	u := slices.Collect(v.Uses(path))[0]
 	want := DeclarationRef(path, 0)
-	name, _, span := v.Syntax(path, u.UseSite)
+	name, _, span := v.Syntax(u.ID(path))
 	if *u.Direct != want || u.Bindings[0].Target != want || u.Bindings[0].Location.Path != path || name != "run" || v.File(path).Text(span) != name {
 		t.Fatal("use changed")
 	}
@@ -136,7 +136,7 @@ func TestSemanticGraphTraversal(t *testing.T) {
 	for i, kind := range []pkg.RelationKind{pkg.Calls, pkg.Calls, pkg.Reads} {
 		span := Span{Start: i * 2, End: i*2 + 1}
 		proof := Evidence{Basis: "binding", Confidence: Exact, Location: &SourceLocation{Path: from.Path, Span: span}}
-		x.Add(Edge{Edge: from.To(to), RelationKind: kind, Path: from.Path, Span: span, Evidence: []Evidence{proof}})
+		x.AddEvidence(EdgeKey{Source: from, Target: to, Kind: kind, Path: from.Path, Span: span}, proof)
 	}
 	result := Result{Index: x}
 	v, err := result.EmitIndex(t.Context())

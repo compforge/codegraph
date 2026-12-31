@@ -8,9 +8,35 @@ import (
 	"github.com/compforge/codegraph/pkg/graph"
 )
 
+// +case=Refining navigation and dispatch preserves the original syntax row.
+// +link=component://docs/ir/README.md#使用位置与候选证据
+func TestSiteID(t *testing.T) {
+	const path = "app.ts"
+	call := Use{UseSite: UseSite{Form: pkg.Calls}}
+	id := call.ID(path)
+	if id != (SiteID{Path: path, Kind: SiteCall}) {
+		t.Fatal(id)
+	}
+	ref := UseSite{Form: CallTargetUse}
+	if ref.ID(path) == id || ref.ID(path).Kind != SiteReference || call.ID("other.ts") == id {
+		t.Fatal("site collision")
+	}
+	direct := ImportItemRef(path, 0, 0)
+	call.Direct = &direct
+	call.Bindings = []UseBinding{{Target: DeclarationRef("lib.ts", 0), Roles: RoleCall}}
+	call.Resolve(NewIndex(nil), pkg.OriginRepository, pkg.StatusResolved)
+	if call.ID(path) != id {
+		t.Fatal("binding changed site identity")
+	}
+	call.Ordinal++
+	if call.ID(path) == id {
+		t.Fatal("distinct calls share an identity")
+	}
+}
+
 func TestUseResolution(t *testing.T) {
 	x := NewIndex(nil)
-	local := UseBinding{Target: SourceRef("a", 0), Confidence: Constrained}
+	local := UseBinding{Target: SourceRef("a", 0), Evidence: Evidence{Confidence: Constrained}}
 	u := Use{Bindings: []UseBinding{local, local}}
 	u.Resolve(x, pkg.OriginUnknown, pkg.StatusUnresolved)
 	if u.Origin != pkg.OriginRepository || u.Status != pkg.StatusResolved {

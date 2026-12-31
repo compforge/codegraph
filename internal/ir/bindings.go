@@ -178,7 +178,7 @@ func (b CallableBinding) Proofs() []UseBinding {
 	}
 	proofs := make([]UseBinding, 0, len(b.Targets))
 	for _, t := range b.Targets {
-		proofs = append(proofs, UseBinding{Target: t.Ref, Confidence: t.Confidence, Basis: b.Basis})
+		proofs = append(proofs, UseBinding{Target: t.Ref, Evidence: Evidence{Confidence: t.Confidence, Basis: b.Basis}})
 	}
 	return proofs
 }

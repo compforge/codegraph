@@ -63,17 +63,17 @@ func reference(g *ir.Graph, f ir.Facts, i int, site ir.ReferenceInput, rules ir.
 	r := f.References[i]
 	b := g.BindingFor(site)
 	call := g.Invocation(site)
-	u := ir.Use{UseSite: ir.UseSite{
-		Form: r.UseKind(), Ordinal: i, Owner: r.Owner, Decorated: r.Decorated,
-		Direct: site.Direct,
-	}}
+	u := ir.Use{
+		UseSite: ir.UseSite{Form: r.UseKind(), Ordinal: i, Owner: r.Owner, Decorated: r.Decorated},
+		Direct:  site.Direct,
+	}
 	if b != nil {
 		roles := explicitRoles(b.Operation)
 		for _, t := range b.Targets {
 			if b.Operation == ir.CallTargetUse && call != nil && ir.Invokes(call.Bindings, t.Ref) && t.IsDeclaration() && g.Scope.Files[t.Path].Declarations[t.Declaration].IsCallable() {
 				continue
 			}
-			u.Bindings = append(u.Bindings, ir.UseBinding{Target: t.Ref, Confidence: t.Confidence, Basis: b.Basis, Roles: roles})
+			u.Bindings = append(u.Bindings, ir.UseBinding{Target: t.Ref, Roles: roles, Evidence: ir.Evidence{Confidence: t.Confidence, Basis: b.Basis}})
 		}
 		if len(b.Targets) > 0 && len(u.Bindings) == 0 {
 			return // The call already accounts for all callee targets.

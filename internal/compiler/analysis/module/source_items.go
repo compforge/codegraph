@@ -9,13 +9,16 @@ import (
 
 // sourceItemEdges uses the same namespace and export policy as terminal binding,
 // retaining the intermediate source names instead of flattening them away.
-func sourceItemEdges(ctx context.Context, f ir.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, error) {
-	var edges []Edge
+func sourceItemEdges(ctx context.Context, f ir.Facts, namespaces *NamespaceIndex, limit int) ([]ir.EdgeProof, error) {
+	var edges []ir.EdgeProof
 	add := func(item ir.ModuleItem, target ir.Ref, kind string, c ir.Confidence, basis string) error {
 		if len(edges) >= limit {
 			return ErrEdgeLimit
 		}
-		edges = append(edges, Edge{Edge: item.Ref.To(target), RelationKind: pkg.RelationKind(kind), Confidence: c, Basis: basis, Path: f.Path, Span: item.Span})
+		edges = append(edges, ir.EdgeProof{
+			Key:      ir.EdgeKey{Source: item.Ref, Target: target, Kind: pkg.RelationKind(kind), Path: f.Path, Span: item.Span},
+			Evidence: ir.Evidence{Confidence: c, Basis: basis},
+		})
 		return nil
 	}
 	for _, item := range namespaces.ModuleItems[f.Path] {

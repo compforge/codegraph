@@ -192,7 +192,7 @@ func TestCheckpointRejectsMissingClauseEdge(t *testing.T) {
 	g := mergedGraph(t)
 	g.Uses = make(map[string][]Use)
 	g.Resolution.Inputs.Plans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
-	addClause(g, Edge{Edge: DeclarationRef("types.ts", 0).To(DeclarationRef("types.ts", 1)), RelationKind: pkg.Extends, Confidence: Exact})
+	addClause(g, EdgeProof{Key: EdgeKey{Source: DeclarationRef("types.ts", 0), Target: DeclarationRef("types.ts", 1), Kind: pkg.Extends}, Evidence: Evidence{Confidence: Exact}})
 	r := g.resolutionRecord()
 	if err := r.restore(t.Context(), g); err != nil {
 		t.Fatal(err)

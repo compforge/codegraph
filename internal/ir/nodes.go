@@ -102,22 +102,6 @@ func NewIndex(files map[string]Facts) *Index {
 	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[uint64]int{}, documentIndex: &documentIndex{Files: files}, Nodes: map[Ref]Node{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}}
 }
 
-func (x *Index) Add(e Edge) {
-	if x.err != nil {
-		return
-	}
-	if !x.registerEdge(e) {
-		return
-	}
-	id := len(x.Edges) - 1
-	switch e.RelationKind {
-	case pkg.Aliases:
-		x.indexTypeAlias(id)
-	case pkg.Contains:
-		x.indexMembership(&x.Edges[id])
-	}
-}
-
 // Restore derived lookups from the canonical edges without charging them again.
 func (x *Index) indexMembership(e *Edge) {
 	member := x.Nodes[e.Target]
@@ -325,8 +309,14 @@ func (x *Index) LiteralProperty(at PropertySite, name string) Ref {
 	f := x.Files[at.Path]
 	parent := SourceRef(at.Path, EnclosingDeclaration(f, at.Span))
 	x.RegisterNode(Node{Node: ref.Node(), NodeKind: pkg.Property, Name: name, QualifiedName: name, Language: f.Language, Location: &at.SourceLocation, NameLocation: &SourceLocation{Path: at.Path, Span: at.Key}})
-	x.Add(Edge{Edge: DocumentRef(at.Path).To(ref), RelationKind: "declares", Confidence: Exact, Basis: "source_declaration", Path: at.Path, Span: at.Span})
-	x.Add(Edge{Edge: parent.To(ref), RelationKind: "encloses", Confidence: Exact, Basis: "lexical_nesting", Path: at.Path, Span: at.Span})
+	x.AddEvidence(
+		EdgeKey{Source: DocumentRef(at.Path), Target: ref, Kind: "declares", Path: at.Path, Span: at.Span},
+		Evidence{Confidence: Exact, Basis: "source_declaration"},
+	)
+	x.AddEvidence(
+		EdgeKey{Source: parent, Target: ref, Kind: "encloses", Path: at.Path, Span: at.Span},
+		Evidence{Confidence: Exact, Basis: "lexical_nesting"},
+	)
 	return ref
 }
 
@@ -344,13 +334,25 @@ func (x *Index) declareStructure(ref Ref, decls []Declaration) error {
 			return fmt.Errorf("%s: lexical parent must strictly enclose %s", ref.Path, d.Name)
 		}
 	}
-	x.Add(Edge{Edge: DocumentRef(ref.Path).To(ref), RelationKind: pkg.Declares, Confidence: Exact, Basis: "source_declaration", Path: ref.Path, Span: d.Span})
-	edge := SourceRef(ref.Path, d.Parent).To(ref)
-	x.Add(Edge{Edge: edge, RelationKind: pkg.Encloses, Confidence: Exact, Basis: "lexical_nesting", Path: ref.Path, Span: d.Span})
+	x.AddEvidence(
+		EdgeKey{Source: DocumentRef(ref.Path), Target: ref, Kind: pkg.Declares, Path: ref.Path, Span: d.Span},
+		Evidence{Confidence: Exact, Basis: "source_declaration"},
+	)
+	parent := SourceRef(ref.Path, d.Parent)
+	x.AddEvidence(
+		EdgeKey{Source: parent, Target: ref, Kind: pkg.Encloses, Path: ref.Path, Span: d.Span},
+		Evidence{Confidence: Exact, Basis: "lexical_nesting"},
+	)
 	if d.Parent >= 0 {
-		x.Add(Edge{Edge: edge, RelationKind: pkg.Contains, Confidence: Exact, Basis: "declaration", Path: ref.Path, Span: d.Span})
+		x.AddEvidence(
+			EdgeKey{Source: parent, Target: ref, Kind: pkg.Contains, Path: ref.Path, Span: d.Span},
+			Evidence{Confidence: Exact, Basis: "declaration"},
+		)
 	} else if owner, ok := x.Roots[ref.Path]; ok && owner != ref && d.Receiver == "" {
-		x.Add(Edge{Edge: owner.To(ref), RelationKind: pkg.Contains, Confidence: Exact, Basis: "namespace_member", Path: ref.Path, Span: d.Span})
+		x.AddEvidence(
+			EdgeKey{Source: owner, Target: ref, Kind: pkg.Contains, Path: ref.Path, Span: d.Span},
+			Evidence{Confidence: Exact, Basis: "namespace_member"},
+		)
 	}
 	return x.Err()
 }

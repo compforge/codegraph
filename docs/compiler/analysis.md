@@ -1709,7 +1709,7 @@ TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` �
 同时保存调用与引用的来源及直接导入项的 `Ref`。调用分派结束后，流水线处理使用位置。
 
 1. [Dependency Discovery](../../internal/compiler/analysis/dependency/discovery.go) 将引用、调用和资源的解析结果按源码位置组织为 `Use`。
-   `UseSite` 记录语法来源、序号、所属声明和直接导入项。
+   `UseSite` 记录原始语法形式、序号和所属声明。`Use.Direct` 单独记录直接绑定的源码项。
    每份目标证据形成一个 `UseBinding`，保存目标、依据、置信度和可选的证据位置。
    空候选集表示没有仓内目标。已确定的调用和读写角色随绑定保留，Go 类型用途按[文档规则和候选声明](pipeline.md#依赖发现的输入)补齐。
 2. [Dependency Refinement](../../internal/compiler/analysis/dependency/refinement.go) 在已有绑定上补充隐式读取、调用目标的类型用途和词法捕获。

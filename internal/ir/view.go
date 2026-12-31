@@ -77,7 +77,7 @@ func (v View) Uses(path string) iter.Seq[Use] {
 func (v View) UseSpans(path string) iter.Seq2[int, Span] {
 	return func(yield func(int, Span) bool) {
 		for id, u := range v.uses[path] {
-			_, _, span := v.Syntax(path, u.UseSite)
+			_, _, span := v.Syntax(u.ID(path))
 			if !yield(id, span) {
 				return
 			}
@@ -95,8 +95,8 @@ func (v View) Use(path string, id int) (Use, *Finding) {
 	return u.detached(), finding
 }
 
-func (v View) Syntax(path string, site UseSite) (string, string, Span) {
-	return v.files[path].syntax(site)
+func (v View) Syntax(site SiteID) (string, string, Span) {
+	return v.files[site.Path].syntax(site)
 }
 
 func (v View) Bindings() iter.Seq[ReferenceBinding] {

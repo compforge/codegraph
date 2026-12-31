@@ -43,7 +43,7 @@ func (s *SemanticIR) Passed(path string) iter.Seq[ResolvedUse] {
 			if u.IsHeritage() || u.Status != pkg.StatusResolved {
 				continue
 			}
-			name, _, span := s.view.Syntax(path, u.UseSite)
+			name, _, span := s.view.Syntax(u.ID(path))
 			if !yield(ResolvedUse{Resolution: u.Resolution, Name: name, Location: emission.Location(s.view.File(path), span)}) {
 				return
 			}
@@ -152,7 +152,7 @@ func (s *SemanticIR) Publish(ctx context.Context, override *AdmissionPolicy) (*g
 	return out.graph, err
 }
 
-const semanticIRHeader = "CodeGraph Semantic IR\x00\x03"
+const semanticIRHeader = "CodeGraph Semantic IR\x00\x04"
 
 type artifactHeader struct {
 	Input publicationInput

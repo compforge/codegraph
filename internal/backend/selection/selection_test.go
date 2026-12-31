@@ -75,7 +75,7 @@ func selectDependencyBridges(ctx context.Context, nodes map[string]pkg.Node, rel
 		}
 	}
 	for _, e := range relations {
-		index.Add(ir.Edge{Edge: ir.SyntheticRef(e.Source).To(ir.SyntheticRef(e.Target)), RelationKind: e.Kind})
+		index.AddEvidence(ir.EdgeKey{Source: ir.SyntheticRef(e.Source), Target: ir.SyntheticRef(e.Target), Kind: e.Kind}, ir.Evidence{})
 	}
 	// The backend reads the completed edge table.
 	emit, err := (&ir.Result{Index: index}).EmitIndex(ctx)
@@ -113,7 +113,7 @@ func TestBridgeAnchorLabels(t *testing.T) {
 		{"a", "out"}, {"out", "a"}, {"out", "b"},
 		{"a", "self"}, {"a", "self"}, {"self", "a"},
 	} {
-		x.Add(ir.Edge{Edge: ref(pair[0]).To(ref(pair[1])), RelationKind: pkg.Reads, Span: ir.Span{Start: i, End: i + 1}})
+		x.AddEvidence(ir.EdgeKey{Source: ref(pair[0]), Target: ref(pair[1]), Kind: pkg.Reads, Span: ir.Span{Start: i, End: i + 1}}, ir.Evidence{})
 	}
 	view, err := (&ir.Result{Index: x}).EmitIndex(t.Context())
 	if err != nil {
@@ -139,8 +139,8 @@ func TestProjectedInitializerCalls(t *testing.T) {
 	x := ir.NewIndex(nil)
 	x.Edges = []ir.Edge{
 		{Edge: owner.To(local), RelationKind: pkg.Encloses},
-		{Edge: local.To(target), RelationKind: pkg.Calls, Span: ir.Span{Start: 2, End: 5}, Evidence: []ir.Evidence{{Basis: "first"}}},
-		{Edge: local.To(target), RelationKind: pkg.Calls, Span: ir.Span{Start: 8, End: 11}, Evidence: []ir.Evidence{{Basis: "second"}}},
+		{Edge: local.To(target), RelationKind: pkg.Calls, SourceLocation: ir.SourceLocation{Span: ir.Span{Start: 2, End: 5}}, Evidence: []ir.Evidence{{Basis: "first"}}},
+		{Edge: local.To(target), RelationKind: pkg.Calls, SourceLocation: ir.SourceLocation{Span: ir.Span{Start: 8, End: 11}}, Evidence: []ir.Evidence{{Basis: "second"}}},
 	}
 	view, err := (&ir.Result{Index: x}).EmitIndex(t.Context())
 	if err != nil {

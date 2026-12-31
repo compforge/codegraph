@@ -165,7 +165,7 @@ func (e Edge) Gaps(ctx graph.GapContext) iter.Seq[graph.Gap] {
 				return
 			}
 		}
-		if !e.Confidence.Valid() || len(e.Evidence) == 0 && e.Basis == "" {
+		if !e.Confidence.Valid() || len(e.Evidence) == 0 {
 			yield(graph.Gap{Kind: MissingEvidence, Required: graph.O1})
 		}
 	}

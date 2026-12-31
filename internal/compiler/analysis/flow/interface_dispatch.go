@@ -123,7 +123,7 @@ func DispatchInterfaces(ctx context.Context, g *ir.Graph, paths []string, limit 
 					}
 					seen[candidate.method] = true
 					injection := candidate.injection
-					proof := ir.UseBinding{Target: candidate.method, Confidence: ir.Speculative, Basis: "interface_argument", Location: &injection}
+					proof := ir.UseBinding{Target: candidate.method, Evidence: ir.Evidence{Confidence: ir.Speculative, Basis: "interface_argument", Location: &injection}}
 					if err := g.BindCall(site, limit, proof); err != nil {
 						return err
 					}

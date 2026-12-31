@@ -177,7 +177,7 @@ func TestSourceNamespaces(t *testing.T) {
 		t.Fatal("package not shared", x.Roots)
 	}
 	for _, kind := range []pkg.RelationKind{pkg.Declares, pkg.InNamespace} {
-		if _, ok := x.EdgeID(ir.Edge{Edge: ir.DocumentRef("lib/a.go").To(root), RelationKind: kind, Path: "lib/a.go", Span: ir.Span{Start: 11, End: 22}}); !ok {
+		if _, ok := x.EdgeID(ir.EdgeKey{Source: ir.DocumentRef("lib/a.go"), Target: root, Kind: kind, Path: "lib/a.go", Span: ir.Span{Start: 11, End: 22}}); !ok {
 			t.Fatalf("missing second site for %s", kind)
 		}
 	}

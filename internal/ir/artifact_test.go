@@ -91,7 +91,7 @@ func TestArtifactInvalidReferences(t *testing.T) {
 			f := &d.Files[0]
 			f.ResourceReferences = []ResourceReference{{Owner: -1, Path: f.Path}}
 			f.Uses[0].Form = pkg.UsesResource
-			f.Uses[0].Bindings = []UseBinding{{Target: DocumentRef(f.Path), Confidence: Exact, Roles: RoleResource | RoleRead}}
+			f.Uses[0].Bindings = []UseBinding{{Target: DocumentRef(f.Path), Roles: RoleResource | RoleRead, Evidence: Evidence{Confidence: Exact}}}
 		},
 		"role":            func(d *graphRecord) { d.Files[0].Uses[0].Bindings[0].Roles = RoleResource },
 		"duplicate proof": func(d *graphRecord) { d.Edges[0].Evidence = append(d.Edges[0].Evidence, d.Edges[0].Evidence[0]) },
@@ -140,10 +140,9 @@ func TestCheckpointIndex(t *testing.T) {
 	g.Resolution.Inputs.Plans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
 	x := g.Index
 	last := len(x.Edges) - 1
-	edge := x.Edges[last]
-	edge.Evidence = nil
-	edge.Basis = "additional"
-	x.Add(edge)
+	key := x.Edges[last].Key()
+	proof := Evidence{Basis: "additional", Confidence: x.Edges[last].Confidence}
+	x.AddEvidence(key, proof)
 	limits := Limits{Entities: len(x.Nodes), Relations: len(x.Edges), Evidence: x.EvidenceCount}
 	decode := func() (*Graph, error) {
 		t.Helper()
@@ -161,12 +160,12 @@ func TestCheckpointIndex(t *testing.T) {
 	if !got.Plan.DemandDriven || !slices.Equal(got.Scope.Names, g.Scope.Names) || y.Occurrences != nil || !reflect.DeepEqual(y.Edges, x.Edges) {
 		t.Fatal("restored graph lost plan, order or stage")
 	}
-	y.Add(edge)
-	if id, ok := y.EdgeID(edge); !ok || id != last || y.Err() != nil || y.EvidenceCount != x.EvidenceCount {
+	y.AddEvidence(key, proof)
+	if id, ok := y.EdgeID(key); !ok || id != last || y.Err() != nil || y.EvidenceCount != x.EvidenceCount {
 		t.Fatal("old edge or proof charged twice")
 	}
-	edge.Basis = "new"
-	y.Add(edge)
+	proof.Basis = "new"
+	y.AddEvidence(key, proof)
 	if !errors.Is(y.Err(), ErrEvidenceLimit) {
 		t.Fatal(y.Err())
 	}

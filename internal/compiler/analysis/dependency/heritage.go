@@ -38,8 +38,8 @@ func BindHeritage(ctx context.Context, g *ir.Graph, paths []string, limit int, l
 				}
 				limit -= len(targets)
 				for _, target := range targets {
-					b := ir.UseBinding{Target: target.Ref, Roles: ir.RoleType, Confidence: target.Confidence, Basis: h.Basis}
-					g.Index.Add(u.HeritageEdge(path, h.Span, b))
+					b := ir.UseBinding{Target: target.Ref, Roles: ir.RoleType, Evidence: ir.Evidence{Confidence: target.Confidence, Basis: h.Basis}}
+					g.Index.AddEvidence(u.HeritageEdge(path, h.Span, b.Target), b.Evidence)
 					if err := g.Index.Err(); err != nil {
 						return err
 					}

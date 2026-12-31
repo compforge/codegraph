@@ -25,7 +25,7 @@ func BenchmarkTypeHierarchy(b *testing.B) {
 			ref := func(i int) Ref { return DeclarationRef(path, i) }
 			for i := 1; i <= count; i++ {
 				parent := (i - 1) / tc.fanout
-				addClause(g, Edge{Edge: ref(i).To(ref(parent)), RelationKind: pkg.Extends, Confidence: Exact})
+				addClause(g, EdgeProof{Key: EdgeKey{Source: ref(i), Target: ref(parent), Kind: pkg.Extends}, Evidence: Evidence{Confidence: Exact}})
 			}
 			b.Run("prepare", func(b *testing.B) {
 				b.ReportAllocs()

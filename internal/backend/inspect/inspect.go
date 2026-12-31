@@ -29,7 +29,7 @@ func At(view ir.View, path string, offset int) []Match {
 			continue
 		}
 		u, finding := view.Use(path, id)
-		name, receiver, _ := view.Syntax(path, u.UseSite)
+		name, receiver, _ := view.Syntax(u.ID(path))
 		matches = append(matches, Match{
 			Use: u, Owner: ir.SourceRef(path, u.Owner), Name: name, Receiver: receiver, Span: span, Finding: finding,
 		})

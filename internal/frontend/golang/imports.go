@@ -54,13 +54,14 @@ func bindImports(ctx context.Context, g *ir.Graph, paths []string, _ int) error 
 			}
 			// The document and source occurrence share a single resolution.
 			add := func(target Ref, basis string, confidence ir.Confidence) error {
-				edge := Edge{Edge: ir.DocumentRef(name).To(target), RelationKind: "imports", Confidence: confidence, Basis: basis, Path: name, Span: imp.Span}
-				x.Add(edge)
-				edge.Source = item
-				x.Add(edge)
+				key := ir.EdgeKey{Source: ir.DocumentRef(name), Target: target, Kind: "imports", Path: name, Span: imp.Span}
+				proof := ir.Evidence{Confidence: confidence, Basis: basis}
+				x.AddEvidence(key, proof)
+				key.Source = item
+				x.AddEvidence(key, proof)
 				if entity.Binding.Form == ir.FormNamespace && !target.IsDocument() {
-					edge.RelationKind = "aliases"
-					x.Add(edge)
+					key.Kind = "aliases"
+					x.AddEvidence(key, proof)
 				}
 				return x.Err()
 			}

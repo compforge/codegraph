@@ -71,7 +71,7 @@ func TestDirectCallSelection(t *testing.T) {
 	if !slices.Equal(reads, []string{"method", "empty", "field", "disabled"}) || g.ProofCount() != 2 || g.FlowSteps != 0 {
 		t.Fatal(reads, g.ProofCount(), g.FlowSteps)
 	}
-	want := ir.UseBinding{Target: method.Ref, Basis: "inherited_method", Confidence: ir.Constrained, Roles: ir.RoleCall}
+	want := ir.UseBinding{Target: method.Ref, Roles: ir.RoleCall, Evidence: ir.Evidence{Basis: "inherited_method", Confidence: ir.Constrained}}
 	if len(sites[0].Targets) != 1 || sites[0].Targets[0] != want || sites[0].Ordinal != 1 {
 		t.Fatal(sites[0])
 	}
@@ -141,7 +141,7 @@ func TestDirectCallHints(t *testing.T) {
 				t.Fatal(i, p)
 			}
 		}
-		for _, group := range [][]ir.UseBinding{proofs, proofs[:1], {{Target: ir.DocumentRef("lib"), Confidence: ir.Exact}}} {
+		for _, group := range [][]ir.UseBinding{proofs, proofs[:1], {{Target: ir.DocumentRef("lib"), Evidence: ir.Evidence{Confidence: ir.Exact}}}} {
 			if _, ok := ir.SingleCallee(group); ok {
 				t.Fatal("unsafe propagation", group)
 			}

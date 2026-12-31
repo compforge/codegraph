@@ -34,7 +34,7 @@ func mergedGraph(t *testing.T) *Graph {
 	g.Uses[f.Path] = []Use{{
 		UseSite:    UseSite{Form: pkg.UsesType, Owner: -1},
 		Resolution: pkg.Resolution{Origin: pkg.OriginRepository, Status: pkg.StatusResolved},
-		Bindings:   []UseBinding{{Target: DeclarationRef(f.Path, 0), Confidence: Exact}, {Target: DeclarationRef(f.Path, 1), Confidence: Constrained}},
+		Bindings:   []UseBinding{{Target: DeclarationRef(f.Path, 0), Evidence: Evidence{Confidence: Exact}}, {Target: DeclarationRef(f.Path, 1), Evidence: Evidence{Confidence: Constrained}}},
 	}}
 	return g
 }
@@ -74,16 +74,19 @@ func TestBindingIdentity(t *testing.T) {
 			}
 		}
 	}
-	edge := Edge{Edge: DocumentRef("types.ts").To(Ref{}), RelationKind: pkg.UsesType, Confidence: Exact, Path: "types.ts"}
+	edge := EdgeProof{
+		Key:      EdgeKey{Source: DocumentRef("types.ts"), Target: Ref{}, Kind: pkg.UsesType, Path: "types.ts"},
+		Evidence: Evidence{Confidence: Exact},
+	}
 	for _, r := range []Ref{a, b} {
-		edge.Target = r
-		x.Add(edge)
+		edge.Key.Target = r
+		x.AddEvidence(edge.Key, edge.Evidence)
 	}
 	if findings := x.Conflicts(); len(findings) != 0 {
 		t.Fatal(findings)
 	}
-	edge.Target = c
-	x.Add(edge)
+	edge.Key.Target = c
+	x.AddEvidence(edge.Key, edge.Evidence)
 	if findings := x.Conflicts(); len(findings) != 1 || findings[0].Code != "conflicting_binding" {
 		t.Fatal(findings)
 	}

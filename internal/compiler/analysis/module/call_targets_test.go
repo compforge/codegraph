@@ -43,7 +43,10 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 			t.Fatal(proofs, err)
 		}
 		for _, e := range proofs {
-			x.Add(Edge{Edge: ir.DeclarationRef(f.Path, 0).To(e.Target), RelationKind: "calls", Path: f.Path, Span: call.Span, Basis: e.Basis, Confidence: e.Confidence})
+			x.AddEvidence(
+				ir.EdgeKey{Source: ir.DeclarationRef(f.Path, 0), Target: e.Target, Kind: "calls", Path: f.Path, Span: call.Span},
+				ir.Evidence{Basis: e.Basis, Confidence: e.Confidence},
+			)
 		}
 		for _, e := range x.Edges {
 			if e.RelationKind == "calls" {

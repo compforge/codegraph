@@ -60,7 +60,8 @@ func (g *Graph) AddCallUse(path string, s *CallSite) (*Use, string) {
 		g.EvaluateCall(s)
 	}
 	u := Use{
-		UseSite:   UseSite{Form: pkg.Calls, Ordinal: s.Ordinal, Owner: s.Owner, Direct: s.Direct},
+		UseSite:   UseSite{Form: pkg.Calls, Ordinal: s.Ordinal, Owner: s.Owner},
+		Direct:    s.Direct,
 		Bindings:  s.Targets,
 		Qualifier: s.Qualifier,
 	}
