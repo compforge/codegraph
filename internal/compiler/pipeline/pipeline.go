@@ -41,7 +41,7 @@ func (p *phase) add(c *compilation, name string, paths []string, passes []extens
 func (c *compilation) preparationPhases() []phase {
 	phases := []phase{{name: "declaration analysis", verify: c.VerifyDeclarations, passes: []step{
 		{name: "declarations", run: c.Index.DeclareSources},
-		{name: "module items", run: c.moduleItems},
+		{name: "prepare imports", run: c.Index.PrepareImports},
 		{name: "organization", run: c.organize},
 	}}}
 	if c.Plan.StructureOnly {

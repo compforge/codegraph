@@ -375,8 +375,8 @@ func TestMissingImportFeedback(t *testing.T) {
 }
 
 // +case=The document and its imports exist before discovery. Only the
-// compiler adds declarations. Later solves inherit these facts, while
-// module bindings and namespace membership belong to one solve.
+// compiler registers source items. Their locations survive later solves,
+// while each publication keeps its own module decisions.
 // +link=component://docs/engine.md#按批次执行分析
 func TestDocumentBeforeDiscovery(t *testing.T) {
 	ctx := t.Context()
@@ -419,7 +419,7 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 		t.Fatal("the declaration pass did not retain the source declaration")
 	}
 	root := x.Roots[ref.Path]
-	if len(x.Nodes) != 4 || len(x.Edges) != 5 || x.EvidenceCount != 5 || x.Nodes[root].NodeKind != pkg.Module || !slices.Equal(x.Namespace(root).Members("main"), []ir.Ref{symbol}) {
+	if len(x.Nodes) != 6 || len(x.Edges) != 8 || x.EvidenceCount != 8 || x.Nodes[root].NodeKind != pkg.Module || !slices.Equal(x.Namespace(root).Members("main"), []ir.Ref{symbol}) {
 		t.Fatalf("unexpected source graph after solving: nodes=%d edges=%v", len(x.Nodes), x.Edges)
 	}
 	id, ok := x.EdgeID(ir.Edge{Edge: ref.To(root), RelationKind: pkg.InNamespace, Path: ref.Path, Span: doc.Location.Span})
@@ -428,6 +428,10 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	}
 	proof := &x.Edges[id].Evidence[0]
 	item := ir.ImportItemRef(ref.Path, 0, 0)
+	site := x.Nodes[item]
+	if site.Binding == nil || site.Binding.ModuleStatus() != ir.ModuleUnknown || site.Location == nil || site.Location != first.result.Index.Nodes[item].Location {
+		t.Fatal("module lookup leaked into source or changed the import site")
+	}
 	if first.result.Index.Nodes[item].Binding.ModuleStatus() != ir.ModuleMissing {
 		t.Fatal("missing module expected before lib.ts arrives")
 	}
@@ -448,13 +452,13 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	line, _, _ := strings.Cut(trace.String(), "\n")
-	if !strings.Contains(line, `pass="declarations"`) || !strings.Contains(line, "entities=+2 edges=+5") {
-		t.Fatalf("expected only the new module and function: %s", line)
+	if !strings.Contains(line, `pass="declarations"`) || !strings.Contains(line, "entities=+3 edges=+7") {
+		t.Fatalf("expected only the new module, function and export: %s", line)
 	}
 	if x.Roots[ref.Path] != root || x.Nodes[symbol].Location != loc || &x.Edges[id].Evidence[0] != proof {
 		t.Fatal("replaced a source declaration or its evidence")
 	}
-	if first.result.Index.Nodes[item].Binding.ModuleStatus() != ir.ModuleMissing || x.Nodes[item].Binding.ModuleStatus() != ir.ModuleResolved {
+	if first.result.Index.Nodes[item].Binding.ModuleStatus() != ir.ModuleMissing || x.Nodes[item].Binding.ModuleStatus() != ir.ModuleResolved || x.Nodes[item].Location != site.Location {
 		t.Fatal("shared a mutable import decision")
 	}
 	if last.result.Index != x || x.Nodes[ref].Location != doc.Location || x.Nodes[ir.DocumentRef("lib.ts")].NodeKind != pkg.DocumentNodeKind {

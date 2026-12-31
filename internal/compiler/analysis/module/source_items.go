@@ -12,7 +12,7 @@ import (
 // +case=component://tests/semantics/value_binding_test.go
 func MatchesLocalExport(f ir.Facts, item ir.ModuleItem, i int) bool {
 	d := f.Declarations[i]
-	if d.Name != item.Binding.LocalName || d.Parent != item.Owner || d.Kind == "property" {
+	if d.Name != item.LocalName || d.Parent != item.Owner || d.Kind == "property" {
 		return false
 	}
 	if f.Values != nil {
@@ -41,7 +41,7 @@ func sourceItemEdges(ctx context.Context, f ir.Facts, namespaces *NamespaceIndex
 		if item.Site.Import < 0 {
 			targets := []bindingTarget{}
 			// Exporting an imported local name preserves that binding in the chain.
-			if ref, ok := namespaces.LocalImport(f, item.Binding.LocalName, item.Span, ir.BothSpaces); ok {
+			if ref, ok := namespaces.LocalImport(f, item.LocalName, item.Span, ir.BothSpaces); ok {
 				targets = append(targets, bindingTarget{Ref: ref, Confidence: ir.Exact})
 			} else {
 				for i := range f.Declarations {

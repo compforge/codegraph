@@ -32,8 +32,8 @@ func exports(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 		}
 		imports := map[string][]ir.ImportSite{}
 		for _, item := range items {
-			if item.Owner < 0 && item.Kind == "Import" && item.Binding.LocalName != "" {
-				imports[item.Binding.LocalName] = append(imports[item.Binding.LocalName], item.Site)
+			if item.Owner < 0 && item.Kind == "Import" && item.LocalName != "" {
+				imports[item.LocalName] = append(imports[item.LocalName], item.Site)
 			}
 		}
 		for _, item := range items {
@@ -43,7 +43,7 @@ func exports(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 			if item.Owner >= 0 || item.Kind != "Export" {
 				continue
 			}
-			b := item.Binding
+			b := item.ModuleBinding
 			key := ir.ExportKey{Path: path, Name: b.ExportedName, Wildcard: b.Form == ir.FormWildcard}
 			if !key.Wildcard {
 				if err := g.AddExport(ir.ExportRule{Key: key, Item: item.Ref}, limit); err != nil {

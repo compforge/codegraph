@@ -175,3 +175,114 @@ func TestIncrementalMembers(t *testing.T) {
 	check(g.Index)
 	check(work.Index)
 }
+
+// +case=Imports and exports contribute stable sites without a namespace.
+// A failed export edge must leave the whole document available for retry.
+// +link=component://docs/ir/README.md#导入完整性
+func TestIncrementalModuleItems(t *testing.T) {
+	ctx := t.Context()
+	const path = "api.ts"
+	g := NewSources(AnalysisScope{})
+	g.AddDocument(Facts{Path: path, Imports: []Import{
+		{Path: "./lib", Bindings: []ImportBinding{{Name: "read", Local: "load", Form: FormNamed}, {Name: "save", Local: "store", Form: FormNamed}}},
+		{Path: "./peer", Bindings: []ImportBinding{{Name: "open", Local: "start", ReExport: true, Form: FormNamed}}},
+	}, ExportItems: []ExportItem{{Name: "run", Local: "load", Form: FormNamed}}})
+	x := g.Index
+	for _, tc := range []struct {
+		limits Limits
+		want   error
+	}{
+		{Limits{Entities: 5}, ErrEntityLimit},
+		{Limits{Relations: 5}, ErrEdgeLimit},
+		{Limits{Evidence: 5}, ErrEvidenceLimit},
+	} {
+		w := g.ForkSources()
+		w.BeginAnalysis(tc.limits)
+		if err := w.Index.DeclareSources(ctx); !errors.Is(err, tc.want) {
+			t.Fatalf("got %v, want %v", err, tc.want)
+		}
+		if len(x.Nodes) != 2 || len(x.Edges) != 0 || len(x.ModuleItems) != 0 || len(x.pendingDeclarations) != 1 {
+			t.Fatal("partial module declaration reached source")
+		}
+	}
+	first := g.ForkSources()
+	if err := first.Index.DeclareSources(ctx); err != nil {
+		t.Fatal(err)
+	}
+	items := x.ModuleItems[path]
+	if len(items) != 4 || len(x.Nodes) != 6 || len(x.Edges) != 6 || x.EvidenceCount != 6 {
+		t.Fatalf("items=%d nodes=%d edges=%d evidence=%d", len(items), len(x.Nodes), len(x.Edges), x.EvidenceCount)
+	}
+	doc := DocumentRef(path)
+	for _, item := range items {
+		node := x.Nodes[item.Ref]
+		if node.Location == nil || node.Binding == nil || node.Binding.Site != item.Site {
+			t.Fatal("missing source site", item)
+		}
+		if _, ok := x.EdgeID(Edge{Edge: item.Ref.To(doc), Path: path, RelationKind: pkg.OccursIn}); !ok {
+			t.Fatal("missing owner", item)
+		}
+		if item.Kind == pkg.Export {
+			if _, ok := x.EdgeID(Edge{Edge: doc.To(item.Ref), Path: path, RelationKind: pkg.Exports}); !ok {
+				t.Fatal("missing export", item)
+			}
+		}
+	}
+	stage := g.StageSources()
+	stage.AddDocument(Facts{Path: "other.ts", Imports: []Import{{Path: "./extra", Form: FormSideEffect}}})
+	if err := stage.ForkSources().Index.DeclareSources(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(stage.Index.ModuleItems) != 2 || len(x.ModuleItems) != 1 {
+		t.Fatal("staged import leaked")
+	}
+	second := g.ForkSources()
+	second.BeginAnalysis(Limits{Entities: 6, Relations: 6, Evidence: 6})
+	if err := second.Index.DeclareSources(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, work := range []*Index{first.Index, second.Index} {
+		if &work.ModuleItems[path][0] != &items[0] || work.Nodes[items[0].Ref].Location != x.Nodes[items[0].Ref].Location || len(work.Edges) != 6 || work.EvidenceCount != 6 {
+			t.Fatal("rebuilt or double-charged an existing site")
+		}
+	}
+}
+
+// +case=Imports in one statement share a decision. Re-exports follow their
+// own statement. No failure or resolution is shared with another solve.
+// +link=component://docs/ir/README.md#导入完整性
+func TestImportDecisionsAcrossSolves(t *testing.T) {
+	ctx := t.Context()
+	f := Facts{Path: "api.ts", Imports: []Import{
+		{Path: "./lib", Bindings: []ImportBinding{{Name: "read"}, {Name: "write"}}},
+		{Path: "./peer", Bindings: []ImportBinding{{Name: "save", ReExport: true}}},
+	}}
+	sources := NewSources(NewAnalysisScope(map[string]Facts{f.Path: f}))
+	solve := func() *Index {
+		t.Helper()
+		x := sources.ForkSources().Index
+		if err := x.DeclareSources(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := x.PrepareImports(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	old := solve()
+	items := old.ModuleItems[f.Path]
+	read, write, save := items[0].Ref, items[1].Ref, items[2].Ref
+	old.ResolveModule(f, 0, 1)
+	old.RecordImportFailure(f.Path, items[1], Span{}, "missing_export")
+	old.ResolveModule(f, 1, 0)
+	next := solve()
+	next.ResolveModule(f, 0, 1)
+	next.ResolveModule(f, 1, 1)
+	row := old.Nodes[read].Binding.module
+	if row != old.Nodes[write].Binding.module || row == next.Nodes[read].Binding.module || row.Failures[1].Name != "write" || len(next.Nodes[write].Binding.module.Failures) != 0 {
+		t.Fatal("shared an import decision outside its statement or solve")
+	}
+	if old.Nodes[save].Binding.ModuleStatus() != ModuleMissing || next.Nodes[save].Binding.ModuleStatus() != ModuleResolved || sources.Index.Nodes[save].Binding.ModuleStatus() != ModuleUnknown {
+		t.Fatal("re-export lost its own resolution")
+	}
+}

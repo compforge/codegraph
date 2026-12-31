@@ -44,7 +44,7 @@ func (x *Index) RecordImportFailure(path string, item ModuleItem, span Span, rea
 	if row.Failures == nil {
 		row.Failures = make(map[int]importFailure)
 	}
-	row.Failures[item.Site.Binding] = importFailure{Name: item.Binding.ImportedName, Span: span, Reason: reason}
+	row.Failures[item.Site.Binding] = importFailure{Name: item.ImportedName, Span: span, Reason: reason}
 }
 
 // ModuleStatus is independent of the name selected from that module.
@@ -59,6 +59,10 @@ func (b ModuleBinding) ModuleStatus() ModuleStatus {
 // may benefit from discovery. External and dynamic boundaries end lookup.
 // +link=component://docs/ir/README.md#导入完整性
 func (r *moduleResolution) gap() graph.GapKind {
+	// Retained source items have a site but no solve-local decision yet.
+	if r == nil {
+		return UncheckedModule
+	}
 	switch r.Status {
 	case ModuleUnknown:
 		return UncheckedModule
@@ -82,7 +86,7 @@ func (n Node) Gaps(ctx graph.GapContext) iter.Seq[graph.Gap] {
 		return nil
 	}
 	return func(yield func(graph.Gap) bool) {
-		if b == nil || b.module == nil || n.Location == nil {
+		if b == nil || b.Site.Import < 0 || n.Location == nil {
 			yield(graph.Gap{Kind: MissingEvidence, Required: graph.O0})
 			return
 		}

@@ -109,7 +109,7 @@ func (t *calleeTrace) missingModule(item Ref, member string) (SourceLocation, bo
 		}
 		// A local export can alias an import without a module of its own.
 		if b.Site.Import >= 0 && b.ModuleStatus() != ModuleResolved {
-			if b.module != nil && b.module.gap() == MissingModule {
+			if b.module.gap() == MissingModule {
 				return SourceLocation{Path: n.Location.Path, Span: b.module.Span}, true
 			}
 			break

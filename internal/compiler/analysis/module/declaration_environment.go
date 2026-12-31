@@ -19,7 +19,7 @@ func (e *externalUses) bindForwarded(item ir.ModuleItem, binding *ir.ExportBindi
 		}
 		origin.TypeOnly = origin.TypeOnly && other.TypeOnly
 	}
-	origin.TypeOnly = origin.TypeOnly || item.Binding.TypeOnly
+	origin.TypeOnly = origin.TypeOnly || item.TypeOnly
 	b, ok := e.environment.Modules[origin.Module][origin.Name]
 	if !ok || b.Type == "" && b.Value == "" {
 		return false

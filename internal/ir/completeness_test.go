@@ -15,6 +15,10 @@ func TestImportCompleteness(t *testing.T) {
 	ctx := graph.GapContext{Through: graph.O2}
 	row := &moduleResolution{}
 	n := Node{NodeKind: pkg.Import, Binding: &ModuleBinding{module: row}, Location: &SourceLocation{}}
+	source := Node{NodeKind: pkg.Import, Binding: &ModuleBinding{}, Location: &SourceLocation{}}
+	if got := slices.Collect(source.Gaps(ctx)); !slices.Equal(got, []graph.Gap{{Kind: UncheckedModule, Required: graph.O1}}) {
+		t.Fatalf("unbound source site: %v", got)
+	}
 	for _, tc := range []struct {
 		status ModuleStatus
 		want   graph.Level

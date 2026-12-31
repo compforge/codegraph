@@ -26,7 +26,9 @@ type ImportDemand []bool
 
 func (d ImportDemand) Includes(ordinal int) bool { return d == nil || d[ordinal] }
 
-// ModuleBinding links the source spelling to this graph's import statement.
+// ModuleBinding records the source spelling. A solve can attach a statement
+// decision to a private copy. Local exports have no import site, and an import
+// without a named binding has a negative binding ordinal.
 type ModuleBinding struct {
 	Site                                                   ImportSite
 	module                                                 *moduleResolution
@@ -45,11 +47,9 @@ type ModuleItem struct {
 	Kind           pkg.NodeKind
 	Name           string
 	Span, NameSpan Span
-	Binding        ModuleBinding
 	Owner          int
-	// Local exports have no import site. A statement without a binding
-	// has a valid import index and a negative binding index.
-	Site ImportSite
+	// The immutable source binding is shared with the retained node.
+	*ModuleBinding
 }
 
 func (site ImportSite) Ref(path string) Ref {
@@ -79,8 +79,8 @@ func ModuleItems(f Facts) []ModuleItem {
 				local = imp.Alias
 			}
 			site := ImportSite{Import: i, Binding: -1}
-			out = append(out, ModuleItem{Ref: site.Ref(f.Path), Kind: "Import", Name: specifier, Span: imp.Span,
-				Binding: ModuleBinding{Specifier: specifier, LocalName: local, Form: imp.Form}, Site: site, Owner: EnclosingDeclaration(f, imp.Span)})
+			out = append(out, ModuleItem{Ref: site.Ref(f.Path), Kind: pkg.Import, Name: specifier, Span: imp.Span,
+				ModuleBinding: &ModuleBinding{Site: site, Specifier: specifier, LocalName: local, Form: imp.Form}, Owner: EnclosingDeclaration(f, imp.Span)})
 		}
 		for j, b := range imp.Bindings {
 			span := b.ItemSpan
@@ -88,14 +88,14 @@ func ModuleItems(f Facts) []ModuleItem {
 				span = b.Span
 			}
 			site := ImportSite{Import: i, Binding: j}
-			item := ModuleItem{Ref: site.Ref(f.Path), Kind: "Import", Name: cmp.Or(b.Local, b.Name, specifier), Span: span, NameSpan: b.NameSpan,
-				Binding: ModuleBinding{Specifier: specifier, ImportedName: b.Name, LocalName: b.Local, Form: b.Form, TypeOnly: b.TypeOnly}, Site: site, Owner: EnclosingDeclaration(f, b.Span)}
+			item := ModuleItem{Ref: site.Ref(f.Path), Kind: pkg.Import, Name: cmp.Or(b.Local, b.Name, specifier), Span: span, NameSpan: b.NameSpan,
+				ModuleBinding: &ModuleBinding{Site: site, Specifier: specifier, ImportedName: b.Name, LocalName: b.Local, Form: b.Form, TypeOnly: b.TypeOnly}, Owner: EnclosingDeclaration(f, b.Span)}
 			if b.ReExport {
-				item.Kind = "Export"
+				item.Kind = pkg.Export
 				item.Name = b.Local
-				item.Binding.LocalName = ""
+				item.LocalName = ""
 				if b.Form != FormWildcard {
-					item.Binding.ExportedName = b.Local
+					item.ExportedName = b.Local
 				}
 			}
 			out = append(out, item)
@@ -108,21 +108,38 @@ func ModuleItems(f Facts) []ModuleItem {
 		if owner >= 0 && f.Declarations[owner].Span == e.Span {
 			owner = f.Declarations[owner].Parent
 		}
-		out = append(out, ModuleItem{Ref: ExportItemRef(f.Path, i), Kind: "Export", Name: e.Name, Span: e.Span, NameSpan: e.NameSpan,
-			Binding: ModuleBinding{LocalName: e.Local, ExportedName: e.Name, Form: e.Form, TypeOnly: e.TypeOnly}, Site: ImportSite{Import: -1, Binding: -1}, Owner: owner})
+		out = append(out, ModuleItem{Ref: ExportItemRef(f.Path, i), Kind: pkg.Export, Name: e.Name, Span: e.Span, NameSpan: e.NameSpan,
+			ModuleBinding: &ModuleBinding{Site: ImportSite{Import: -1, Binding: -1}, LocalName: e.Local, ExportedName: e.Name, Form: e.Form, TypeOnly: e.TypeOnly}, Owner: owner})
 	}
 	return out
 }
 
-// DeclareModuleItems gives each solve its own binding slots. A newly
-// admitted provider can change an import in a previously declared file.
-func (x *Index) DeclareModuleItems(ctx context.Context, names []string) error {
-	for _, p := range names {
+// +spec=Each source item has a fixed occurrence and each export has an
+// owner even when its module or local target has not been resolved.
+// +link=component://docs/ir/README.md#导入完整性
+func (x *Index) declareModuleItems(ctx context.Context, f Facts) error {
+	items := ModuleItems(f)
+	if len(items) == 0 {
+		return nil
+	}
+	x.ModuleItems[f.Path] = items
+	for _, item := range items {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		x.addModuleItems(x.Files[p])
-		x.attachExports(x.Files[p])
+		e := Node{Node: item.Ref.Node(), NodeKind: item.Kind, Name: item.Name, Language: f.Language, Location: &SourceLocation{Path: f.Path, Span: item.Span}, Binding: item.ModuleBinding}
+		if item.NameSpan.End > item.NameSpan.Start {
+			e.NameLocation = &SourceLocation{Path: f.Path, Span: item.NameSpan}
+		}
+		x.RegisterNode(e)
+		owner := SourceRef(f.Path, item.Owner)
+		x.Add(Edge{Edge: item.Ref.To(owner), RelationKind: pkg.OccursIn, Confidence: Exact, Basis: "source_module_item", Path: f.Path, Span: item.Span})
+		if item.Kind == pkg.Export {
+			if root, ok := x.Roots[f.Path]; ok && item.Owner < 0 {
+				owner = root
+			}
+			x.Add(Edge{Edge: owner.To(item.Ref), RelationKind: pkg.Exports, Confidence: Exact, Basis: "source_export", Path: f.Path, Span: item.Span})
+		}
 		if err := x.Err(); err != nil {
 			return err
 		}
@@ -130,46 +147,41 @@ func (x *Index) DeclareModuleItems(ctx context.Context, names []string) error {
 	return nil
 }
 
-func (x *Index) addModuleItems(f Facts) {
-	x.ModuleItems[f.Path] = ModuleItems(f)
-	if len(f.Imports) > 0 {
+// PrepareImports gives each solve a fresh decision per import statement.
+// Only imports and re-exports borrow a decision. Local exports stay shared.
+// +link=component://docs/ir/README.md#导入完整性
+func (x *Index) PrepareImports(ctx context.Context) error {
+	for path, items := range x.ModuleItems {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		imports := x.Files[path].Imports
+		if len(imports) == 0 {
+			continue
+		}
 		if x.imports == nil {
 			x.imports = make(map[string][]moduleResolution)
 		}
-		rows := make([]moduleResolution, len(f.Imports))
-		for i, imp := range f.Imports {
+		rows := make([]moduleResolution, len(imports))
+		for i, imp := range imports {
 			rows[i] = moduleResolution{Reference: imp.Path, Span: imp.Span}
 		}
-		x.imports[f.Path] = rows
+		x.imports[path] = rows
+		for _, item := range items {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if item.Site.Import < 0 {
+				continue
+			}
+			binding := *item.ModuleBinding
+			binding.module = &rows[item.Site.Import]
+			n := x.Nodes[item.Ref]
+			n.Binding = &binding
+			x.Nodes[item.Ref] = n
+		}
 	}
-	for _, item := range x.ModuleItems[f.Path] {
-		binding := item.Binding
-		binding.Site = item.Site
-		if item.Site.Import >= 0 {
-			binding.module = &x.imports[f.Path][item.Site.Import]
-		}
-		e := Node{Node: item.Ref.Node(), NodeKind: item.Kind, Name: item.Name, Language: f.Language, Location: &SourceLocation{Path: f.Path, Span: item.Span}, Binding: &binding}
-		if item.NameSpan.End > item.NameSpan.Start {
-			e.NameLocation = &SourceLocation{Path: f.Path, Span: item.NameSpan}
-		}
-		x.RegisterNode(e)
-		x.Add(Edge{Edge: item.Ref.To(SourceRef(f.Path, item.Owner)), RelationKind: "occurs_in", Confidence: Exact, Basis: "source_module_item", Path: f.Path, Span: item.Span})
-	}
-}
-func (x *Index) attachExports(f Facts) {
-	for _, item := range x.ModuleItems[f.Path] {
-		if item.Kind != "Export" {
-			continue
-		}
-		owner := x.Roots[f.Path]
-		if item.Owner >= 0 {
-			owner = DeclarationRef(f.Path, item.Owner)
-		}
-		if owner == (Ref{}) {
-			owner = DocumentRef(f.Path)
-		}
-		x.Add(Edge{Edge: owner.To(item.Ref), RelationKind: "exports", Confidence: Exact, Basis: "source_export", Path: f.Path, Span: item.Span})
-	}
+	return nil
 }
 
 // LocalImport identifies the source item for an inline import or a visible

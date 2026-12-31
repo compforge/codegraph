@@ -156,8 +156,8 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 	imp := f.Imports[item.Site.Import]
 	paths := b.namespaces.ModulePaths(f, imp)
 	confidence := b.namespaces.ImportConfidence(f, imp, len(paths))
-	bound := ir.BoundImport{TypeOnly: item.Binding.TypeOnly}
-	if item.Binding.Form == ir.FormNamespace {
+	bound := ir.BoundImport{TypeOnly: item.TypeOnly}
+	if item.Form == ir.FormNamespace {
 		bound.Namespace = &ir.NamespaceImport{Confidence: confidence}
 		// Python import a.b loads a.b but binds a. The loaded module
 		// proves neither the identity of a nor the members of a.
@@ -182,7 +182,7 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 	}
 	var binding *ir.ExportBinding
 	if len(paths) == 1 {
-		binding = b.namespaces.Exports[ir.ExportKey{Path: paths[0], Name: item.Binding.ImportedName}]
+		binding = b.namespaces.Exports[ir.ExportKey{Path: paths[0], Name: item.ImportedName}]
 		if binding != nil {
 			// Enforce the original lookup width even on a reused projection.
 			width := max(len(binding.Declarations), len(binding.Items), len(binding.Types), len(binding.QueriedValues))
@@ -196,7 +196,7 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 		}
 	} else if len(paths) > 1 {
 		var err error
-		bound.Targets, err = b.mergeImports(paths, confidence, item.Binding)
+		bound.Targets, err = b.mergeImports(paths, confidence, item.ModuleBinding)
 		if err != nil {
 			return bound, err
 		}
@@ -222,7 +222,7 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 }
 
 // Multiple source modules require fresh deduplication across the full set.
-func (b moduleBinder) mergeImports(paths []string, confidence ir.Confidence, binding ir.ModuleBinding) (*ir.BindingTargets, error) {
+func (b moduleBinder) mergeImports(paths []string, confidence ir.Confidence, binding *ir.ModuleBinding) (*ir.BindingTargets, error) {
 	var merged ir.BindingTargets
 	for _, view := range []struct {
 		space lookupSpace
@@ -266,7 +266,7 @@ func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, error) {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
-		if item.Site.Binding < 0 || item.Binding.Form == ir.FormWildcard || b.namespaces.Resolution.ExternalImport(f.Path, item.Site.Import) {
+		if item.Site.Binding < 0 || item.Form == ir.FormWildcard || b.namespaces.Resolution.ExternalImport(f.Path, item.Site.Import) {
 			continue
 		}
 		bound, err := b.bindImport(f, item)
