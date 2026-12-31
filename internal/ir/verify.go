@@ -78,6 +78,9 @@ func (x *Index) verifyUse(f *Facts, u *Use) error {
 	if !u.validSyntax(f) || u.Owner < -1 || u.Owner >= len(f.Declarations) {
 		return fmt.Errorf("invalid syntax or owner %d", u.Owner)
 	}
+	if u.Qualifier != nil && (u.Form != pkg.Calls || u.Direct != nil || f.Calls[u.Ordinal].Receiver == "" || !x.namespaceImport(f.Path, *u.Qualifier)) {
+		return fmt.Errorf("invalid namespace qualifier %+v", *u.Qualifier)
+	}
 	if u.Direct != nil {
 		if _, ok := x.Nodes[*u.Direct]; !ok {
 			return fmt.Errorf("unregistered direct binding %+v", *u.Direct)

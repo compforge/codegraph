@@ -58,8 +58,9 @@ func (g *Graph) CallUse(s *CallSite, direct *Ref) (Use, string) {
 		g.EvaluateCall(s)
 	}
 	u := Use{
-		UseSite:  UseSite{Form: pkg.Calls, Ordinal: s.Ordinal, Owner: s.Owner, Direct: direct},
-		Bindings: s.Targets,
+		UseSite:   UseSite{Form: pkg.Calls, Ordinal: s.Ordinal, Owner: s.Owner, Direct: direct},
+		Bindings:  s.Targets,
+		Qualifier: s.Qualifier,
 	}
 	origin, status := pkg.OriginUnknown, pkg.StatusUnresolved
 	if s.Origin.OutsideRepository() {

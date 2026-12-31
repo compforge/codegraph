@@ -75,6 +75,11 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 			if recv, ok := n.X.(*ast.Ident); ok {
 				receivers[n.Sel] = recv.Name
 				if recv.Obj == nil {
+					// The checker identifies package names at the qualifier token.
+					if f.MemberReceivers == nil {
+						f.MemberReceivers = make(map[Span]Span)
+					}
+					f.MemberReceivers[assignments.at(n.Sel)] = assignments.at(recv)
 					return true
 				}
 			}

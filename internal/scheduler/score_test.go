@@ -93,13 +93,30 @@ func TestCalleeImportPriority(t *testing.T) {
 	if got := q.Pending(); !slices.Equal(got, []string{"extra", "config", "z.js", "z.ts", "local"}) {
 		t.Fatal(got)
 	}
-	if got := q.candidates["z.ts"].missingVotes; got != 2 {
-		t.Fatalf("repeated import counted %d votes", got)
+	if got := q.candidates["z.ts"].score; got != 6 {
+		t.Fatalf("repeated import score = %d, want 6", got)
 	}
 	q.reserve(1)
 	feedback.CalleeImports = nil
 	q.commit(feedback)
 	if got := q.Pending(); !slices.Equal(got, []string{"config", "local", "z.js", "z.ts"}) {
+		t.Fatal(got)
+	}
+}
+
+// +case=After reading the manifest a new wave can score the import, even
+// though its candidates were unknown at the previous publication.
+// +link=component://docs/engine.md#按声明查找直接调用
+func TestCalleeAfterManifest(t *testing.T) {
+	q := newQueue([]string{"main.go"}, func(string) bool { return true })
+	q.reserve(1)
+	q.Propose(Proposal{Path: "go.mod", Manifest: true})
+	site := Site{Path: "main.go", Start: 10}
+	q.commit(Feedback{CalleeImports: map[Site]bool{site: true}})
+	q.reserve(2)
+	q.Propose(Proposal{Path: "init.go", Import: Site{Path: "main.go", Start: 5}})
+	q.Propose(Proposal{Path: "store.go", Import: site})
+	if got := q.reserve(2); !slices.Equal(got, []string{"store.go"}) {
 		t.Fatal(got)
 	}
 }

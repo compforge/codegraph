@@ -69,14 +69,21 @@ func (r *Result) MissingCalleeImports(caller Ref) iter.Seq2[string, int] {
 		uses := r.Uses[caller.Path]
 		for i := range uses {
 			u := &uses[i]
-			if u.Owner != caller.Declaration || u.Form != pkg.Calls || u.Direct == nil {
+			if u.Owner != caller.Declaration || u.Form != pkg.Calls {
+				continue
+			}
+			item := u.Direct
+			if item == nil {
+				item = u.Qualifier
+			}
+			if item == nil {
 				continue
 			}
 			// A call target is required at O1 for both supported call query levels.
 			if u.gap(graph.GapContext{Through: graph.O1}).Kind != MissingTarget {
 				continue
 			}
-			b := r.Index.Nodes[*u.Direct].Binding
+			b := r.Index.Nodes[*item].Binding
 			if b != nil && b.ModuleStatus() == ModuleMissing && !yield(caller.Path, b.module.Span.Start) {
 				return
 			}

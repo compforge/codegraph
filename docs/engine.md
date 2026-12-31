@@ -161,7 +161,10 @@ Compiler 更新导入项共享的[模块解析状态](ir/README.md#导入完整�
 - [Scheduler](../internal/scheduler/score.go) 通过 [`Result.MissingModules()`](../internal/ir/resolution.go) 读取缺少静态模块目标的文档路径和字节偏移。一次导入可以对应多个候选文档，每个候选从该位置获得一票模块缺口权重。对 `Callees` 请求，若该位置也对应目标声明的[直接调用缺口](#按声明查找直接调用)，再加一票。
 
 发布成功且起点校验通过后，[Evaluator](../internal/engine/evaluator.go) 才把查询交给 `Schedule.Commit`。
-Scheduler 只在这次调用中按导入位置索引待选文档，随后保留每个候选的加票数，供反向扫描重排。
+Scheduler 在提交时按导入位置索引待选文档，记录普通模块缺口的加票数。
+`Callees` 还保留本轮关联目标缺口的导入位置，供同一批后续发现的候选计票。
+例如[这个 Go 包](../tests/cases/testdata/go/calls/package-callees/)要读完 `go.mod` 才能列出 `store` 下的文档。
+此时可以直接用上一轮的导入位置为候选加票，无需保留编译图或额外编译。
 下一次成功提交时重新计票，已解决的缺口不再加票。编译、发布或起点校验失败时，上一批的调度进度保持不变。
 
 | 阶段 | 依据与动作 |
@@ -197,9 +200,11 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
    同一 Session 的不同目标各自计算需求，缓存只保存完整的单文件事实。
 
 每批编译后，[MissingCalleeImports](../internal/ir/resolution.go) 检查目标声明自身的 `calls` 使用位置。
-当调用存在 `missing_target`，且 `Use.Direct` 指向的导入仍有 `missing_module` 时，Engine 将导入语句的位置交给 Scheduler。
+当调用存在 `missing_target`，且关联的导入仍有 `missing_module` 时，Engine 将导入语句的位置交给 Scheduler。
+`save()` 可以通过 `Use.Direct` 找到直接导入项。`store.save()` 可以通过 [`Use.Qualifier`](ir/README.md#共享分析进展) 找到限定符绑定的包或命名空间。
+局部同名变量、普通导入对象的方法和计算得到的接收者都不能提供这份限定符证据。
 同一条语句引入多个名称或被多次调用，都只增加一票。已解析的调用、动态调用、外部依赖和只有导出名缺失的导入不会获得这一票。
-缺少直接导入证据时，沿用普通导入评分。
+缺少这两种导入证据时，沿用普通导入评分。
 
 例如[导入别名案例](../tests/cases/testdata/typescript/calls/callee-imports/)中，查询 `create` 时，`storage.ts` 和 `init.ts` 都能补齐静态模块。
 只有 `storage.ts` 还关联 `store()` 的目标缺口。若预算只够再读一个文档，[部分结果](../internal/engine/callees_test.go)便能包含调用边，

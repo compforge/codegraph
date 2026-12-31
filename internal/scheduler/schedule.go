@@ -120,7 +120,7 @@ func (s *Schedule) FinalBatch() bool {
 	return !s.scanning && (s.staged == s.Len() || s.staged == s.remaining)
 }
 
-// Commit borrows import and direct call feedback only during ranking.
+// Commit replaces the last publication's call sites and consumes module feedback.
 // Only pending proposals can gain priority. No site can add a document.
 func (s *Schedule) Commit(feedback Feedback) {
 	n := s.commit(feedback)

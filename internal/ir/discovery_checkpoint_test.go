@@ -24,6 +24,7 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 		"duplicate":           func(_ *graphRecord, d *fileInputRecord) { d.Calls[1].Ordinal = 0 },
 		"ordinal":             func(_ *graphRecord, d *fileInputRecord) { d.Calls[1].Ordinal = 2 },
 		"callee":              func(_ *graphRecord, d *fileInputRecord) { d.Calls[1].NameSpan = d.Calls[0].NameSpan },
+		"call qualifier":      func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Qualifier = &target },
 		"call owner":          func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Owner = -2 },
 		"call origin":         func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Origin = "bogus" },
 		"admission":           func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Excluded = true },

@@ -383,6 +383,9 @@ Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver]
 例如内建属性可读并不保证可调用。结果按文档写入 `CallSite.Origin` 和 [DiscoveryInputs](../../internal/ir/discovery.go)，
 分别沿用调用表和引用表的原始序号。引用是否参与发现由局部归属、成员省略和计划共同决定。
 此时到达定义已经就绪，可以为显式继承子句补齐直接导入项，并按调用或引用序号保留唯一可见的导入项及失败原因。
+对成员调用，[`CallQualifier`](../../internal/ir/module_items.go) 在接收者位置查找值空间内可见的命名空间导入。
+`CallSite.Qualifier` 随检查点保存，调用发现完成后交给 [`Use.Qualifier`](../ir/README.md#共享分析进展)。
+后续调度可以复用这个导入项，无需重新查询词法作用域。
 [DiscoverUses](../../internal/compiler/analysis/dependency/discovery.go) 将 `CallSite.Targets` 直接交给 `Use.Bindings`。
 处理同一文档中的名称引用时，仍要检查实际调用的目标，才能判断是否保留独立的读取关系和诊断。
 该文档处理完成后释放调用表和发现输入。之后从 `Use` 读取调用证据，词法导航仍可读取 `Result.Bindings`。

@@ -45,6 +45,7 @@ type Use struct {
 	pkg.Resolution
 	UseSite
 	Bindings      []UseBinding
+	Qualifier     *Ref // A call's namespace import. Only Direct supplies a navigation target.
 	CrossDocument bool // At least one candidate belongs to another document.
 	GapID         int  // One-based index into Graph.Gaps, zero when this use emitted no gap.
 }

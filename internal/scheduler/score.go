@@ -14,6 +14,7 @@ type Site struct {
 
 // Feedback describes one successful compilation. CalleeImports is the
 // subset of missing module sites used by direct calls in the query root.
+// Commit takes ownership of this small set and only borrows MissingModules.
 type Feedback struct {
 	MissingModules iter.Seq2[string, int]
 	CalleeImports  map[Site]bool
@@ -30,6 +31,7 @@ type candidate struct {
 // proposals and consume each matching site once, including package fan-out.
 // +link=component://docs/engine.md#根据导入事实调度
 func (q *queue) scoreImports(feedback Feedback) {
+	q.calleeImports = feedback.CalleeImports
 	bySite := make(map[Site][]*candidate)
 	for _, name := range q.pending[q.roots:] {
 		c := q.candidates[name]
@@ -38,6 +40,9 @@ func (q *queue) scoreImports(feedback Feedback) {
 			continue
 		}
 		for site := range c.imports {
+			if q.calleeImports[site] {
+				continue // Count both votes together when ranking.
+			}
 			bySite[site] = append(bySite[site], c)
 		}
 	}
@@ -46,12 +51,8 @@ func (q *queue) scoreImports(feedback Feedback) {
 	}
 	for path, start := range feedback.MissingModules {
 		site := Site{Path: path, Start: start}
-		votes := 1
-		if feedback.CalleeImports[site] {
-			votes++
-		}
 		for _, c := range bySite[site] {
-			c.missingVotes += votes
+			c.missingVotes++
 		}
 		delete(bySite, site)
 		if len(bySite) == 0 {
@@ -71,7 +72,7 @@ func (q *queue) rank() {
 	}
 	for _, name := range names {
 		c := q.candidates[name]
-		c.score = c.priority()
+		c.score = c.priority(q.calleeImports)
 	}
 	slices.SortFunc(names, func(a, b string) int {
 		x, y := q.candidates[a], q.candidates[b]
@@ -85,10 +86,17 @@ func (q *queue) rank() {
 	})
 }
 
-func (c *candidate) priority() int {
+func (c *candidate) priority(callees map[Site]bool) int {
 	// Each distinct site contributes once, with an extra vote for a
 	// missing module and one more for a missing direct callee.
 	votes := len(c.imports) + c.missingVotes
+	if len(callees) != 0 {
+		for site := range c.imports {
+			if callees[site] {
+				votes += 2
+			}
+		}
+	}
 	if c.dependent {
 		votes++
 	}
