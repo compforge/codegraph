@@ -1,87 +1,116 @@
 package golang
 
 import (
-	"context"
 	"iter"
 	"slices"
 	"strings"
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
-	"github.com/compforge/codegraph/pkg/resource"
 )
 
-// packageIndex borrows the semantic graph after Go import binding. Later
-// passes can append unrelated edges without moving the original edge IDs.
+type packageView struct {
+	root  Ref
+	tests bool
+}
+
+// Package membership and imports are fixed before receiver binding. Cache
+// only Go file visibility and alias resolution for this checker.
 // +link=component://docs/frontend/go.md#声明与组织
 type packageIndex struct {
 	*ir.Graph
-	contributions map[Ref][]int
-	imports       map[Ref][]int
-	byFile        map[string]map[string][]string
+	byView map[packageView][]string
+	byFile map[string]map[string][]string
 }
 
-var (
-	_ resource.Analyzer = (*packageIndex)(nil)
-	_ resource.Resource = (*packageIndex)(nil)
-)
+func (x *packageIndex) Release() { *x = packageIndex{} }
 
-// +spec=Only declarations of package roots and imports from source items
-// feed package lookup. Package files follow path order regardless of
-// admission order. Parallel import sites retain their original edge IDs.
+// +spec=The SDK and fallback lookup borrow the same path-ordered files.
+// Only tests in the package can see its test declarations.
 // +link=component://docs/frontend/go.md#声明与组织
-func (x *packageIndex) Analyze(ctx context.Context) error {
-	if err := ctx.Err(); err != nil || x.contributions != nil {
-		return err
+func (x *packageIndex) packageFiles(view packageView) []string {
+	if paths, ok := x.byView[view]; ok {
+		return paths
 	}
-	contributions := make(map[Ref][]int)
-	imports := make(map[Ref][]int)
-	for id := range x.Edges {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	var paths []string
+	for id := range x.Topology().Incoming(view.root) {
 		e := &x.Edges[id]
-		switch e.RelationKind {
-		case pkg.Declares:
-			if !e.Source.IsDocument() || x.Roots[e.Path] != e.Target || x.Files[e.Path].Language != "go" {
-				continue
-			}
-			contributions[e.Target] = append(contributions[e.Target], id)
-		case pkg.Imports:
-			if e.Source.IsDocument() || x.Files[e.Path].Language != "go" {
-				continue
-			}
-			imports[e.Source] = append(imports[e.Source], id)
+		if e.RelationKind != pkg.Declares || !e.Source.IsDocument() || x.Roots[e.Path] != view.root || x.Files[e.Path].Language != "go" {
+			continue
+		}
+		if view.tests || !strings.HasSuffix(e.Path, "_test.go") {
+			paths = append(paths, e.Path)
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return err
+	slices.Sort(paths)
+	if x.byView == nil {
+		x.byView = make(map[packageView][]string)
 	}
-	for _, ids := range contributions {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		slices.SortFunc(ids, func(a, b int) int { return strings.Compare(x.Edges[a].Path, x.Edges[b].Path) })
-	}
-	x.contributions, x.imports = contributions, imports
-	return nil
+	x.byView[view] = paths
+	return paths
 }
 
-func (x *packageIndex) Release() {
-	x.contributions, x.imports, x.byFile = nil, nil, nil
+func (x *packageIndex) ScopeFiles(f ir.Facts) []string {
+	root, ok := x.Roots[f.Path]
+	if !ok {
+		return []string{f.Path}
+	}
+	return x.packageFiles(packageView{root: root, tests: strings.HasSuffix(f.Path, "_test.go")})
 }
 
-// The checker and fallback lookup must see the same package files.
-func (x *packageIndex) packageFiles(view packageView) iter.Seq[string] {
-	return func(yield func(string) bool) {
-		for _, id := range x.contributions[view.root] {
-			path := x.Edges[id].Path
-			if !view.tests && strings.HasSuffix(path, "_test.go") {
-				continue
-			}
-			if !yield(path) {
+// +spec=Follow imports from the source item only. Document imports and
+// aliases are separate edges. Parallel sites still count independently.
+// +link=component://docs/frontend/go.md#声明与组织
+func (x *packageIndex) importTargets(path string, ordinal int) iter.Seq[Ref] {
+	return func(yield func(Ref) bool) {
+		for id := range x.Topology().Outgoing(ir.ImportItemRef(path, ordinal, -1)) {
+			e := &x.Edges[id]
+			if e.RelationKind == pkg.Imports && x.Files[e.Path].Language == "go" && !yield(e.Target) {
 				return
 			}
 		}
 	}
+}
+
+// go/types needs one unambiguous package. A gitlink is also an import
+// target and must participate in the uniqueness check.
+func (x *packageIndex) importedPackage(path string, ordinal int) (Ref, bool) {
+	var root Ref
+	found := false
+	for target := range x.importTargets(path, ordinal) {
+		if found || x.Nodes[target].NodeKind != pkg.Package {
+			return Ref{}, false
+		}
+		root, found = target, true
+	}
+	return root, found
+}
+
+// +spec=Only the imports pass resolves directories. Later passes follow bound package identities.
+// +link=component://docs/compiler/README.md
+func (x *packageIndex) importedFiles(f ir.Facts) map[string][]string {
+	if imports, ok := x.byFile[f.Path]; ok {
+		return imports
+	}
+	if x.byFile == nil {
+		x.byFile = make(map[string]map[string][]string)
+	}
+	imports := map[string][]string{}
+	for i, imp := range f.Imports {
+		for target := range x.importTargets(f.Path, i) {
+			if x.Nodes[target].NodeKind != pkg.Package {
+				continue
+			}
+			alias := imp.Alias
+			if alias == "" {
+				alias = x.Nodes[target].Name
+			}
+			paths := x.packageFiles(packageView{root: target})
+			if len(paths) > 0 {
+				imports[alias] = append(imports[alias], paths...)
+			}
+		}
+	}
+	x.byFile[f.Path] = imports
+	return imports
 }

@@ -46,6 +46,8 @@ type inferenceState struct {
 
 func (s *inferenceState) Release() { *s = inferenceState{} }
 
+// The checker drops its private views. The graph owns topology through call resolution.
+// +link=component://docs/resource.md#图视图与邻接索引
 func (c *checker) Release() {
 	if c.index != nil {
 		c.index.Release()
@@ -81,16 +83,10 @@ next:
 	return common
 }
 
-type packageView struct {
-	root  Ref
-	tests bool
-}
-
 // Receiver binding is the first pass that needs SDK data.
 // +link=component://docs/resource.md#计算与释放契约
 func (c *checker) init(ctx context.Context, g *ir.Graph) error {
-	packages := &packageIndex{Graph: g}
-	if err := packages.Analyze(ctx); err != nil {
+	if err := g.Topology().Analyze(ctx); err != nil {
 		return err
 	}
 	*c = checker{
@@ -103,7 +99,7 @@ func (c *checker) init(ctx context.Context, g *ir.Graph) error {
 			uses:      map[ir.SourceLocation]types.Object{},
 		},
 		ctx:             ctx,
-		index:           packages,
+		index:           &packageIndex{Graph: g},
 		fset:            token.NewFileSet(),
 		decls:           map[token.Pos]Ref{},
 		selected:        map[ir.SourceLocation]*types.Selection{},
@@ -498,7 +494,7 @@ func (c *packageLoader) check(view packageView) *types.Package {
 	c.packages[view] = nil
 	var files []*ast.File
 	imports := packageImports{loader: c, roots: map[string]Ref{}}
-	for path := range c.index.packageFiles(view) {
+	for _, path := range c.index.packageFiles(view) {
 		if c.ctx.Err() != nil {
 			return nil
 		}
@@ -509,12 +505,7 @@ func (c *packageLoader) check(view packageView) *types.Package {
 		}
 		files = append(files, file)
 		for i, imp := range f.Imports {
-			ids := c.index.imports[ir.ImportItemRef(f.Path, i, -1)]
-			if len(ids) != 1 {
-				continue
-			}
-			target := c.index.Edges[ids[0]].Target
-			if c.index.Nodes[target].NodeKind == "Package" {
+			if target, ok := c.index.importedPackage(f.Path, i); ok {
 				imports.roots[imp.Path] = target
 			}
 		}

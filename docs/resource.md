@@ -144,15 +144,16 @@ Go 和 ECMAScript 前端在遍历语法树时收集位置，再按数量分配�
 GoGraph v0.19.0 的 `InNeighbours` 返回去重后的前驱并排除自身。为了逐条取回原边序号，
 基准使用正反两份 `AdjList`，将序号存入每条边的权重槽。这个比较只适用于需要逐条反查证据的场景。
 
-有特殊筛选或排序规则的组件可以保留自己的临时索引。
-例如 [Go 包索引](../internal/frontend/golang/package_index.go)沿 `declares` 入边查包的源码文件，沿导入项的 `imports` 出边查目标。
-索引只保存原边下标。Go checker 在接收者绑定时准备它，在调用准备结束时连同按文件缓存的导入结果一起释放。
-O0、仅含其他语言的分析和调用解析前的检查点恢复都跳过这一步。
+[Go checker](../internal/frontend/golang/checker.go) 在接收者绑定时准备双向索引。
+[包查询](../internal/frontend/golang/package_index.go)读取包根的 `declares` 入边和导入项的 `imports` 出边。
+Go 只缓存按测试可见性和路径顺序整理的文件列表，以及每份文档的导入别名查找结果。
+调用准备结束或提前退出时，checker 释放这些缓存。共享拓扑仍由 `ir.Graph` 持有。
+O0、仅含其他语言的分析和调用解析前的检查点恢复都跳过 Go checker 初始化。
 
-[类型层次](../internal/ir/hierarchy.go)遇到显式绑定的 `extends` 或 `implements` 时准备共享出边索引。
-成员查找与泛型基类路径沿显式 `extends` 出边遍历，
-前驱和歧义标记只属于本次查询。存在外部声明模型时，传播过程临时建立入边索引，从基类找到派生类，
-只沿唯一的 `extends` 子句传播。传播结束即丢弃临时入边索引。已有的共享入边索引可以直接复用。调用解析结束后释放共享拓扑索引。
+[类型层次](../internal/ir/hierarchy.go)遇到显式绑定的 `extends` 或 `implements` 时复用已有拓扑，缺少出边索引时才建立。
+成员查找与泛型基类路径沿显式 `extends` 出边遍历，前驱和歧义标记只属于本次查询。
+外部声明模型沿入边从基类找到派生类，只沿唯一的 `extends` 子句传播。
+若共享入边索引尚未建立，传播过程临时构建一份，用完即弃。调用解析结束后，`Graph.FinishResolution` 释放共享拓扑索引。
 
 [Selection](../internal/backend/selection/selection.go) 在启用 [Dependency bridge](admission.md#dependency-bridge-规则) 时，
 先确定局部初始化依赖归属，再为可达性分析投影边。每条投影边只记录两个节点序号和原始边下标，源码位置和证据仍由 `EmitIndex` 持有。

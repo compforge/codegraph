@@ -177,12 +177,12 @@ func TestCheckerStartsAtReceiverBinding(t *testing.T) {
 	if err := c.bindReceivers(t.Context(), g, g.Scope.Names, 10); err != nil {
 		t.Fatal(err)
 	}
-	if c.fset == nil || c.packages == nil || c.index == nil || c.index.Graph != g || c.index.contributions == nil {
+	if c.fset == nil || c.packages == nil || c.index == nil || c.index.Graph != g || c.index.byView == nil {
 		t.Fatal("missing checker at receiver binding")
 	}
 	index := c.index
 	unit.State.Release()
-	if index.contributions != nil || index.imports != nil {
+	if index.byView != nil || index.byFile != nil || index.Graph != nil {
 		t.Fatal("retained package lookup on early exit")
 	}
 	if c.fset != nil || c.packages != nil || c.index != nil {

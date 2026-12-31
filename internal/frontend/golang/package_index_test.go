@@ -3,6 +3,7 @@ package golang
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -19,7 +20,7 @@ func TestPackageIndex(t *testing.T) {
 	const test = "lib/base_test.go"
 	const other = "other.ts"
 	x := ir.NewSources(ir.NewAnalysisScope(map[string]ir.Facts{
-		app:   {Path: app, Language: "go", Imports: []ir.Import{{Alias: "l"}}},
+		app:   {Path: app, Language: "go", Imports: []ir.Import{{Alias: "l"}, {}, {Alias: "ambiguous"}}},
 		lib:   {Path: lib, Language: "go"},
 		test:  {Path: test, Language: "go"},
 		other: {Path: other, Language: "typescript"},
@@ -44,18 +45,40 @@ func TestPackageIndex(t *testing.T) {
 	add(app, pkg.Imports, item, root, 5)
 	add(other, pkg.Imports, ir.ImportItemRef(other, 0, -1), foreign, 6)
 	add(app, pkg.Imports, item, root, 7)
-	idx := &packageIndex{Graph: x}
+	// Other edges at the same endpoints cannot supply another package.
+	add(lib, pkg.Contains, ir.DocumentRef(lib), root, 8)
+	add(other, pkg.Declares, ir.DocumentRef(other), root, 9)
+	single := ir.ImportItemRef(app, 1, -1)
+	add(app, pkg.Imports, single, root, 10)
+	add(app, pkg.Aliases, single, root, 10)
+	mixed := ir.ImportItemRef(app, 2, -1)
+	add(app, pkg.Imports, mixed, root, 11)
+	add(app, pkg.Imports, mixed, ir.DocumentRef("vendor"), 11)
+	var c checker
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	for range 2 {
-		if err := idx.Analyze(ctx); !errors.Is(err, context.Canceled) || idx.imports != nil || idx.contributions != nil {
+		if err := c.init(ctx, x); !errors.Is(err, context.Canceled) || c.index != nil {
 			t.Fatal("canceled", err)
 		}
-		if err := idx.Analyze(t.Context()); err != nil {
+		if err := c.init(t.Context(), x); err != nil {
 			t.Fatal(err)
 		}
-		if len(idx.contributions) != 1 || len(idx.imports) != 1 || !slices.Equal(idx.imports[item], []int{5, 7}) {
-			t.Fatal(idx.contributions, idx.imports)
+		idx := c.index
+		if got := slices.Collect(idx.importTargets(app, 0)); !slices.Equal(got, []Ref{root, root}) {
+			t.Fatal(got)
+		}
+		if _, ok := idx.importedPackage(app, 0); ok {
+			t.Fatal("parallel import sites supplied a unique package")
+		}
+		if target, ok := idx.importedPackage(app, 1); !ok || target != root {
+			t.Fatal("package alias hid the import", target, ok)
+		}
+		if _, ok := idx.importedPackage(app, 2); ok {
+			t.Fatal("ignored a second target at a gitlink boundary")
+		}
+		if got := slices.Collect(idx.importTargets(other, 0)); len(got) != 0 {
+			t.Fatal(got)
 		}
 		if got := idx.ScopeFiles(x.Files[lib]); !slices.Equal(got, []string{lib}) {
 			t.Fatal(got)
@@ -63,20 +86,53 @@ func TestPackageIndex(t *testing.T) {
 		if got := idx.ScopeFiles(x.Files[test]); !slices.Equal(got, []string{lib, test}) {
 			t.Fatal(got)
 		}
-		if got := idx.importedFiles(x.Files[app])["l"]; !slices.Equal(got, []string{lib, lib}) {
-			t.Fatal(got)
+		want := map[string][]string{"l": {lib, lib}, "lib": {lib}, "ambiguous": {lib}}
+		if got := idx.importedFiles(x.Files[app]); !reflect.DeepEqual(got, want) {
+			t.Fatalf("imports = %v, want %v", got, want)
 		}
-		first := &idx.imports[item][0]
-		if err := idx.Analyze(t.Context()); err != nil || first != &idx.imports[item][0] {
-			t.Fatal("cache miss", err)
+		c.Release()
+		c.Release()
+		if c.index != nil || idx.byView != nil || idx.byFile != nil {
+			t.Fatal("retained Go package views")
 		}
-		if err := idx.Analyze(ctx); !errors.Is(err, context.Canceled) {
-			t.Fatal(err)
+	}
+}
+
+// +case=Receiver binding prepares topology before the embedded interface
+// is bound. Releasing the Go checker leaves that same index for the compiler.
+// +link=component://docs/resource.md#图视图与邻接索引
+func TestPackageTopologyLifetime(t *testing.T) {
+	ctx := t.Context()
+	c, view := testChecker(t, map[string]string{
+		"a.go": "package p; type Reader interface { Read() }",
+		"b.go": "package p; type Stream interface { Reader }",
+	})
+	g := c.index.Graph
+	g.BeginAnalysis(ir.Limits{})
+	if c.loader().check(view) == nil {
+		t.Fatal("missing package")
+	}
+	if err := c.bindHeritage(ctx, g, g.Scope.Names, 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.IndexHierarchy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	index := g.Index
+	c.Release()
+	if !reflect.DeepEqual(index, g.Index) {
+		t.Fatal("checker released shared graph state")
+	}
+	base := ir.DeclarationRef("a.go", 0)
+	child := ir.DeclarationRef("b.go", 0)
+	var clauses []int
+	for id, edge := range g.Resolution.Hierarchy.Clauses(child) {
+		if edge.Target != base || edge.RelationKind != pkg.Extends {
+			t.Fatalf("unexpected base: %+v", edge)
 		}
-		idx.Release()
-		idx.Release()
-		if idx.byFile != nil || idx.contributions != nil || idx.imports != nil {
-			t.Fatal("retained package state")
-		}
+		clauses = append(clauses, id)
+	}
+	if len(clauses) != 1 || !slices.Contains(slices.Collect(g.Topology().Incoming(base)), clauses[0]) {
+		t.Fatalf("missing shared embedding edge: %v", clauses)
 	}
 }
