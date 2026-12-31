@@ -135,10 +135,15 @@ Go 和 ECMAScript 前端在遍历语法树时收集位置，再按数量分配�
 对象自带键时可以实现 `graph.Node`，它复用 `identity.Keyed`。基本块由容器赋予下标，块本身无需保存编号。
 需要读取端点的算法可以约束边实现 `graph.Edge`。边的语义、权重、证据仍由具体视图提供。
 
-`Graph.Topology()` 读取 `Result` 的节点和源码边。求解期间，`Index` 为相连的节点分配局部序号，
-每个方向按原边序号记录下一条边及对端节点。追加边时只更新已准备的方向，补充证据时邻接关系保持不变。
-`Analyze(ctx)` 准备双向索引，`Release()` 释放索引后仍可扫描边表。新批次按需重建，避免共享可变的邻接关系。
-物理归属由 `PhysicalParent` 保存，发布视图将它与源码边一起提供给 Backend。
+`Graph.Topology()` 读取 `Result` 的节点和源码边。物理归属由 `PhysicalParent` 保存，发布视图将它与源码边一起提供给 Backend。
+求解期间，多个消费者通过同一份 `Index` 共享邻接索引。
+
+- **准备。** 首次借用正向遍历时，`Topology` 为相连的端点分配连续编号并建立出边索引。
+  `Analyze(ctx)` 准备双向索引，已有出边时只补入边。追加边只更新已准备的方向，补充证据时邻接关系保持不变。
+- **借用。** 遍历期间保持图不变。局部编号只用于本次遍历的队列、计数和前驱表，跨查询用 `Ref` 标识节点。
+  反向遍历优先复用共享入边索引，缺少时临时建立，遍历结束即可丢弃。消费者只清理自己的工作数据。
+- **释放。** 调用解析结束后，`Graph.FinishResolution` 调用 `Topology.Release()` 统一释放共享索引。
+  此后仍能按 `Ref` 扫描边表。再次借用时从当前边表重建索引，新批次独立准备。
 
 [双向遍历基准](../internal/ir/topology_benchmark_test.go)用同一组平行边和自环比较建索引与遍历的成本。
 GoGraph v0.19.0 的 `InNeighbours` 返回去重后的前驱并排除自身。为了逐条取回原边序号，
@@ -153,7 +158,6 @@ O0、仅含其他语言的分析和调用解析前的检查点恢复都跳过 Go
 [类型层次](../internal/ir/hierarchy.go)遇到显式绑定的 `extends` 或 `implements` 时复用已有拓扑，缺少出边索引时才建立。
 成员查找与泛型基类路径沿显式 `extends` 出边遍历，前驱和歧义标记只属于本次查询。
 外部声明模型沿入边从基类找到派生类，只沿唯一的 `extends` 子句传播。
-若共享入边索引尚未建立，传播过程临时构建一份，用完即弃。调用解析结束后，`Graph.FinishResolution` 释放共享拓扑索引。
 
 [Selection](../internal/backend/selection/selection.go) 在启用 [Dependency bridge](admission.md#dependency-bridge-规则) 时，
 先确定局部初始化依赖归属，再为可达性分析投影边。每条投影边只记录两个节点序号和原始边下标，源码位置和证据仍由 `EmitIndex` 持有。
