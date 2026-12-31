@@ -23,6 +23,9 @@ func BenchmarkTypeHierarchy(b *testing.B) {
 			const path = "types.ts"
 			g := NewGraph(NewAnalysisScope(map[string]Facts{path: {Path: path}}), Limits{})
 			ref := func(i int) Ref { return DeclarationRef(path, i) }
+			for i := 0; i <= count; i++ {
+				g.RegisterNode(Node{Node: ref(i).Node()})
+			}
 			for i := 1; i <= count; i++ {
 				parent := (i - 1) / tc.fanout
 				addClause(g, EdgeProof{Key: EdgeKey{Source: ref(i), Target: ref(parent), Kind: pkg.Extends}, Evidence: Evidence{Confidence: Exact}})
@@ -40,6 +43,8 @@ func BenchmarkTypeHierarchy(b *testing.B) {
 						b.Fatal("incomplete propagation")
 					}
 					g.Resolution.Hierarchy = nil
+					// Measure cold preparation on every iteration.
+					g.Topology().Release()
 				}
 			})
 			if tc.fanout == 1 {

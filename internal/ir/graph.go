@@ -258,6 +258,7 @@ func (g *Graph) FinishResolution() {
 	g.Selections = nil
 	g.Reaching = nil
 	g.memberDocuments = nil
+	g.Topology().Release()
 	g.Resolution.Release()
 }
 

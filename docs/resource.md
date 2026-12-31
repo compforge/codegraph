@@ -124,7 +124,8 @@ Go 和 ECMAScript 前端在遍历语法树时收集位置，再按数量分配�
 |---|---|---|
 | [社区投影](../internal/community/graph.go) | 已排序的节点序号 | 两个方向共用无向邻接表，按遍历方向提供端点。边权是折算置信度后的原始强度 |
 | [控制流图](../internal/ir/flow_graph.go) | 本份 CFG 中的基本块下标 | 出边直接读取后继。单次反查可以扫描所有块，重复反查前可调用 `Analyze(ctx)` |
-| [语义图](../internal/ir/emit_index.go) | 快照内的 `ir.Ref` | 单点查询扫描源码边表，反查物理子节点时还会扫描节点表。批量处理可遍历 `SourceEdges()`，逐节点读取 `PhysicalParent` |
+| [分析中的语义图](../internal/ir/topology.go) | `ir.Ref` | 单次查询可扫描边表。按需建立邻接索引后只访问对应方向的边，新边按原序号追加 |
+| [后端发布视图](../internal/ir/emit_index.go) | 快照内的 `ir.Ref` | 单点查询扫描源码边表，反查物理子节点时还会扫描节点表。批量处理可遍历 `SourceEdges()`，逐节点读取 `PhysicalParent` |
 | [语义图投影](../internal/ir/adjacency.go) | 投影内的连续节点序号 | `Analyze(ctx)` 按出边和入边建立索引，构建成本为 O(V + E)，单点查询只遍历对应方向的邻接边 |
 
 [`Callees` 的转导出查询](../internal/ir/callee_imports.go)在首次需要追踪已加载模块时扫描一次边表，
@@ -134,14 +135,24 @@ Go 和 ECMAScript 前端在遍历语法树时收集位置，再按数量分配�
 对象自带键时可以实现 `graph.Node`，它复用 `identity.Keyed`。基本块由容器赋予下标，块本身无需保存编号。
 需要读取端点的算法可以约束边实现 `graph.Edge`。边的语义、权重、证据仍由具体视图提供。
 
-多个组件需要共享的关系由语义图保存。只有一个组件反复查询某个方向时，由它按需建立视图。
+`Graph.Topology()` 读取 `Result` 的节点和源码边。求解期间，`Index` 为相连的节点分配局部序号，
+每个方向按原边序号记录下一条边及对端节点。追加边时只更新已准备的方向，补充证据时邻接关系保持不变。
+`Analyze(ctx)` 准备双向索引，`Release()` 释放索引后仍可扫描边表。新批次按需重建，避免共享可变的邻接关系。
+物理归属由 `PhysicalParent` 保存，发布视图将它与源码边一起提供给 Backend。
+
+[双向遍历基准](../internal/ir/topology_benchmark_test.go)用同一组平行边和自环比较建索引与遍历的成本。
+GoGraph v0.19.0 的 `InNeighbours` 返回去重后的前驱并排除自身。为了逐条取回原边序号，
+基准使用正反两份 `AdjList`，将序号存入每条边的权重槽。这个比较只适用于需要逐条反查证据的场景。
+
+有特殊筛选或排序规则的组件可以保留自己的临时索引。
 例如 [Go 包索引](../internal/frontend/golang/package_index.go)沿 `declares` 入边查包的源码文件，沿导入项的 `imports` 出边查目标。
 索引只保存原边下标。Go checker 在接收者绑定时准备它，在调用准备结束时连同按文件缓存的导入结果一起释放。
 O0、仅含其他语言的分析和调用解析前的检查点恢复都跳过这一步。
 
-[类型层次](../internal/ir/hierarchy.go)只投影显式绑定的 `extends` 和 `implements`。成员查找与泛型基类路径沿 `extends` 出边遍历，
+[类型层次](../internal/ir/hierarchy.go)遇到显式绑定的 `extends` 或 `implements` 时准备共享出边索引。
+成员查找与泛型基类路径沿显式 `extends` 出边遍历，
 前驱和歧义标记只属于本次查询。存在外部声明模型时，传播过程临时建立入边索引，从基类找到派生类，
-只沿唯一的 `extends` 子句传播。传播结束即释放入边索引，出边索引随调用解析状态释放。
+只沿唯一的 `extends` 子句传播。传播结束即丢弃临时入边索引。已有的共享入边索引可以直接复用。调用解析结束后释放共享拓扑索引。
 
 [Selection](../internal/backend/selection/selection.go) 在启用 [Dependency bridge](admission.md#dependency-bridge-规则) 时，
 先确定局部初始化依赖归属，再为可达性分析投影边。每条投影边只记录两个节点序号和原始边下标，源码位置和证据仍由 `EmitIndex` 持有。
