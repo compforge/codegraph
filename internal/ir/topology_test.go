@@ -56,7 +56,7 @@ func TestTopology(t *testing.T) {
 	if g.Index.topology != nil {
 		t.Fatal("single traversal built an index")
 	}
-	if err := v.prepare(ctx, false); err != nil {
+	if _, err := v.forward(ctx); err != nil {
 		t.Fatal(err)
 	}
 	x := g.Index.topology
@@ -129,6 +129,57 @@ func TestTopologyFork(t *testing.T) {
 	}
 }
 
+// +case=A reverse walk uses the original edge IDs and the sources as peers.
+// Only explicit bidirectional preparation retains its rows.
+// +link=component://docs/resource.md#图视图与邻接索引
+func TestTopologyTraversal(t *testing.T) {
+	ctx := t.Context()
+	g := NewGraph(AnalysisScope{}, Limits{})
+	a, b, c := DocumentRef("a"), DocumentRef("b"), DocumentRef("c")
+	for _, ref := range []Ref{a, b, c} {
+		g.RegisterNode(Node{Node: ref.Node()})
+	}
+	for i, source := range []Ref{a, b, a} {
+		g.AddEvidence(EdgeKey{Source: source, Target: b, Kind: pkg.Imports, Span: Span{Start: i, End: i + 1}}, Evidence{Confidence: Exact})
+	}
+	v := g.Topology()
+	check := func(shared bool) {
+		t.Helper()
+		in, err := v.reverse(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows := g.Index.topology.in; (rows != nil) != shared || shared && rows != in.rows {
+			t.Fatalf("unexpected reverse ownership, shared=%t", shared)
+		}
+		from, hasFrom := in.node(a)
+		to, hasTo := in.node(b)
+		if _, isolated := in.node(c); isolated || !hasFrom || !hasTo || from == to || in.size() != 2 {
+			t.Fatal("expected numbers for the two connected endpoints")
+		}
+		var peers []int
+		for id, peer := range in.edges(to) {
+			if id != len(peers) {
+				t.Fatalf("edge %d at position %d", id, len(peers))
+			}
+			peers = append(peers, peer)
+		}
+		if !slices.Equal(peers, []int{from, to, from}) {
+			t.Fatal(peers)
+		}
+	}
+	check(false)
+	if err := v.Analyze(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := v.reverse(canceled); !errors.Is(err, context.Canceled) {
+		t.Fatal("cached walk ignored cancellation", err)
+	}
+}
+
 // +case=A consumer can share both directions with the hierarchy without
 // granting later contracts the role of a bound source clause.
 func TestTopologyHierarchy(t *testing.T) {
@@ -143,6 +194,18 @@ func TestTopologyHierarchy(t *testing.T) {
 	}
 	addClause(g, EdgeProof{Key: EdgeKey{Source: child, Target: base, Kind: pkg.Extends}})
 	v := g.Topology()
+	g.Preparation.DeclarationBases = map[Ref]string{base: "tool"}
+	if err := g.IndexHierarchy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if g.Preparation.DeclarationBases[child] != "tool" || g.Index.topology.in != nil {
+		t.Fatal("expected one-pass reverse propagation")
+	}
+	v.Release()
+	path, err := g.Resolution.Hierarchy.BasePath(ctx, child, base, func(int) error { return nil })
+	if err != nil || len(path) != 1 || path[0].Key() != g.Edges[0].Key() || g.Index.topology == nil {
+		t.Fatal("hierarchy failed to reacquire forward traversal", path, err)
+	}
 	if err := v.Analyze(ctx); err != nil {
 		t.Fatal(err)
 	}

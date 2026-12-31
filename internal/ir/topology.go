@@ -33,12 +33,12 @@ func (t Topology) incident(ref Ref, incoming bool) iter.Seq[int] {
 	return func(yield func(int) bool) {
 		x := t.index.topology
 		if x != nil && (!incoming || x.in != nil) {
-			if node, ok := x.nodes[ref]; ok {
-				rows := x.out
-				if incoming {
-					rows = x.in
-				}
-				for id := range rows.edges(node) {
+			walk := traversal{x.nodes, x.out}
+			if incoming {
+				walk.rows = x.in
+			}
+			if node, ok := walk.node(ref); ok {
+				for id := range walk.edges(node) {
 					if !yield(id) {
 						return
 					}
@@ -111,15 +111,56 @@ func (rows *incidents) add(node, peer, id int) {
 	rows.last[node] = id + 1
 }
 
-// edges yields the edge ordinal and the local number of the opposite endpoint.
-func (rows *incidents) edges(node int) iter.Seq2[int, int] {
+// traversal borrows one direction for a single walk over an unchanged graph.
+// Only connected endpoints have numbers. Keep numbers local to the walk.
+// +link=component://docs/resource.md#图视图与邻接索引
+type traversal struct {
+	nodes map[Ref]int
+	rows  *incidents
+}
+
+func (t Topology) forward(ctx context.Context) (traversal, error) {
+	if err := t.prepare(ctx, false); err != nil {
+		return traversal{}, err
+	}
+	x := t.index.topology
+	return traversal{x.nodes, x.out}, nil
+}
+
+// +spec=Borrow shared incoming rows when available. Otherwise the reverse
+// rows live only for this walk and do not change what future appends maintain.
+func (t Topology) reverse(ctx context.Context) (traversal, error) {
+	if err := t.prepare(ctx, false); err != nil {
+		return traversal{}, err
+	}
+	x := t.index.topology
+	in, err := x.reverse(ctx, t.result.Edges)
+	if err != nil {
+		return traversal{}, err
+	}
+	return traversal{x.nodes, in}, nil
+}
+
+func (v traversal) size() int { return len(v.nodes) }
+
+func (v traversal) node(ref Ref) (int, bool) {
+	n, ok := v.nodes[ref]
+	return n, ok
+}
+
+// peer returns the target on a forward walk and the source on a reverse walk.
+func (v traversal) peer(id int) int { return v.rows.links[id].peer }
+
+// edges yields the original edge ordinal and the opposite endpoint number.
+func (v traversal) edges(node int) iter.Seq2[int, int] {
 	return func(yield func(int, int) bool) {
+		rows := v.rows
 		if node >= len(rows.last) || rows.last[node] == 0 {
 			return
 		}
 		last := rows.last[node] - 1
 		for id := rows.links[last].next; ; id = rows.links[id].next {
-			if !yield(id, rows.links[id].peer) || id == last {
+			if !yield(id, v.peer(id)) || id == last {
 				return
 			}
 		}
@@ -163,8 +204,6 @@ func (t Topology) prepare(ctx context.Context, both bool) error {
 	return nil
 }
 
-// A one-pass reverse walk can borrow existing rows or build temporary
-// ones without changing which directions the shared index maintains.
 func (x *topologyIndex) reverse(ctx context.Context, edges []Edge) (*incidents, error) {
 	if err := ctx.Err(); err != nil || x.in != nil {
 		return x.in, err

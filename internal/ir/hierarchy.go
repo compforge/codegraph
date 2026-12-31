@@ -26,12 +26,12 @@ func (site UseSite) HeritageEdge(path string, span Span, target Ref) EdgeKey {
 // added later can have the same relation kind, including after resume.
 // +link=component://docs/ir/README.md#恢复依赖分析
 type TypeHierarchy struct {
-	topology Topology
-	clauses  []bool
+	graph   *Graph
+	clauses []bool
 }
 
 func (g *Graph) typeHierarchy(ctx context.Context) (*TypeHierarchy, error) {
-	h := &TypeHierarchy{topology: g.Topology()}
+	h := &TypeHierarchy{graph: g}
 	next := 0
 	for path, uses := range g.Uses {
 		if err := ctx.Err(); err != nil {
@@ -70,7 +70,7 @@ func (g *Graph) typeHierarchy(ctx context.Context) (*TypeHierarchy, error) {
 		}
 	}
 	if h.clauses != nil {
-		if err := h.topology.prepare(ctx, false); err != nil {
+		if _, err := g.Topology().forward(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -82,7 +82,7 @@ func (h *TypeHierarchy) clause(id int) bool {
 }
 
 func (h *TypeHierarchy) extends(id int) bool {
-	return h.clause(id) && h.topology.result.Edges[id].RelationKind == pkg.Extends
+	return h.clause(id) && h.graph.Edges[id].RelationKind == pkg.Extends
 }
 
 func (g *Graph) IndexHierarchy(ctx context.Context) error {
@@ -104,8 +104,8 @@ func (h *TypeHierarchy) Clauses(owner Ref) iter.Seq2[int, Edge] {
 		if h.clauses == nil {
 			return
 		}
-		for id := range h.topology.Outgoing(owner) {
-			if h.clause(id) && !yield(id, h.topology.result.Edges[id]) {
+		for id := range h.graph.Topology().Outgoing(owner) {
+			if h.clause(id) && !yield(id, h.graph.Edges[id]) {
 				return
 			}
 		}
@@ -120,7 +120,7 @@ type MethodTarget struct {
 // +why=`Direct methods stop lookup on that inheritance branch; multiple base branches remain candidates without runtime MRO proof`
 func (h *TypeHierarchy) Lookup(ctx context.Context, roots []BindingTarget, name string, eligible func(Ref) bool, limit int) ([]MethodTarget, error) {
 	return h.LookupMember(ctx, roots, name, func(r Ref) bool {
-		return h.topology.result.Files[r.Path].Declarations[r.Declaration].Kind == "method" && eligible(r)
+		return h.graph.Files[r.Path].Declarations[r.Declaration].Kind == "method" && eligible(r)
 	}, limit)
 }
 
@@ -149,7 +149,7 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 			return nil, err
 		}
 		item := queue[head]
-		symbol := h.topology.result.SymbolOf(item.owner.Ref)
+		symbol := h.graph.SymbolOf(item.owner.Ref)
 		key := route{symbol.ID, item.inherited}
 		if prior, ok := seen[key]; ok && prior.AtLeast(item.owner.Confidence) {
 			continue
@@ -160,8 +160,8 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 		// A direct member in any contributing declaration shadows the bases
 		// of the entire symbol, including bases declared in a different part.
 		for _, part := range symbol.Declarations {
-			for _, target := range h.topology.index.Namespace(part).Members(name) {
-				if !target.IsDeclaration() || h.topology.result.IsOverloadSignature(target) || !eligible(target) {
+			for _, target := range h.graph.Namespace(part).Members(name) {
+				if !target.IsDeclaration() || h.graph.IsOverloadSignature(target) || !eligible(target) {
 					continue
 				}
 				found = true
@@ -185,7 +185,7 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 			// +spec=Aliases preserve the receiver's depth. Only an extends
 			// clause can turn a direct member into an inherited member.
 			// +link=component://docs/compiler/analysis.md#直接类型别名
-			if alias, ok := h.topology.result.DirectTypeAlias(part); ok {
+			if alias, ok := h.graph.DirectTypeAlias(part); ok {
 				alias.Confidence = alias.Confidence.Weaker(item.owner.Confidence)
 				queue = append(queue, visit{alias, item.inherited})
 			}
@@ -211,12 +211,11 @@ func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge fun
 	if h.clauses == nil {
 		return nil, ctx.Err()
 	}
-	t := h.topology
-	if err := t.prepare(ctx, false); err != nil {
+	out, err := h.graph.Topology().forward(ctx)
+	if err != nil {
 		return nil, err
 	}
-	x := t.index.topology
-	start, ok := x.nodes[root]
+	start, ok := out.node(root)
 	if !ok {
 		return nil, nil
 	}
@@ -226,7 +225,7 @@ func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge fun
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		for id, next := range x.out.edges(queue[head]) {
+		for id, next := range out.edges(queue[head]) {
 			if !h.extends(id) {
 				continue
 			}
@@ -250,7 +249,7 @@ func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge fun
 	}
 	ids := queue[:0]
 	for base != root {
-		node, ok := x.nodes[base]
+		node, ok := out.node(base)
 		if !ok {
 			return nil, nil
 		}
@@ -259,11 +258,11 @@ func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge fun
 			return nil, nil
 		}
 		ids = append(ids, id)
-		base = t.result.Edges[id].Source
+		base = h.graph.Edges[id].Source
 	}
 	path := make([]Edge, len(ids))
 	for i, id := range ids {
-		path[i] = t.result.Edges[id]
+		path[i] = h.graph.Edges[id]
 	}
 	return path, nil
 }
@@ -272,25 +271,23 @@ func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge fun
 // extends clauses. A local member lookup still runs before the model.
 // +link=component://docs/frontend/typescript.md#声明环境
 func (h *TypeHierarchy) inheritDeclarations(ctx context.Context, bases map[Ref]string) error {
-	t := h.topology
-	x := t.index.topology
-	in, err := x.reverse(ctx, t.result.Edges)
+	in, err := h.graph.Topology().reverse(ctx)
 	if err != nil {
 		return err
 	}
 	// A second extends clause blocks propagation even for parallel edges.
-	counts := make([]int, len(x.nodes))
+	counts := make([]int, in.size())
 	for id := range h.clauses {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if h.extends(id) {
-			counts[in.links[id].peer]++
+			counts[in.peer(id)]++
 		}
 	}
 	queue := make([]int, 0, len(bases))
 	for base := range bases {
-		if n, ok := x.nodes[base]; ok && base.IsDeclaration() {
+		if n, ok := in.node(base); ok && base.IsDeclaration() {
 			queue = append(queue, n)
 		}
 	}
@@ -305,7 +302,7 @@ func (h *TypeHierarchy) inheritDeclarations(ctx context.Context, bases map[Ref]s
 			if !h.extends(id) || counts[child] != 1 {
 				continue
 			}
-			edge := &t.result.Edges[id]
+			edge := &h.graph.Edges[id]
 			if _, seen := bases[edge.Source]; !seen {
 				bases[edge.Source] = bases[edge.Target]
 				queue = append(queue, child)
