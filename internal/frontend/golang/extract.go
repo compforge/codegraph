@@ -9,6 +9,13 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
+func predeclaredNames(f *Facts) *ir.PredeclaredNames {
+	if f.Predeclared == nil {
+		f.Predeclared = &ir.PredeclaredNames{}
+	}
+	return f.Predeclared
+}
+
 func extractGo(f *Facts, file *ast.File, fset *token.FileSet) {
 	b := goAssignments(file, fset)
 	parameters := map[*ast.Object]*ir.TypeParameter{}
@@ -53,6 +60,10 @@ func extractGo(f *Facts, file *ast.File, fset *token.FileSet) {
 	syntax.AssignDeclarationParents(f.Declarations, f.Language)
 	for i := range f.Declarations {
 		d := &f.Declarations[i]
+		if d.Parent < 0 && d.Receiver == "" && types.Universe.Lookup(d.Name) != nil {
+			names := predeclaredNames(f)
+			names.Shadows = append(names.Shadows, i)
+		}
 		if functions[d.NameSpan].literal {
 			f.RecordFunctionLiteral(i)
 		}

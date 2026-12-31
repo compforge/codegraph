@@ -1,0 +1,29 @@
+description = "An import shadows len in one file while a package variable shadows max across files"
+diagnostics = []
+
+[[relations]]
+source = "import.go#Imported"
+kind = "calls"
+expression = "len.Value()"
+targets = ["size/size.go#Value"]
+
+[[relations]]
+source = "read.go#Builtin"
+kind = "calls"
+expression = "len(s)"
+targets = []
+
+[[relations]]
+source = "read.go#Limit"
+kind = "reads"
+expression = "max"
+targets = ["limit.go#max"]
+
+[[documents]]
+source = "read.go"
+target = "size/size.go"
+absent = true
+
+[[directories]]
+source = "."
+target = "size"

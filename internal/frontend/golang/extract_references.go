@@ -30,7 +30,8 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 				return true
 			}
 			if n.Obj == nil && keys[n] == nil && !selectors[n] && types.Universe.Lookup(n.Name) != nil {
-				f.Predeclared = append(f.Predeclared, reference(n))
+				names := predeclaredNames(f)
+				names.Uses = append(names.Uses, reference(n))
 			} else {
 				ids = append(ids, n)
 			}
