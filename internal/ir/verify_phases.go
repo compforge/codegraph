@@ -129,9 +129,9 @@ func (g *Graph) VerifyDiscovery(ctx context.Context) error {
 		if in == nil || len(in.References) != len(f.References) {
 			return fmt.Errorf("%s: incomplete discovery inputs", path)
 		}
-		for _, i := range in.BindingIndices {
-			if i < 0 || i >= len(g.Bindings) || g.Bindings[i].Path != path {
-				return fmt.Errorf("%s: invalid discovery binding %d", path, i)
+		for i, site := range in.References {
+			if b := site.Binding; b != nil && (b.Path != path || b.Reference != i) {
+				return fmt.Errorf("%s: reference %d has a binding for %s reference %d", path, i, b.Path, b.Reference)
 			}
 		}
 	}

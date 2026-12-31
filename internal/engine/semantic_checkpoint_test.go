@@ -256,14 +256,20 @@ export function run(s:string) {
 		}
 		missing := ir.ImportItemRef(main, 0, 1)
 		call := g.Calls[main][0]
+		if g.Discovery[main].References[call.Callee.Reference].Binding != call.Callee {
+			t.Fatalf("%s: restored call and reference do not share the callee binding", level)
+		}
 		if call.Direct == nil || *call.Direct != missing || call.Qualifier != nil {
 			t.Fatalf("%s: restored call lost its direct import: %+v", level, call)
 		}
 		var read bool
 		for i, ref := range f.References {
 			if ref.Name == "missing" && ref.UseKind() != ir.CallTargetUse {
-				direct := g.Discovery[main].References[i].Direct
-				if direct == nil || *direct != missing {
+				site := g.Discovery[main].References[i]
+				if site.Binding == nil || site.Binding.Reference != i || site.Binding.Reason != "import_target_unknown" {
+					t.Fatalf("%s: restored reference %d lost its lexical binding", level, i)
+				}
+				if site.Direct == nil || *site.Direct != missing {
 					t.Fatalf("%s: restored reference %d lost its direct import", level, i)
 				}
 				read = true

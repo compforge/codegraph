@@ -15,9 +15,6 @@ type DiscoveryRules struct {
 type DiscoveryInputs struct {
 	Rules      DiscoveryRules
 	References []ReferenceInput
-
-	// Derived from Graph.Bindings in binding order, rebuilt on resume.
-	BindingIndices []int
 }
 
 func (g *Graph) DiscoveryFor(path string) *DiscoveryInputs {
@@ -32,39 +29,43 @@ func (g *Graph) DiscoveryFor(path string) *DiscoveryInputs {
 	return inputs
 }
 
-// IndexReferenceBinding groups lexical bindings in their original order.
-// Use.Resolve gives later dispatch proofs precedence over this fallback.
-func (g *Graph) IndexReferenceBinding(i int) {
+// +spec=Link only after binding passes have finished appending to Bindings.
+// Replaying in table order selects the last contribution for each occurrence.
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
+func (g *Graph) LinkReferenceBinding(i int) {
 	b := &g.Bindings[i]
-	inputs := g.DiscoveryFor(b.Path)
-	inputs.BindingIndices = append(inputs.BindingIndices, i)
-	origin := b.Origin
-	if origin == "" {
-		origin = pkg.OriginUnknown
-	}
-	if len(b.Targets) > 0 {
-		origin = pkg.OriginRepository
-	}
-	inputs.References[b.Reference].SetOrigin(origin)
+	g.DiscoveryFor(b.Path).References[b.Reference].Binding = b
 }
 
 // Each reference keeps its original ordinal, even when omitted from discovery.
 type ReferenceInput struct {
-	Direct    *Ref // Unique visible import of an included reference.
+	Binding   *ReferenceBinding // Borrowed from Result.Bindings, including failed lookups.
+	Direct    *Ref              // Unique visible import of an included reference.
 	Included  bool
 	NonSymbol bool // The language bound this use to a value without a graph declaration.
-	origin    uint8
+	fallback  uint8
 }
 
-// Checkpoints store the index in this table. Zero means no known origin.
-var referenceOrigins = [...]pkg.TargetOrigin{pkg.OriginUnknown, pkg.OriginRepository, pkg.OriginBuiltin, pkg.OriginExternal}
+// Only the environment or a member selection needs separate evidence.
+// A repository origin always requires targets on the lexical binding.
+var fallbackOrigins = [...]pkg.TargetOrigin{pkg.OriginUnknown, pkg.OriginBuiltin, pkg.OriginExternal}
 
-func (s ReferenceInput) Origin() pkg.TargetOrigin { return referenceOrigins[s.origin] }
+func (s ReferenceInput) Origin() pkg.TargetOrigin {
+	if b := s.Binding; b != nil {
+		if len(b.Targets) > 0 {
+			return pkg.OriginRepository
+		}
+		if b.Origin.OutsideRepository() {
+			return b.Origin
+		}
+	}
+	return fallbackOrigins[s.fallback]
+}
 
-func (s *ReferenceInput) SetOrigin(origin pkg.TargetOrigin) {
-	for i, value := range referenceOrigins {
+func (s *ReferenceInput) SetFallback(origin pkg.TargetOrigin) {
+	for i, value := range fallbackOrigins {
 		if value == origin {
-			s.origin = uint8(i)
+			s.fallback = uint8(i)
 			return
 		}
 	}

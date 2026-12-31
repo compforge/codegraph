@@ -100,6 +100,47 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 	}
 }
 
+// +case=Bindings may arrive out of source order and be refined before
+// discovery. Equal spans do not make two reference ordinals interchangeable.
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
+func TestDiscoveryReferenceBindings(t *testing.T) {
+	f := ir.Facts{Path: "main.ts", References: []ir.Reference{
+		{Name: "read", Owner: -1}, {Name: "skip", Owner: -1}, {Name: "other", Owner: -1},
+	}}
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
+	g.DiscoveryFor(f.Path).References[1].NonSymbol = true
+	// Force growth after the first binding and keep both proofs for read.
+	g.Bindings = make([]ir.ReferenceBinding, 0, 1)
+	for _, ordinal := range []int{2, 0, 0} {
+		if err := g.Bind(f, ordinal, ir.ReferenceBinding{Reason: "member_not_bound"}, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.Bindings[2].Origin = pkg.OriginExternal
+	if err := dependency.PrepareDiscovery(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	sites := g.Discovery[f.Path].References
+	if sites[0].Binding != &g.Bindings[2] || sites[1].Binding != nil || sites[2].Binding != &g.Bindings[0] {
+		t.Fatalf("wrong binding by ordinal: %+v", sites)
+	}
+	if err := g.VerifyDiscovery(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	sites[2].Binding = sites[0].Binding
+	if err := g.VerifyDiscovery(t.Context()); err == nil {
+		t.Fatal("accepted a binding for another reference")
+	}
+	sites[2].Binding = &g.Bindings[0]
+	if err := dependency.DiscoverUses(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	uses := g.Uses[f.Path]
+	if len(uses) != 2 || uses[0].Origin != pkg.OriginExternal || uses[1].Ordinal != 2 || len(g.Gaps) != 1 || g.Gaps[0].Reference != "other" {
+		t.Fatal(uses, g.Gaps)
+	}
+}
+
 // +case=Partial binding can leave Go names unclassified. Refine only
 // implicit roles, using the full target set to decide whether O1 defers.
 func TestDiscoveryTypeRoles(t *testing.T) {

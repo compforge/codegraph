@@ -378,10 +378,13 @@ Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver]
 
 全部编译单元完成调用准备后，[Pipeline](../../internal/compiler/pipeline/passes.go) 将 `extension.Pipeline.DiscoveryRules` 按值交给各文档。
 [PrepareDiscovery](../../internal/compiler/analysis/dependency/prepare.go) 处理本轮所有文档，包括没有调用或没有登记 `Calls` 的文档。
-它结合仓内绑定、[本轮解析上下文](../../internal/ir/resolution.go)中每份文档的 `ExternalUses` 和 `Selections` 判断使用来源。
-成员证据不足时沿用词法判断。之后调用解析可以补充内建来源，依赖发现始终优先采用仓内目标。
-例如内建属性可读并不保证可调用。结果按文档写入 `CallSite.Origin` 和 [DiscoveryInputs](../../internal/ir/discovery.go)，
-分别沿用调用表和引用表的原始序号。引用是否参与发现由局部归属、成员省略和计划共同决定。
+各语言完成绑定与推导后，`Result.Bindings` 不再追加记录。此时按写入顺序将词法绑定关联到对应文档和原序号的
+[`ReferenceInput.Binding`](../../internal/ir/discovery.go)。同一位置有多次贡献时，依赖发现读取最后一条，原表保留全部记录。
+即使两处引用的源码区间相同，各自的序号仍能区分它们。见[阶段测试](../../internal/compiler/pipeline/discovery_test.go)。
+
+引用先从词法绑定判断来源。有声明目标时来源为仓内，已确认的外部或内建来源也可直接读取。
+只有来源未知时，才从[本轮解析上下文](../../internal/ir/resolution.go)的 `ExternalUses` 和 `Selections` 补充证据。
+引用是否参与发现由局部归属、成员省略和计划共同决定。调用另行记录 `CallSite.Origin`，因为内建属性可读并不保证可调用。
 此时到达定义已经就绪，可以为显式继承子句补齐直接导入项。调用和引用把唯一可见的导入项分别记在
 `CallSite.Direct` 和 `ReferenceInput.Direct` 上。依赖发现将它们交给对应的 [`Use.Direct`](../ir/README.md#使用位置完整性)。
 即使最终声明还没有加入图中，调用方仍能沿直接绑定找到导入语句。

@@ -38,7 +38,7 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 		"missing reference": func(_ *graphRecord, d *fileInputRecord) { d.References = nil },
 		"reference owner":   func(_ *graphRecord, d *fileInputRecord) { d.References[0].Owner = 3 },
 		"decorated":         func(_ *graphRecord, d *fileInputRecord) { d.References[0].Decorated = 3 },
-		"origin":            func(_ *graphRecord, d *fileInputRecord) { d.References[0].Origin = 255 },
+		"origin":            func(_ *graphRecord, d *fileInputRecord) { d.References[0].Fallback = 255 },
 		"reference kind":    func(v *graphRecord, _ *fileInputRecord) { v.Files[0].References[0].Kind = pkg.UsesResource },
 		"resource owner": func(v *graphRecord, _ *fileInputRecord) {
 			v.Files[0].ResourceReferences = []ResourceReference{{Owner: 3}}
@@ -47,10 +47,11 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 		"binding state": func(v *graphRecord, _ *fileInputRecord) {
 			v.Bindings = []ReferenceBinding{{Path: path, State: Bound}}
 		},
-		"missing target": func(_ *graphRecord, d *fileInputRecord) {
+		"conflicting origin": func(v *graphRecord, d *fileInputRecord) {
+			v.Bindings = []ReferenceBinding{{Path: path, State: Unresolved, Origin: pkg.OriginExternal}}
 			var site ReferenceInput
-			site.SetOrigin(pkg.OriginRepository)
-			d.References[0].Origin = site.origin
+			site.SetFallback(pkg.OriginBuiltin)
+			d.References[0].Fallback = site.fallback
 		},
 		"premature diagnostic": func(v *graphRecord, _ *fileInputRecord) { v.Gaps = []Gap{{Code: "unresolved_call", Path: path}} },
 		"premature use":        func(v *graphRecord, _ *fileInputRecord) { v.Files[0].Uses = premature },

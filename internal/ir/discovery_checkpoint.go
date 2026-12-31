@@ -45,7 +45,7 @@ type referenceRecord struct {
 	Direct           *Ref
 	Owner, Decorated int
 	Included         bool
-	Origin           uint8
+	Fallback         uint8
 }
 
 // EncodeCheckpoint writes the semantic graph, then streams inputs
@@ -112,7 +112,7 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 		for i, site := range inputs.References {
 			r := f.References[i]
 			d.References[i] = referenceRecord{
-				Owner: r.Owner, Decorated: r.Decorated, Direct: site.Direct, Included: site.Included, Origin: site.origin,
+				Owner: r.Owner, Decorated: r.Decorated, Direct: site.Direct, Included: site.Included, Fallback: site.fallback,
 			}
 		}
 		if err := enc.Encode(&d); err != nil {
@@ -199,7 +199,7 @@ func (g *Graph) decodeFiles(ctx context.Context, dec *gob.Decoder) error {
 		}
 		f := g.Scope.Files[b.Path]
 		g.indexCallee(b.Path, f.References[b.Reference], i)
-		g.IndexReferenceBinding(i)
+		g.LinkReferenceBinding(i)
 	}
 	g.Calls = make(map[string][]CallSite)
 	for _, path := range g.Scope.Names {
@@ -279,17 +279,18 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 		default:
 			return fmt.Errorf("invalid reference kind %q at %d", r.Kind, i)
 		}
-		if int(ref.Origin) >= len(referenceOrigins) || !validOwner(ref.Owner) || r.Kind == pkg.Decorates && !validOwner(ref.Decorated) {
+		if int(ref.Fallback) >= len(fallbackOrigins) || !validOwner(ref.Owner) || r.Kind == pkg.Decorates && !validOwner(ref.Decorated) {
 			return fmt.Errorf("invalid reference input %d", i)
 		}
-		if (referenceOrigins[ref.Origin] == pkg.OriginRepository) != (inputs.References[i].Origin() == pkg.OriginRepository) {
+		site := &inputs.References[i]
+		if ref.Fallback != 0 && (!ref.Included || site.Origin() != pkg.OriginUnknown) {
 			return fmt.Errorf("inconsistent binding origin at reference %d", i)
 		}
 		if ref.Direct != nil && (!ref.Included || r.Receiver != "" || !validImport(*ref.Direct)) {
 			return fmt.Errorf("invalid direct import for reference %d", i)
 		}
 		r.Owner, r.Decorated = ref.Owner, ref.Decorated
-		inputs.References[i] = ReferenceInput{Direct: ref.Direct, Included: ref.Included, origin: ref.Origin}
+		site.Direct, site.Included, site.fallback = ref.Direct, ref.Included, ref.Fallback
 	}
 	calls := make([]CallSite, len(d.Calls))
 	last := -1
