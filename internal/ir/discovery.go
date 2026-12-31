@@ -16,9 +16,6 @@ type DiscoveryInputs struct {
 	Rules      DiscoveryRules
 	References []ReferenceInput
 
-	// Only unique visible imports are recorded, keyed by the original ordinal.
-	CallImports, ReferenceImports map[int]*Ref
-
 	// Derived from Graph.Bindings in binding order, rebuilt on resume.
 	BindingIndices []int
 }
@@ -51,8 +48,9 @@ func (g *Graph) IndexReferenceBinding(i int) {
 	inputs.References[b.Reference].SetOrigin(origin)
 }
 
-// Keep this table pointer-free. Even omitted references retain an ordinal.
+// Each reference keeps its original ordinal, even when omitted from discovery.
 type ReferenceInput struct {
+	Direct    *Ref // Unique visible import of an included reference.
 	Included  bool
 	NonSymbol bool // The language bound this use to a value without a graph declaration.
 	origin    uint8

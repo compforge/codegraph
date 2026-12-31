@@ -13,6 +13,18 @@ kind = "calls"
 expression = "api.save()"
 targets = ["store.ts#persist"]
 
+[[relations]]
+source = "main.ts#select"
+kind = "reads"
+expression = "save"
+targets = ["store.ts#persist"]
+
+[[relations]]
+source = "main.ts#shadow"
+kind = "calls"
+expression = "save()"
+targets = ["main.ts#shadow.save"]
+
 [[callees]]
 source = "main.ts#run"
 reads = ["main.ts", "api.ts", "init.ts", "store.ts", "audit.ts"]

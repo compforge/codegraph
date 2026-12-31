@@ -30,6 +30,15 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 				}
 				if step.name == "prepare discovery" {
 					prepared = true
+					want := ir.ImportItemRef("app.ts", 0, 0)
+					load := c.Calls["app.ts"][0]
+					ref := c.Discovery["app.ts"].References[0]
+					if load.Direct == nil || *load.Direct != want || ref.Direct == nil || *ref.Direct != want {
+						t.Fatal("missing direct import before discovery", load, ref)
+					}
+					if c.Calls["app.ts"][1].Direct != nil {
+						t.Fatal("member call inherited an import")
+					}
 					if !c.Discovery["a.go"].Rules.TypeOnlyDeclarations || c.Discovery["app.ts"].Rules.TypeOnlyDeclarations {
 						t.Fatal("incorrect type and value spaces")
 					}

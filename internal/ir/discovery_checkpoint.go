@@ -13,16 +13,15 @@ import (
 // ordinals distinguish sites sharing a span.
 // +link=component://docs/ir/README.md#恢复依赖分析
 type fileInputRecord struct {
-	Path                          string
-	Rules                         DiscoveryRules
-	CallImports, ReferenceImports map[int]*Ref
-	ConversionCount               int
-	Calls                         []callRecord
-	References                    []referenceRecord
-	Declarations                  []declarationInput
-	Values                        *ValueFlow
-	Reaching                      ReachingDefinitions
-	Selections                    map[Span]selectionRecord
+	Path            string
+	Rules           DiscoveryRules
+	ConversionCount int
+	Calls           []callRecord
+	References      []referenceRecord
+	Declarations    []declarationInput
+	Values          *ValueFlow
+	Reaching        ReachingDefinitions
+	Selections      map[Span]selectionRecord
 }
 
 type declarationInput struct {
@@ -32,7 +31,7 @@ type declarationInput struct {
 }
 
 type callRecord struct {
-	Qualifier                                    *Ref
+	Direct, Qualifier                            *Ref
 	Ordinal, Owner                               int
 	NameSpan, CalleeExpression                   Span
 	TypeArguments                                []Span
@@ -43,6 +42,7 @@ type callRecord struct {
 }
 
 type referenceRecord struct {
+	Direct           *Ref
 	Owner, Decorated int
 	Included         bool
 	Origin           uint8
@@ -85,7 +85,6 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 			Values: f.Values, Reaching: g.Index.Reaching[path],
 			Declarations: make([]declarationInput, len(f.Declarations)),
 			Path:         path, Rules: inputs.Rules,
-			CallImports: inputs.CallImports, ReferenceImports: inputs.ReferenceImports,
 			ConversionCount: len(f.Calls) - len(g.Calls[path]),
 			Calls:           make([]callRecord, len(g.Calls[path])),
 			References:      make([]referenceRecord, len(f.References)),
@@ -104,13 +103,17 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 				return fmt.Errorf("%s: call %d already resolved", path, site.Ordinal)
 			}
 			c := f.Calls[site.Ordinal]
-			d.Calls[i] = callRecord{Ordinal: site.Ordinal, Qualifier: site.Qualifier, Owner: site.Owner, Origin: site.Origin, Excluded: site.Excluded,
+			d.Calls[i] = callRecord{
+				Ordinal: site.Ordinal, Owner: site.Owner, Direct: site.Direct, Qualifier: site.Qualifier,
+				Origin: site.Origin, Excluded: site.Excluded,
 				NameSpan: c.NameSpan, CalleeExpression: c.CalleeExpression, TypeArguments: c.TypeArguments, Hints: c.Targets,
 				Imported: c.Imported, Blocked: c.Blocked, Builtin: c.Builtin, ComputedReceiver: c.ComputedReceiver}
 		}
 		for i, site := range inputs.References {
 			r := f.References[i]
-			d.References[i] = referenceRecord{r.Owner, r.Decorated, site.Included, site.origin}
+			d.References[i] = referenceRecord{
+				Owner: r.Owner, Decorated: r.Decorated, Direct: site.Direct, Included: site.Included, Origin: site.origin,
+			}
 		}
 		if err := enc.Encode(&d); err != nil {
 			return fmt.Errorf("%s: encode discovery inputs: %w", path, err)
@@ -248,15 +251,12 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 		g.Selections[SourceLocation{Path: f.Path, Span: at}] = s
 	}
 	validOwner := func(i int) bool { return i >= -1 && i < len(f.Declarations) }
-	validImport := func(item *Ref) bool {
-		if item == nil {
-			return false
-		}
-		e := g.Index.Nodes[*item]
+	validImport := func(item Ref) bool {
+		e := g.Index.Nodes[item]
 		return e.NodeKind == pkg.Import && e.Location != nil && e.Location.Path == f.Path
 	}
 	for i, u := range g.Uses[f.Path] {
-		if !u.IsHeritage() || u.Ordinal != i || u.Direct != nil && !validImport(u.Direct) {
+		if !u.IsHeritage() || u.Ordinal != i || u.Direct != nil && !validImport(*u.Direct) {
 			return fmt.Errorf("invalid heritage use %d before discovery", i)
 		}
 		for _, b := range u.Bindings {
@@ -272,7 +272,6 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 	}
 	inputs := g.DiscoveryFor(f.Path)
 	inputs.Rules = d.Rules
-	inputs.CallImports, inputs.ReferenceImports = d.CallImports, d.ReferenceImports
 	for i, ref := range d.References {
 		r := &f.References[i]
 		switch r.UseKind() {
@@ -286,16 +285,14 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 		if (referenceOrigins[ref.Origin] == pkg.OriginRepository) != (inputs.References[i].Origin() == pkg.OriginRepository) {
 			return fmt.Errorf("inconsistent binding origin at reference %d", i)
 		}
-		r.Owner, r.Decorated = ref.Owner, ref.Decorated
-		inputs.References[i] = ReferenceInput{Included: ref.Included, origin: ref.Origin}
-	}
-	for i, direct := range d.ReferenceImports {
-		if i < 0 || i >= len(d.References) || !d.References[i].Included || !validImport(direct) {
+		if ref.Direct != nil && (!ref.Included || r.Receiver != "" || !validImport(*ref.Direct)) {
 			return fmt.Errorf("invalid direct import for reference %d", i)
 		}
+		r.Owner, r.Decorated = ref.Owner, ref.Decorated
+		inputs.References[i] = ReferenceInput{Direct: ref.Direct, Included: ref.Included, origin: ref.Origin}
 	}
 	calls := make([]CallSite, len(d.Calls))
-	last, imports := -1, 0
+	last := -1
 	for i, c := range d.Calls {
 		if c.Ordinal <= last || c.Ordinal >= len(f.Calls) || !validOwner(c.Owner) || !inSource(c.NameSpan, f.Source) || !inSource(c.CalleeExpression, f.Source) {
 			return fmt.Errorf("invalid call input %d", c.Ordinal)
@@ -312,20 +309,17 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 		if c.Qualifier != nil && (syntax.Receiver == "" || c.ComputedReceiver || !g.Index.namespaceImport(f.Path, *c.Qualifier)) {
 			return fmt.Errorf("invalid namespace qualifier for call %d", c.Ordinal)
 		}
-		if direct, ok := d.CallImports[c.Ordinal]; ok {
-			if c.Qualifier != nil || !validImport(direct) {
-				return fmt.Errorf("invalid direct import for call %d", c.Ordinal)
-			}
-			imports++
+		if c.Direct != nil && (c.Qualifier != nil || !c.Imported || syntax.Receiver != "" || !validImport(*c.Direct)) {
+			return fmt.Errorf("invalid direct import for call %d", c.Ordinal)
 		}
 		if c.Origin != "" && c.Origin != pkg.OriginUnknown && !c.Origin.OutsideRepository() || c.Excluded && !c.Origin.OutsideRepository() {
 			return fmt.Errorf("invalid call origin %d", c.Ordinal)
 		}
-		calls[i] = CallSite{Ordinal: c.Ordinal, Qualifier: c.Qualifier, Owner: c.Owner, Origin: c.Origin, Excluded: c.Excluded, Callee: g.CalleeAt(f.Path, callee)}
+		calls[i] = CallSite{
+			Ordinal: c.Ordinal, Owner: c.Owner, Direct: c.Direct, Qualifier: c.Qualifier,
+			Origin: c.Origin, Excluded: c.Excluded, Callee: g.CalleeAt(f.Path, callee),
+		}
 		g.EvaluateCall(&calls[i])
-	}
-	if imports != len(d.CallImports) {
-		return fmt.Errorf("direct import for missing call")
 	}
 	g.Calls[f.Path] = calls
 	return nil

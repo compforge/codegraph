@@ -255,6 +255,23 @@ export function run(s:string) {
 			t.Fatal("invalid call resolution inputs")
 		}
 		missing := ir.ImportItemRef(main, 0, 1)
+		call := g.Calls[main][0]
+		if call.Direct == nil || *call.Direct != missing || call.Qualifier != nil {
+			t.Fatalf("%s: restored call lost its direct import: %+v", level, call)
+		}
+		var read bool
+		for i, ref := range f.References {
+			if ref.Name == "missing" && ref.UseKind() != ir.CallTargetUse {
+				direct := g.Discovery[main].References[i].Direct
+				if direct == nil || *direct != missing {
+					t.Fatalf("%s: restored reference %d lost its direct import", level, i)
+				}
+				read = true
+			}
+		}
+		if !read {
+			t.Fatalf("%s: missing standalone read", level)
+		}
 		node := g.Index.Nodes[missing]
 		if node.BoundImport() != nil || node.ImportFailure() != "export_not_bound" {
 			t.Fatal("checkpoint must retain the failure without temporary import targets")

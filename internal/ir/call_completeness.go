@@ -52,13 +52,13 @@ func (g *Graph) RecordUnbound(s *CallSite, kind UnboundCallee) {
 // CallUse transfers the whole candidate set to the durable use. Dynamic
 // dispatch can terminate with a diagnostic and no further work.
 // +link=component://docs/compiler/pipeline.md#调用点完整性
-func (g *Graph) CallUse(s *CallSite, direct *Ref) (Use, string) {
+func (g *Graph) CallUse(s *CallSite) (Use, string) {
 	s.dispatchComplete = true
 	if len(s.Targets) == 0 {
 		g.EvaluateCall(s)
 	}
 	u := Use{
-		UseSite:   UseSite{Form: pkg.Calls, Ordinal: s.Ordinal, Owner: s.Owner, Direct: direct},
+		UseSite:   UseSite{Form: pkg.Calls, Ordinal: s.Ordinal, Owner: s.Owner, Direct: s.Direct},
 		Bindings:  s.Targets,
 		Qualifier: s.Qualifier,
 	}
