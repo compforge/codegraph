@@ -184,6 +184,33 @@ O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复
 [验证示例](../../tests/cases/testdata/typescript/imports/partial-binding/)保留了这种部分绑定下的调用关系。
 `Result.Findings()` 在读取时生成导入诊断，并保留其他语义使用位置已有的 `GapID`。
 
+### 导出完整性
+
+```ts
+import { read } from "./lib"
+export { read as load }
+```
+
+本地导出检查的是公开名称在当前作用域直接指向哪一项。上例中，`load` 指向导入项 `read`。
+即使尚未加载 `lib.ts`，这一步也已经完整。只有导入语句报告 `missing_module`，Scheduler 只为它寻找文档。
+补入模块后，图中可以沿下列关系导航。
+
+```text
+Module(api) ─exports→ Export(load) ─aliases→ Import(read) ─imports→ Module(lib)
+```
+
+带 `from` 的转导出直接使用[导入语句的解析记录](#导入完整性)。`ImportSite` 区分它与本地导出，
+`Form` 区分具名、命名空间和通配符转导出。引号内的 `"*"` 仍是一个名称。
+
+O0 记录源码项。按 O1 或 O2 检查本地导出时，尚未查找目标会得到 `unchecked_target`。
+查找后，`export { absent }` 缺少同名绑定，得到 `missing_binding`。
+`export default make()` 没有可以直接指向的声明，得到 `missing_target`。这两种缺口都不触发模块调度。
+
+[语言 Pass](../../internal/frontend/ecmascript/exports.go) 将直接目标写入本轮的 Export 节点。
+[导出求解](../compiler/analysis.md#模块导出表)和 [`aliases` 边生成](../../internal/compiler/analysis/module/source_items.go)
+都读取 `Node.LocalExportTargets()`。准备阶段结束后，节点用 `LocalState` 保留查找结果，边保留目标。
+[导出表](../../internal/ir/exports.go)按模块和公开名称索引求解结果，供导入方按类型或值查询最终声明。
+
 ### 使用位置完整性
 
 [Use](../../internal/ir/use_completeness.go) 表示一次源码使用。`AddUse` 在候选集确定后记录 `CrossDocument`，

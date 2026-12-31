@@ -172,3 +172,113 @@ export function run() {
 	}
 	check(t, resumed)
 }
+
+// +case=Local export aliases stop at the imported name or the implementation.
+// The overload signatures are declarations but not separate function values.
+// +link=component://docs/ir/README.md#导出完整性
+func TestLocalExportTargets(t *testing.T) {
+	docs := []Document{
+		{Path: "lib.ts", Content: []byte("function parse(x:string): string; function parse(x:number): number; function parse(x:any) {return x}; export {parse as read}")},
+		{Path: "api.ts", Content: []byte("import {read} from './lib'; export {read as load, absent}")},
+	}
+	got, err := Compile(t.Context(), "exports", docs, Options{Level: analysis.O2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for source, want := range map[ir.Ref][]ir.Ref{
+		ir.ExportItemRef("lib.ts", 0): {ir.DeclarationRef("lib.ts", 2)},
+		ir.ExportItemRef("api.ts", 0): {ir.ImportItemRef("api.ts", 0, 0)},
+		ir.ExportItemRef("api.ts", 1): nil,
+	} {
+		var targets []ir.Ref
+		for e := range got.view.Outgoing(source) {
+			if e.Kind == pkg.Aliases {
+				targets = append(targets, e.Target)
+			}
+		}
+		if !slices.Equal(targets, want) {
+			t.Errorf("export %v aliases %v, want %v", source, targets, want)
+		}
+	}
+}
+
+// +case=Binding to an import completes the local hop even when the imported
+// module is missing. Neither an unknown name nor an expression can vote for
+// another document. Restoration only needs the decision and the aliases.
+// +link=component://docs/ir/README.md#导出完整性
+func TestExportLevels(t *testing.T) {
+	ctx := t.Context()
+	const path = "api.ts"
+	docs := []Document{{Path: path, Content: []byte(`import {read} from "./lib"
+export {read as load, absent}
+export default make()
+export {save} from "./lib"
+export * from "./lib"
+export * as tools from "./lib"`)}}
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
+		t.Run(string(level), func(t *testing.T) {
+			opts := Options{Level: level}
+			got, err := Compile(ctx, "exports", docs, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(stage string, s *SemanticIR) {
+				t.Helper()
+				for _, tc := range []struct {
+					ref ir.Ref
+					gap graph.GapKind
+				}{
+					{ir.ExportItemRef(path, 0), ""},
+					{ir.ExportItemRef(path, 1), ir.MissingBinding},
+					{ir.ExportItemRef(path, 2), ir.MissingTarget},
+					{ir.ImportItemRef(path, 0, 0), ir.MissingModule},
+					{ir.ImportItemRef(path, 1, 0), ir.MissingModule},
+					{ir.ImportItemRef(path, 2, 0), ir.MissingModule},
+					{ir.ImportItemRef(path, 3, 0), ir.MissingModule},
+				} {
+					n := s.view.Node(tc.ref)
+					if n.Binding == nil || n.LocalExportTargets() != nil {
+						t.Fatalf("%s: invalid published binding %+v", stage, n)
+					}
+					want := tc.gap
+					if level == analysis.O0 {
+						want = ir.UncheckedModule
+						if n.Binding.IsLocalExport() {
+							want = ir.UncheckedTarget
+						}
+					}
+					var gaps []graph.Gap
+					wantLevel := level
+					if want != "" {
+						gaps = []graph.Gap{{Kind: want, Required: graph.O1}}
+						wantLevel = graph.O0
+					}
+					actual := slices.Collect(n.Gaps(graph.GapContext{Through: graph.O2}))
+					if n.Level != wantLevel || !slices.Equal(actual, gaps) {
+						t.Errorf("%s %s: got %s %v, want %s %v", stage, n.Name, n.Level, actual, wantLevel, gaps)
+					}
+				}
+				count := 0
+				for range s.view.MissingModules() {
+					count++
+				}
+				if level == analysis.O0 && count != 0 || level != analysis.O0 && count != 4 {
+					t.Fatalf("%s: got %d missing modules", stage, count)
+				}
+			}
+			check("compiled", got)
+			restored, err := DecodeSemanticIR(ctx, bytes.NewReader(encodeIR(t, got)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			check("decoded", restored)
+			if level != analysis.O0 {
+				resumed, err := ResumeSemanticIR(ctx, bytes.NewReader(writeCheckpoint(t, "exports", docs, opts)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				check("resumed", resumed)
+			}
+		})
+	}
+}

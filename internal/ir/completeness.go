@@ -114,15 +114,32 @@ func (n Node) Gaps(ctx graph.GapContext) iter.Seq[graph.Gap] {
 		return n.Alias.gaps(ctx)
 	}
 	b := n.Binding
-	if n.NodeKind != pkg.Import && (n.NodeKind != pkg.Export || b == nil || b.Site.Import < 0) {
+	if n.NodeKind != pkg.Import && n.NodeKind != pkg.Export {
 		return nil
 	}
 	return func(yield func(graph.Gap) bool) {
-		if b == nil || b.Site.Import < 0 || n.Location == nil {
+		if b == nil || n.Location == nil || n.NodeKind == pkg.Import && b.IsLocalExport() {
 			yield(graph.Gap{Kind: MissingEvidence, Required: graph.O0})
 			return
 		}
 		if ctx.Through == graph.O0 {
+			return
+		}
+		// A local export only promises an immediate name binding. Any
+		// missing module belongs to the import it aliases.
+		// +link=component://docs/ir/README.md#导出完整性
+		if b.IsLocalExport() {
+			switch b.LocalState {
+			case NotApplicable:
+				yield(graph.Gap{Kind: UncheckedTarget, Required: graph.O1})
+			case Unresolved:
+				kind := MissingBinding
+				if b.Form == FormDefault && b.LocalName == "" {
+					// An opaque expression has no local name to look up.
+					kind = MissingTarget
+				}
+				yield(graph.Gap{Kind: kind, Required: graph.O1})
+			}
 			return
 		}
 		if kind := b.module.gap(); kind != "" {
@@ -174,12 +191,14 @@ func (g *Graph) refreshBindings() {
 	for _, items := range x.ModuleItems {
 		for i := range items {
 			item := &items[i]
-			if item.Site.Import < 0 {
-				continue
-			}
 			n := x.Nodes[item.Ref]
 			n.Level = graph.EvaluateLevel(n, ctx)
-			n.Binding.bound = nil
+			// Only the solve's copy can hold temporary targets. O0 can
+			// still be sharing an untouched local export with the source.
+			if n.Binding != item.ModuleBinding {
+				n.Binding.bound = nil
+				n.Binding.localTargets = nil
+			}
 			x.Nodes[item.Ref] = n
 		}
 	}

@@ -186,6 +186,11 @@ func (d *graphRecord) restore(ctx context.Context) (*Result, error) {
 		if _, exists := x.Nodes[e.Ref]; exists {
 			return nil, fmt.Errorf("duplicate entity %+v", e.Ref)
 		}
+		if b := e.Binding; b != nil && b.LocalState != NotApplicable {
+			if e.NodeKind != pkg.Export || !b.IsLocalExport() || b.LocalState != Bound && b.LocalState != Candidates && b.LocalState != Unresolved {
+				return nil, fmt.Errorf("invalid local export binding for %+v", e.Ref)
+			}
+		}
 		if b := e.Binding; b != nil && b.Site.Import >= 0 {
 			if e.Location == nil || b.Site.Import >= len(x.imports[e.Location.Path]) || e.Ref != b.Site.Ref(e.Location.Path) {
 				return nil, fmt.Errorf("invalid import site for %+v", e.Ref)

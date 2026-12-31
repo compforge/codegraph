@@ -432,6 +432,10 @@ func TestDocumentBeforeDiscovery(t *testing.T) {
 	if site.Binding == nil || site.Binding.ModuleStatus() != ir.ModuleUnknown || site.Location == nil || site.Location != first.result.Index.Nodes[item].Location {
 		t.Fatal("module lookup leaked into source or changed the import site")
 	}
+	export := ir.ExportItemRef(ref.Path, 0)
+	if x.Nodes[export].Binding.LocalState != ir.NotApplicable || first.result.Index.Nodes[export].Binding.LocalState != ir.Bound {
+		t.Fatal("the local export decision must belong to the solve alone")
+	}
 	if first.result.Index.Nodes[item].Binding.ModuleStatus() != ir.ModuleMissing {
 		t.Fatal("missing module expected before lib.ts arrives")
 	}

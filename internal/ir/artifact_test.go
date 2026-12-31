@@ -72,7 +72,11 @@ func TestArtifactInvalidReferences(t *testing.T) {
 		"edge level":    func(d *graphRecord) { d.Edges[0].Level = "O3" },
 		"module status": func(d *graphRecord) { d.Files[0].Imports = []ModuleResolution{{Status: 99}} },
 		"import site":   func(d *graphRecord) { d.Nodes[0].Binding = &ModuleBinding{Site: ImportSite{Import: 1}} },
-		"duplicate":     func(d *graphRecord) { d.Nodes = append(d.Nodes, d.Nodes[0]) },
+		"local export state": func(d *graphRecord) {
+			d.Nodes[0].NodeKind = pkg.Export
+			d.Nodes[0].Binding = &ModuleBinding{Site: ImportSite{Import: -1}, LocalState: 99}
+		},
+		"duplicate": func(d *graphRecord) { d.Nodes = append(d.Nodes, d.Nodes[0]) },
 		"alias": func(d *graphRecord) {
 			d.Nodes[0].NodeKind = pkg.TypeAlias
 			d.Nodes[0].Alias = &AliasBinding{Resolution: pkg.Resolution{Origin: pkg.OriginRepository, Status: pkg.StatusResolved}, Edge: len(d.Edges)}
