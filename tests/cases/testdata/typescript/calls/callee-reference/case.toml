@@ -1,0 +1,20 @@
+description = "Nested calls read the function variable and invoke both functions without a redundant read of the outer function"
+diagnostics = []
+
+[[relations]]
+source = "main.ts#run"
+kind = "calls"
+expression = "consume(fn())"
+targets = ["main.ts#consume"]
+
+[[relations]]
+source = "main.ts#run"
+kind = "calls"
+expression = "fn()"
+targets = ["main.ts#value"]
+
+[[relations]]
+source = "main.ts#run"
+kind = "reads"
+expression = "fn"
+targets = ["main.ts#fn"]

@@ -49,10 +49,12 @@ func (g *Graph) RecordUnbound(s *CallSite, kind UnboundCallee) {
 	g.EvaluateCall(s)
 }
 
-// CallUse transfers the whole candidate set to the durable use. Dynamic
-// dispatch can terminate with a diagnostic and no further work.
+// AddCallUse transfers the whole candidate set to the durable use.
+// +spec=Only the exact callee binding can share the call's targets and gap.
+// Link by position after insertion: heritage uses can precede the call and
+// later appends can move the backing array.
 // +link=component://docs/compiler/pipeline.md#调用点完整性
-func (g *Graph) CallUse(s *CallSite) (Use, string) {
+func (g *Graph) AddCallUse(path string, s *CallSite) (*Use, string) {
 	s.dispatchComplete = true
 	if len(s.Targets) == 0 {
 		g.EvaluateCall(s)
@@ -69,12 +71,19 @@ func (g *Graph) CallUse(s *CallSite) (Use, string) {
 		status = pkg.StatusDynamic
 	}
 	u.Resolve(g.Index, origin, status)
+	use := g.AddUse(path, u)
+	if b := s.Callee; b != nil {
+		ref := &g.Discovery[path].References[b.Reference]
+		if ref.Binding == b {
+			ref.callUse = len(g.Uses[path])
+		}
+	}
 	switch {
 	case u.Status == pkg.StatusDynamic:
-		return u, "dynamic_call"
+		return use, "dynamic_call"
 	case u.Status == pkg.StatusUnresolved && s.Unbound == UnknownCallee:
-		return u, "unresolved_call"
+		return use, "unresolved_call"
 	default:
-		return u, ""
+		return use, ""
 	}
 }

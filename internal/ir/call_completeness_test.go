@@ -45,7 +45,7 @@ func TestCallCompleteness(t *testing.T) {
 			check(UncheckedTarget)
 			g.RecordUnbound(s, tc.kind)
 			check(tc.before)
-			u, code := g.CallUse(s)
+			u, code := g.AddCallUse("app.ts", s)
 			check(tc.after)
 			if code != tc.code || u.Status != tc.status {
 				t.Fatalf("resolution %+v, diagnostic %q", u.Resolution, code)
@@ -68,8 +68,32 @@ func TestCallTargetProgress(t *testing.T) {
 	if err := g.BindCall(s, 1, proof); err != nil || s.TargetGap() != "" || s.Level != graph.O1 {
 		t.Fatal(err, s)
 	}
-	u, code := g.CallUse(s)
+	u, code := g.AddCallUse("app.ts", s)
 	if u.Origin != pkg.OriginRepository || u.Status != pkg.StatusResolved || code != "" || len(u.Bindings) != 1 || u.Bindings[0].Target != proof.Target {
 		t.Fatal(u, code)
+	}
+}
+
+// +case=The current callee binding identifies its invocation even when
+// another binding has the same ordinal and the use slice has moved.
+// +link=component://docs/compiler/pipeline.md#调用点完整性
+func TestInvocationBinding(t *testing.T) {
+	const path = "main.ts"
+	f := Facts{Path: path, References: []Reference{{Kind: CallTargetUse}}}
+	g := NewGraph(NewAnalysisScope(map[string]Facts{path: f}), Limits{})
+	g.Bindings = []ReferenceBinding{{Path: path}, {Path: path}}
+	g.LinkReferenceBinding(1)
+	ref := &g.Discovery[path].References[0]
+
+	g.Uses[path] = make([]Use, 0, 2)
+	g.AddUse(path, Use{UseSite: UseSite{Form: pkg.Extends}})
+	call, _ := g.AddCallUse(path, &CallSite{Callee: ref.Binding, Ordinal: 3})
+	g.RecordUseGap(call, Gap{Code: "unresolved_call"})
+	g.AddCallUse(path, &CallSite{Callee: &g.Bindings[0], Ordinal: 4})
+	g.AddCallUse(path, &CallSite{Ordinal: 5})
+
+	got := g.Invocation(*ref)
+	if got != &g.Uses[path][1] || got.Ordinal != 3 || got.GapID != 1 {
+		t.Fatalf("wrong invocation: %+v", got)
 	}
 }
