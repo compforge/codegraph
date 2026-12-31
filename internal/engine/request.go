@@ -133,13 +133,7 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 	if err != nil {
 		return nil, err
 	}
-	input := scheduler.Input{
-		Goal:             req.Goal,
-		Roots:            roots,
-		Allowed:          scope.allows,
-		InitialBatchSize: req.InitialBatchSize,
-		MaxDocuments:     b.opts.MaxDocuments,
-	}
+	input := scheduler.Input{Goal: req.Goal, Roots: roots, Allowed: scope.allows}
 	if req.Goal == analysis.All {
 		for name := range scope.candidates {
 			if err := ctx.Err(); err != nil {
@@ -151,7 +145,8 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 		}
 	}
 	e := &evaluator{session: s, batch: b, schedule: scheduler.New(input)}
-	if e.schedule.MultipleBatches() && b.opts.Level != analysis.O0 {
+	e.batches = newBatchPlan(req.Goal, e.schedule.Len(), req.InitialBatchSize, b.opts.MaxDocuments)
+	if e.batches.multiple(e.schedule.Len()) && b.opts.Level != analysis.O0 {
 		e.incremental = ir.NewIncrementalState(scope.allows)
 	}
 	if len(req.Roots) > 0 && req.Roots[0].IsSymbol() {

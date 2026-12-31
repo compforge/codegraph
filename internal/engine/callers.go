@@ -169,17 +169,21 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 	return nil
 }
 
-// +spec=Yield to compilation as soon as the scheduler requests a batch.
-// Forward discovery can still fill the batch with dependencies.
+// +spec=Yield after the first new caller candidate, even if the root
+// proposed forward dependencies. Later scans fill the next batch.
 // +link=component://docs/scheduler.md#反向查找调用者
 func (e *evaluator) indexCallers(ctx context.Context) error {
 	c := e.callers
+	target := max(1, e.batches.size)
 	if c.search == nil {
+		target = e.schedule.Len() + 1
 		if err := e.startSearch(ctx); err != nil {
 			return err
 		}
+	} else if e.schedule.Len() >= target {
+		return nil
 	}
-	for c.next < len(c.paths) && e.schedule.Next() == scheduler.Scan {
+	for c.next < len(c.paths) && e.schedule.Len() < target {
 		if _, err := e.indexDocument(ctx, c.paths[c.next]); err != nil {
 			return err
 		}
@@ -188,9 +192,8 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	complete := c.next == len(c.paths)
-	e.schedule.Scanned(complete)
-	if complete {
+	e.schedule.Scanned()
+	if c.next == len(c.paths) {
 		if !c.cached {
 			e.session.references = &callerIndex{paths: c.paths, refs: c.index}
 		}

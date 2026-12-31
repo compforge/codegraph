@@ -19,6 +19,7 @@ type evaluator struct {
 	session      *Session
 	batch        *Batch
 	schedule     *scheduler.Schedule
+	batches      batchPlan
 	callers      *callerSearch
 	scanned      map[string]bool
 	scanBytes    int64
@@ -31,6 +32,13 @@ type evaluator struct {
 	incremental  ir.IncrementalState
 }
 
+// +spec=An empty scope still publishes once. A reverse scan may discover
+// more candidates even when the current queue is empty.
+// +link=component://docs/engine.md#按批次执行分析
+func (e *evaluator) complete() bool {
+	return e.published != nil && e.callers == nil && e.schedule.Len() == 0
+}
+
 func (e *evaluator) report() analysis.Report {
 	r := analysis.Report{Status: analysis.Failed, Pending: e.schedule.Pending()}
 	r.Snapshot = e.batch.snapshot
@@ -41,43 +49,44 @@ func (e *evaluator) report() analysis.Report {
 		r.GraphReport = e.published.Report()
 		r.SubjectID = e.subjectID
 		r.Status = analysis.Partial
-		if e.schedule.Next() == scheduler.Complete {
+		if e.complete() {
 			r.Status = analysis.Complete
 		}
 	}
 	return r
 }
 
-// Execute scheduler actions. Only a successful analysis commits reserved
-// paths and replaces the last immutable publication.
-// +link=component://docs/engine.md#按批次执行分析
+// Only a successful analysis commits reserved paths and replaces the
+// last immutable publication.
 func (e *evaluator) run(ctx context.Context, publish func(*graph.Graph, analysis.Report)) (*graph.Graph, analysis.Report, error) {
 	for {
-		switch e.schedule.Next() {
-		case scheduler.Complete:
-			return e.published, e.report(), nil
-		case scheduler.Exhausted:
-			return e.published, e.report(), fmt.Errorf("%w: reached document limit %d (%d pending)", ErrBuildBudget, e.batch.opts.MaxDocuments, e.schedule.Len())
-		case scheduler.Scan:
+		if e.published != nil && e.callers != nil {
 			if err := e.indexCallers(ctx); err != nil {
 				return e.published, e.report(), fmt.Errorf("index callers of %q: %w", e.subject.Path(), err)
 			}
-		case scheduler.Compile:
-			batch := scheduledBatch{incremental: e.incremental, discoverImports: e.schedule.DiscoverImports()}
-			next, err := e.advance(ctx, &batch)
-			if err != nil {
-				return e.published, e.report(), fmt.Errorf("analyze batch (%d pending): %w", e.schedule.Len(), err)
+		}
+		if e.complete() {
+			return e.published, e.report(), nil
+		}
+		if e.batches.remaining == 0 {
+			return e.published, e.report(), fmt.Errorf("%w: reached document limit %d (%d pending)", ErrBuildBudget, e.batch.opts.MaxDocuments, e.schedule.Len())
+		}
+		batch := scheduledBatch{incremental: e.incremental, discoverImports: e.schedule.DiscoverImports()}
+		next, err := e.advance(ctx, &batch)
+		if err != nil {
+			return e.published, e.report(), fmt.Errorf("analyze batch (%d pending): %w", e.schedule.Len(), err)
+		}
+		e.published = next
+		added := e.schedule.Commit(batch.feedback)
+		e.batches.advance(added, e.schedule.Len())
+		// Cached reverse candidates already belong in the first report.
+		if e.callers != nil && e.callers.cached {
+			if err := e.indexCallers(ctx); err != nil {
+				return next, e.report(), err
 			}
-			e.published = next
-			e.schedule.Commit(batch.feedback)
-			if e.callers != nil && e.callers.cached {
-				if err := e.indexCallers(ctx); err != nil {
-					return next, e.report(), err
-				}
-			}
-			if publish != nil {
-				publish(next, e.report())
-			}
+		}
+		if publish != nil {
+			publish(next, e.report())
 		}
 	}
 }
@@ -91,7 +100,13 @@ func (e *evaluator) advance(ctx context.Context, batch *scheduledBatch) (*graph.
 	if e.schedule.Len() == 0 {
 		return e.batch.Result(), nil
 	}
-	for names := e.schedule.Wave(); len(names) > 0; names = e.schedule.Wave() {
+	staged := 0
+	for staged < e.batches.size {
+		names := e.schedule.Next(e.batches.size - staged)
+		if len(names) == 0 {
+			break
+		}
+		staged += len(names)
 		if err := e.stage(ctx, names); err != nil {
 			return nil, err
 		}
@@ -105,7 +120,7 @@ func (e *evaluator) advance(ctx context.Context, batch *scheduledBatch) (*graph.
 	// and schedule intact until the candidate succeeds.
 	// +link=component://docs/resource.md#文档顺序与资源开销
 	files := b.documents
-	if e.schedule.FinalBatch() {
+	if e.callers == nil && (staged == e.schedule.Len() || staged == e.batches.remaining) {
 		b.documents = nil
 		e.dependencies = nil
 		e.incremental = ir.IncrementalState{}
