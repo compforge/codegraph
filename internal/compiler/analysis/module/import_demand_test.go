@@ -22,7 +22,7 @@ func TestImportDemandAmbiguousLocal(t *testing.T) {
 		{Owner: 0, Name: "helper", Span: ir.Span{Start: 10, End: 16}},
 		{Owner: 1, Name: "run", Span: use},
 	}
-	if got, err := ImportDemand(t.Context(), f, 0); err != nil || got != nil {
+	if got, err := ImportDemand(t.Context(), f, 0); err != nil || len(got) != 1 || got[0].Kind != ir.AllExports {
 		t.Fatalf("expected full discovery, got %v, err %v", got, err)
 	}
 }
@@ -82,9 +82,31 @@ func TestForwardImportsUncertain(t *testing.T) {
 			{Bindings: []ir.ImportBinding{named}},
 			{Bindings: []ir.ImportBinding{other}},
 		}}
-		demand, err := ForwardImports(t.Context(), f, map[string]bool{"write": true})
-		if err != nil || demand != nil {
+		demand, err := ForwardImports(t.Context(), f, ir.Demand{Kind: ir.NamedExports, Names: map[string]bool{"write": true}})
+		if err != nil || len(demand) != 2 || demand[0].Kind != ir.AllExports || demand[1].Kind != ir.AllExports {
 			t.Fatalf("other=%+v demand=%v err=%v", other, demand, err)
+		}
+	}
+}
+
+// +case=All exports of a module can depend on one named import.
+// A closure traverses that same import without narrowing it.
+// +link=component://docs/ir/README.md#导入完整性
+func TestForwardImportCoverage(t *testing.T) {
+	f := namedImport("main.ts")
+	f.Lexical = ir.NewScopeFacts(10).BeginAnalysis()
+	f.Imports[0].Bindings[0].Local = "start"
+	for _, tc := range []struct{ input, want ir.DemandKind }{
+		{ir.NoDemand, ir.NoDemand},
+		{ir.AllExports, ir.NamedExports},
+		{ir.DependencyClosure, ir.DependencyClosure},
+	} {
+		got, err := ForwardImports(t.Context(), f, ir.Demand{Kind: tc.input})
+		if err != nil || len(got) != 1 || got[0].Kind != tc.want {
+			t.Fatalf("input %v: demand=%v err=%v", tc.input, got, err)
+		}
+		if tc.want == ir.NamedExports && (len(got[0].Names) != 1 || !got[0].Names["run"]) {
+			t.Fatalf("expected target spelling, got %v", got[0].Names)
 		}
 	}
 }

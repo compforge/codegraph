@@ -97,7 +97,9 @@ func qualifierDemand(f ir.Facts, needed func(int) bool) ir.ImportDemand {
 			continue
 		}
 		required, seen := used[imp.Alias]
-		demand[i].Required = imp.Form != ir.FormNamespace || !seen || required
+		if imp.Form != ir.FormNamespace || !seen || required {
+			demand[i].Kind = ir.AllExports
+		}
 		delete(used, imp.Alias)
 	}
 	// The declared package name can differ from the import path. Until the
@@ -109,7 +111,9 @@ func qualifierDemand(f ir.Facts, needed func(int) bool) ir.ImportDemand {
 	for i, imp := range f.Imports {
 		if imp.Alias == "" {
 			_, seen := used[imp.Binding]
-			demand[i].Required = implicit || !seen
+			if implicit || !seen {
+				demand[i].Kind = ir.AllExports
+			}
 		}
 	}
 	return demand

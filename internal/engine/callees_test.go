@@ -543,3 +543,40 @@ func TestCalleesDeferredImportScope(t *testing.T) {
 		}
 	}
 }
+
+// +case=A component entry reaches an admitted library through a longer
+// path. Its closure must survive a cycle back to the original symbol.
+// +link=component://docs/scheduler.md#按声明查找直接调用
+func TestCalleeComponentClosure(t *testing.T) {
+	const main = "import {save} from './lib'; import {log} from './log'; export function run(){save()} export function other(){log()}"
+	files := map[string]string{
+		"main.ts":   main,
+		"lib.ts":    "import {other} from './main'; export function save(){} export function reset(){other()}",
+		"entry.ts":  "import {forward} from './via'; export function start(){forward()}",
+		"via.ts":    "import {save} from './lib'; export function forward(){save()}",
+		"log.ts":    "import {audit} from './audit'; export function log(){} export function check(){audit()}",
+		"audit.ts":  "export function audit(){}",
+		"unused.ts": "export function unused(){}",
+	}
+	s, src := dependencySession(t, files, []pkg.Component{{Root: ".", Entrypoints: []string{"entry.ts"}}}, Options{})
+	subject := analysis.SymbolRoot("main.ts", strings.Index(main, "run()"))
+	req := analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{subject, analysis.ComponentRoot(".")}, InitialBatchSize: 1}
+	_, r, err := s.Analyze(t.Context(), req)
+	want := []string{"audit.ts", "entry.ts", "lib.ts", "log.ts", "main.ts", "via.ts"}
+	if err != nil || r.Status != analysis.Complete || !slices.Equal(r.Documents, want) || len(src.reads) != len(want) || slices.Index(src.reads, "lib.ts") >= slices.Index(src.reads, "via.ts") {
+		t.Fatalf("reads=%v docs=%v status=%s err=%v", src.reads, r.Documents, r.Status, err)
+	}
+
+	req.Scope.Documents = want[1:]
+	_, r, err = s.Analyze(t.Context(), req)
+	if err != nil || !slices.Equal(r.Documents, want[1:]) {
+		t.Fatalf("scoped docs=%v err=%v", r.Documents, err)
+	}
+
+	req.Scope = analysis.Scope{}
+	req.Roots = []analysis.Root{subject}
+	_, r, err = s.Analyze(t.Context(), req)
+	if err != nil || !slices.Equal(r.Documents, []string{"lib.ts", "main.ts"}) {
+		t.Fatalf("single root inherited closure: docs=%v err=%v", r.Documents, err)
+	}
+}

@@ -48,8 +48,8 @@ type callerSpec struct {
 }
 
 type calleeSpec struct {
-	Source                                       string
-	Reads, DeferredImports, MissingImports, Gaps []string
+	Source                                                   string
+	ExtraRoots, Reads, DeferredImports, MissingImports, Gaps []string
 }
 
 type relationSpec struct {

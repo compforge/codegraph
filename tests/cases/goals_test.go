@@ -60,10 +60,10 @@ func checkGoals(ctx context.Context, t *testing.T, spec Case, docs []cg.Document
 				})
 			}
 			for _, want := range spec.Callees {
-				c.checkCalls(ctx, t, analysis.Callees, want.Source, want.Reads, want.checkReport)
+				c.checkCalls(ctx, t, analysis.Callees, want.Source, want.ExtraRoots, want.Reads, want.checkReport)
 			}
 			for _, want := range spec.Callers {
-				c.checkCalls(ctx, t, analysis.Callers, want.Target, want.Reads, want.checkReport)
+				c.checkCalls(ctx, t, analysis.Callers, want.Target, nil, want.Reads, want.checkReport)
 			}
 		})
 	}

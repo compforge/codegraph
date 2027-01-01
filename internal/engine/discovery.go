@@ -76,13 +76,15 @@ func (e *evaluator) discoverImports(ctx context.Context, paths []string) error {
 			if err != nil {
 				return err
 			}
+		} else {
+			demand = f.DemandImports(ir.DependencyClosure)
 		}
 		if err := e.dependencies.Visit(ctx, f, demand, func(dep frontend.Dependency) {
 			p := scheduler.Proposal{
 				Path: dep.Path, Import: dep.Import, Manifest: frontend.IsManifest(dep.Path),
 				Local: owner != "" && owner == e.batch.resolution.Owner(dep.Path).Root,
 			}
-			if e.calleeDemand != nil && dep.Import.Path != "" && e.calleeDemand.Follow(dep.Import, dep.Path, demand) {
+			if e.calleeDemand != nil && dep.Import.Path != "" && e.calleeDemand.Follow(e.batch.sources, dep.Import, dep.Path, demand) {
 				if _, admitted := files[dep.Path]; admitted {
 					paths = append(paths, dep.Path)
 				}

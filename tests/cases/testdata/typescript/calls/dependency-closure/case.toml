@@ -1,0 +1,24 @@
+description = "An additional document root requires the transitive imports of a shared module"
+
+[[relations]]
+source = "main.ts#run"
+kind = "calls"
+expression = "save()"
+targets = ["lib.ts#save"]
+
+[[relations]]
+source = "lib.ts#other"
+kind = "calls"
+expression = "audit()"
+targets = ["audit.ts#audit"]
+
+[[callees]]
+source = "main.ts#run"
+reads = ["main.ts", "lib.ts"]
+deferredImports = ["./audit"]
+
+[[callees]]
+source = "main.ts#run"
+extraRoots = ["entry.ts"]
+reads = ["main.ts", "entry.ts", "lib.ts", "audit.ts"]
+deferredImports = []
