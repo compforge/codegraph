@@ -572,6 +572,16 @@ CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播�
 | `report.Remarks.Missed` | 没有完成的引用、调用、类型关系、导入项或资源匹配。未能证明的接收者仍属此项 |
 | `report.Remarks.Analysis` | 已能解释的动态访问、外部边界或当前目标主动跳过的导入 |
 | `report.Gaps()` | 按源码顺序合并 Diagnostics、Missed 和 Analysis，适合核对所有缺口 |
+| `report.GapsFor(id)` | 在同样的三组记录中，只返回直接归属该声明的缺口，顺序与 `Gaps()` 一致 |
+
+查找直接调用时，用 `report.GapsFor(report.SubjectID)` 检查目标声明。要统计未解析的调用，
+再选择 `Code == "unresolved_call"` 的记录。嵌套函数和相邻声明有各自的缺口，
+见[声明归属示例](../tests/cases/testdata/typescript/calls/finding-owners/)。
+`Diagnostic.OwnerID`（JSON 字段 `ownerID`）属于本次发布的图。文档级诊断和没有公开归属的记录保留在
+`Gaps()` 中，空 ID 查询返回空结果。
+
+目标声明没有直接缺口时，仍需检查请求状态和输入诊断。查找调用者时，未解析的调用可能位于其他声明中，
+不能按被调用者 ID 判断反向查询的覆盖程度。
 
 `Callees` 查询可能只需要同一文档中的部分导入。若当前范围内存在候选文件，查询却无需加载它，
 [该导入](ir/README.md#导入完整性)、导入项绑定和能直接追溯到它的未解析使用会进入 `Remarks.Analysis`。

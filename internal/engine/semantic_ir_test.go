@@ -407,3 +407,45 @@ export function run(input: any) { work(); input.save(); missing() }`)},
 		})
 	}
 }
+
+// +case=Republishing the same IR projects initializer findings through the selected dependency owner.
+// +link=component://docs/admission.md#局部绑定与依赖归属
+func TestFindingOwnerProjection(t *testing.T) {
+	docs := []Document{{Path: "main.ts", Content: []byte(`export function run() { const value = missing(); return value }`)}}
+	s, err := Compile(t.Context(), "initializer", docs, Options{Level: analysis.O2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodeSemanticIR(t.Context(), bytes.NewReader(encodeIR(t, s)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		policy *AdmissionPolicy
+		owner  string
+	}{
+		{nil, "value"},
+		{AnalysisAdmission(), "run"},
+		{&AdmissionPolicy{NodeKinds: []pkg.NodeKind{pkg.DocumentNodeKind}}, ""},
+		{nil, "value"},
+	} {
+		g, err := decoded.Publish(t.Context(), tc.policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gaps := g.Report().Gaps()
+		if len(gaps) != 1 || gaps[0].Message != "missing" {
+			t.Fatalf("owner=%q: gaps=%+v", tc.owner, gaps)
+		}
+		id := gaps[0].OwnerID
+		if tc.owner == "" {
+			if id != "" {
+				t.Fatalf("omitted declaration retained ID %q", id)
+			}
+			continue
+		}
+		if owner, ok := g.Node(id); !ok || owner.Name != tc.owner {
+			t.Fatalf("owner=%q, want %q, gaps=%+v", owner.Name, tc.owner, gaps)
+		}
+	}
+}

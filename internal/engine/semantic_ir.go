@@ -152,7 +152,7 @@ func (s *SemanticIR) Publish(ctx context.Context, override *AdmissionPolicy) (*g
 	return out.graph, err
 }
 
-const semanticIRHeader = "CodeGraph Semantic IR\x00\x04"
+const semanticIRHeader = "CodeGraph Semantic IR\x00\x05"
 
 type artifactHeader struct {
 	Input publicationInput

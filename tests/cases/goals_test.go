@@ -60,10 +60,14 @@ func checkGoals(ctx context.Context, t *testing.T, spec Case, docs []cg.Document
 				})
 			}
 			for _, want := range spec.Callees {
-				c.checkCalls(ctx, t, analysis.Callees, want.Source, want.Reads, nil, want.DeferredImports, want.MissingImports)
+				c.checkCalls(ctx, t, analysis.Callees, want.Source, want.Reads, want.checkReport)
 			}
 			for _, want := range spec.Callers {
-				c.checkCalls(ctx, t, analysis.Callers, want.Target, want.Reads, want.Documents, nil, nil)
+				c.checkCalls(ctx, t, analysis.Callers, want.Target, want.Reads, func(t *testing.T, r analysis.Report) {
+					if !slices.Equal(r.Documents, want.Documents) {
+						t.Errorf("compiled %v, want %v", r.Documents, want.Documents)
+					}
+				})
 			}
 		})
 	}

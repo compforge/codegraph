@@ -50,6 +50,7 @@ func compareDiagnostic(a, b pkg.Diagnostic) int {
 		cmp.Compare(a.Reason, b.Reason),
 		cmp.Compare(a.Relation, b.Relation),
 		cmp.Compare(a.ImportFailure, b.ImportFailure),
+		cmp.Compare(a.OwnerID, b.OwnerID),
 	)
 }
 
@@ -64,6 +65,25 @@ func (r *GraphReport) SortFindings() {
 // Verifiers use this view to distinguish explained gaps from silent misses.
 func (r GraphReport) Gaps() []pkg.Diagnostic {
 	gaps := slices.Concat(r.Diagnostics, r.Remarks.Missed, r.Remarks.Analysis)
+	slices.SortFunc(gaps, compareDiagnostic)
+	return gaps
+}
+
+// GapsFor returns directly owned diagnostics and remarks in source order.
+// For Callees use report.SubjectID. Incoming calls originate in other
+// declarations, so this cannot measure Callers coverage.
+func (r GraphReport) GapsFor(ownerID string) []pkg.Diagnostic {
+	if ownerID == "" {
+		return nil
+	}
+	var gaps []pkg.Diagnostic
+	for _, records := range [][]pkg.Diagnostic{r.Diagnostics, r.Remarks.Missed, r.Remarks.Analysis} {
+		for i := range records {
+			if records[i].OwnerID == ownerID {
+				gaps = append(gaps, records[i])
+			}
+		}
+	}
 	slices.SortFunc(gaps, compareDiagnostic)
 	return gaps
 }

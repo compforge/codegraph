@@ -88,6 +88,7 @@ type Use struct {
 // +spec=A finding belongs to the use that emitted it, even when several uses share a span.
 // +link=component://docs/ir/README.md#共享索引
 func (g *Graph) RecordUseFinding(u *Use, finding Finding) {
+	finding.Owner = SourceRef(finding.Path, u.Owner)
 	if finding.Status == pkg.StatusUnresolved {
 		finding.DeferredImport = g.deferredImport(finding.Path, u)
 	}

@@ -47,3 +47,22 @@ func TestGapChannels(t *testing.T) {
 		t.Fatal(counts)
 	}
 }
+
+// +case=All three channels retain independent findings at a shared source span.
+func TestGapsFor(t *testing.T) {
+	r := GraphReport{
+		Diagnostics: []pkg.Diagnostic{{Code: "parse_error"}, {OwnerID: "run", Code: "unresolved_import"}},
+		Remarks: Remarks{
+			Missed:   []pkg.Diagnostic{{OwnerID: "inner", Code: "unresolved_call"}, {OwnerID: "run", Code: "unresolved_call"}},
+			Analysis: []pkg.Diagnostic{{OwnerID: "run", Code: "dynamic_call"}},
+		},
+	}
+	got := r.GapsFor("run")
+	if len(got) != 3 || got[0].Code != "dynamic_call" || got[1].Code != "unresolved_call" || got[2].Code != "unresolved_import" {
+		t.Fatalf("owned gaps: %+v", got)
+	}
+	got[0].Code = ""
+	if len(r.Gaps()) != 5 || len(r.GapsFor("")) != 0 || len(r.GapsFor("absent")) != 0 || r.Remarks.Analysis[0].Code == "" {
+		t.Fatalf("report: %+v", r)
+	}
+}

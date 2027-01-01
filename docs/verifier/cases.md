@@ -91,6 +91,8 @@ confidence = "constrained"
 - 顶层 `diagnostics`、`missed`、`analysis` 分别断言诊断、未完成的绑定和已知分析边界。设置任一项即检查三组完整代码，未列出的组应为空。顺序无关，保留重复次数。全部省略则跳过检查。对照[循环继承](../../tests/cases/testdata/typescript/diagnostics/cyclic-inheritance/)和[动态接收者](../../tests/cases/testdata/typescript/diagnostics/dynamic-receiver/)。
 - `[[callees]]` 用 `source` 指定目标声明，`reads` 按顺序列出默认首批大小下必须读取的文档。每个目标都从空缓存开始，
   同时核对目标 ID、完整状态、实际读取顺序和与全量图相同的直接调用边及证据。
+  可选的 `gaps` 按源码顺序核对目标声明直接拥有的全部缺口代码。`gaps = []` 要求目标没有直接缺口，
+  其他声明可以有缺口。见[嵌套函数](../../tests/cases/testdata/typescript/calls/finding-owners/)。
   可选的 `deferredImports` 和 `missingImports` 按报告顺序列出最终发布中主动跳过与真正缺失的静态导入。
   声明任意一组会同时检查两组，省略的一组应为空。见[导入覆盖示例](../../tests/cases/testdata/typescript/calls/import-coverage/)。
   见 [TypeScript 导入别名](../../tests/cases/testdata/typescript/calls/callee-imports/) 和 [Python 导入](../../tests/cases/testdata/python/calls/callee-imports/)。

@@ -83,6 +83,19 @@ func Emit(ctx context.Context, index ir.EmitIndex, selected *selection.Plan, opt
 	if err := a.emit(ctx, failures); err != nil {
 		return Output{}, err
 	}
+	// +spec=Findings and dependency edges use the same source projection.
+	// A declaration omitted by this selection has no public owner ID.
+	// +link=component://docs/analysis.md#分析备注
+	for finding := range index.Findings() {
+		if err := ctx.Err(); err != nil {
+			return Output{}, err
+		}
+		d := findingDiagnostic(index.File(finding.Path), finding)
+		if owner := selected.Source(finding.Owner); owner.IsDeclaration() {
+			d.OwnerID = a.ids[owner]
+		}
+		a.diagnostics = append(a.diagnostics, d)
+	}
 	return Output{
 		SubjectID: a.ids[opts.Subject],
 		Nodes:     a.nodes, Relations: a.relations, Parents: a.parents,

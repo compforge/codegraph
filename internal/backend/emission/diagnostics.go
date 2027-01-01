@@ -20,9 +20,9 @@ func ExtractionDiagnostic(f ir.Facts, issue ir.Issue) pkg.Diagnostic {
 	return d
 }
 
-// FindingDiagnostic maps unresolved semantic uses to the public relation vocabulary.
+// findingDiagnostic maps unresolved semantic uses to the public relation vocabulary.
 // +spec=Internal use kinds must never escape through diagnostics.
-func FindingDiagnostic(f ir.Facts, finding ir.Finding) pkg.Diagnostic {
+func findingDiagnostic(f ir.SourceFile, finding ir.Finding) pkg.Diagnostic {
 	// Module resolution is an IR fact. Keep the public diagnostic vocabulary
 	// independent from the scheduler's use of that fact.
 	switch finding.Module {
@@ -50,6 +50,6 @@ func FindingDiagnostic(f ir.Facts, finding ir.Finding) pkg.Diagnostic {
 	return pkg.Diagnostic{
 		Resolution: finding.Resolution, Code: finding.Code, Message: finding.Reference,
 		Reason: finding.Reason, ImportFailure: finding.ImportFailure, DeferredImport: finding.DeferredImport,
-		Subject: pkg.RelationsSubject, Relation: kind, Location: Location(f.SourceFile(), finding.Span),
+		Subject: pkg.RelationsSubject, Relation: kind, Location: Location(f, finding.Span),
 	}
 }
