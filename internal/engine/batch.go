@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -370,7 +371,10 @@ func compileResolution(components []pkg.Component, imports []ImportResolution, l
 		if _, exists := out.Imports[key]; exists {
 			return out, fmt.Errorf("duplicate import resolution for %s at %d", entry.Document, key.Start)
 		}
-		out.Imports[key] = ir.ImportResolution{Targets: targets, Confidence: ir.Confidence(entry.Confidence), Basis: entry.Basis}
+		out.Imports[key] = ir.ImportResolution{
+			ImportedNames: slices.Clone(entry.Import.Names), Targets: targets,
+			Confidence: ir.Confidence(entry.Confidence), Basis: entry.Basis,
+		}
 	}
 	return out, nil
 }

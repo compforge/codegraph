@@ -93,6 +93,9 @@ type ImportKey struct {
 	Path, From, Binding string
 }
 type ImportResolution struct {
+	// ImportedNames preserves the original spellings at a supplied import
+	// site. Scheduling may use them before the source is read.
+	ImportedNames []string
 	// ProjectWide records a manifest-backed mapping that also holds outside
 	// this import site. An explicit per-use decision alone cannot set it.
 	ProjectWide bool

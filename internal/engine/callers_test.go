@@ -399,3 +399,71 @@ func TestCallerDistance(t *testing.T) {
 		}
 	}
 }
+
+// +case=A workspace entry re-exports the subject under a new name.
+// A tiny budget reaches its importer before scanning unrelated source.
+// +link=component://docs/scheduler.md#反向查找调用者
+func TestCallerWorkspaceEntry(t *testing.T) {
+	files := map[string]string{
+		"lib/api.ts":    "export function save(){}",
+		"lib/public.ts": "export {save as write} from './api'; export {other} from './other'",
+		"lib/other.ts":  "export function other(){}",
+		"z/run.ts":      "import {write as put} from 'library'; export function run(){put()}",
+		"a/idle.ts":     "export function idle(){}",
+		"a/legacy.ts":   "import {save} from '../lib/api'; export function legacy(){save()}",
+	}
+	facts := extractTestFacts(t, newTestExtractor(t, nil), "z/run.ts", files["z/run.ts"])
+	opts := Options{Imports: []ImportResolution{{Document: "z/run.ts", Import: facts.Imports[0], Targets: []string{"lib/public.ts"}, Confidence: pkg.Exact}}}
+	request := func(file, name string) analysis.Request {
+		return analysis.Request{Goal: analysis.Callers, Level: analysis.O1, Roots: []analysis.Root{analysis.SymbolRoot(file, strings.Index(files[file], name))}}
+	}
+	req := request("lib/api.ts", "save")
+	limited := opts
+	limited.MaxDocuments = 3
+	s, src := dependencySession(t, files, nil, limited)
+	g, r, err := s.Analyze(t.Context(), req)
+	if !errors.Is(err, ErrBuildBudget) || r.Status != analysis.Partial || s.references != nil || !slices.Equal(src.reads, []string{"lib/api.ts", "lib/public.ts", "z/run.ts"}) {
+		t.Fatalf("early status=%s reads=%v pending=%v unindexed=%v error=%v", r.Status, src.reads, r.Pending, r.Unindexed, err)
+	}
+	if calls := g.RelationsTo(r.SubjectID, pkg.Calls); len(calls) != 1 || calls[0].Location.Path != "z/run.ts" || !slices.Contains(r.Unindexed, "a/idle.ts") {
+		t.Fatalf("early calls=%v unindexed=%v", calls, r.Unindexed)
+	}
+	s, src = dependencySession(t, files, nil, opts)
+	g, r, err = s.Analyze(t.Context(), req)
+	if err != nil || r.Status != analysis.Complete || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 2 || !slices.Contains(src.reads, "a/idle.ts") {
+		t.Fatalf("complete status=%s reads=%v error=%v", r.Status, src.reads, err)
+	}
+	// A different subject would have a different cold order. The index is
+	// reusable because the visible set has not changed.
+	index := s.references
+	src.reads = nil
+	g, r, err = s.Analyze(t.Context(), request("z/run.ts", "run"))
+	if err != nil || r.Status != analysis.Complete || index == nil || s.references != index || slices.Contains(src.reads, "a/idle.ts") || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 0 {
+		t.Fatalf("changed subject status=%s reads=%v error=%v", r.Status, src.reads, err)
+	}
+}
+
+// +case=Supplied import names guide scanning even if the caller later
+// mutates its input. A stale hint cannot publish a call or skip the fallback.
+// +link=component://docs/scheduler.md#反向查找调用者
+func TestCallerImportHints(t *testing.T) {
+	files := map[string]string{
+		"lib/api.ts": "export function save(){}",
+		"a/idle.ts":  "export function idle(){}",
+		"b/stale.ts": "export function noop(){}",
+		"z/run.ts":   "import {save as write} from '../lib/api'; export function run(){write()}",
+	}
+	hint := ImportResolution{Document: "b/stale.ts", Import: FactImport{Path: "library", Names: []string{"save"}}, Targets: []string{"lib/api.ts"}, Confidence: pkg.Exact}
+	// A second direct importer would sort first without the name match.
+	other := ImportResolution{Document: "a/idle.ts", Import: FactImport{Path: "library"}, Targets: []string{"lib/api.ts"}, Confidence: pkg.Exact}
+	s, src := dependencySession(t, files, nil, Options{Imports: []ImportResolution{other, hint}})
+	hint.Import.Names[0] = "changed"
+	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("lib/api.ts", strings.Index(files["lib/api.ts"], "save"))}}
+	g, r, err := s.Analyze(t.Context(), req)
+	if err != nil || r.Status != analysis.Complete || !slices.Equal(src.reads, []string{"lib/api.ts", "b/stale.ts", "a/idle.ts", "z/run.ts"}) {
+		t.Fatalf("reads=%v status=%s error=%v", src.reads, r.Status, err)
+	}
+	if calls := g.RelationsTo(r.SubjectID, pkg.Calls); len(calls) != 1 || calls[0].Location.Path != "z/run.ts" || !slices.Equal(r.Documents, []string{"lib/api.ts", "z/run.ts"}) {
+		t.Fatalf("calls=%v documents=%v", calls, r.Documents)
+	}
+}

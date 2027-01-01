@@ -22,7 +22,8 @@ type callerSearch struct {
 	scope     *searchScope
 	language  string
 	manifests int
-	next      int
+	indexed   int
+	scan      *scheduler.CallerScan
 	cached    bool
 	index     *frontend.ReferenceIndex
 	search    *frontend.ReferenceSearch
@@ -49,25 +50,25 @@ func (v *searchScope) callerSearch(ctx context.Context, root string) (*callerSea
 			search.manifests++
 		}
 	}
+	// Keep the index key canonical across subjects and entry preferences.
 	slices.Sort(paths[:search.manifests])
-	if sources := paths[search.manifests:]; len(sources) > 1 {
-		entries, err := v.scanEntrypoints(ctx)
-		if err != nil {
-			return nil, err
-		}
-		scheduler.OrderDocuments(sources, entries)
-	}
+	slices.Sort(paths[search.manifests:])
 	search.paths = paths
-	search.cached = s.references != nil && slices.Equal(search.paths, s.references.paths)
+	search.cached = s.references != nil && slices.Equal(paths, s.references.paths)
 	if search.cached {
-		search.next = len(search.paths)
+		search.indexed = len(paths)
 	}
 	return search, nil
 }
 
-// Use a stable order independent of the queried symbol so the same visible
-// files always form the same index key. The scheduler only reorders already
-// eligible sources, after the separate manifest prefix.
+func (c *callerSearch) unindexed() []string {
+	if c.scan != nil {
+		return c.scan.Pending()
+	}
+	return slices.Clone(c.paths[c.indexed:])
+}
+
+// The component order breaks ties for paths without import evidence.
 // +link=component://docs/scheduler.md#反向查找调用者
 func (v *searchScope) scanEntrypoints(ctx context.Context) ([]string, error) {
 	components := v.session.config.resolution.Components
@@ -141,6 +142,9 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 	owner := b.resolution.Owner(root).Root
 	target := b.sources.Nodes[e.subject]
 	search, err := c.index.Search(ctx, root, target.Name, func(candidate frontend.ReferenceCandidate) {
+		if c.scan != nil && candidate.ReverseDepth != 0 {
+			c.scan.Follow(candidate.Path)
+		}
 		e.schedule.Propose(scheduler.Proposal{
 			Path: candidate.Path, Manifest: frontend.IsManifest(candidate.Path),
 			ReverseDepth: candidate.ReverseDepth, CallMatch: candidate.CallMatch,
@@ -163,20 +167,30 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 			return err
 		}
 		manifests[name] = f
-		c.next++
+		c.indexed++
 	}
 	// Scan-only manifests can propose callers but cannot affect the
 	// binding environment of the admitted graph.
 	scope := ir.NewAnalysisScope(manifests)
 	scope.Resolution = b.resolution.WithGoModule(b.opts.ModulePath)
-	sources := ir.NewSources(scope)
-	c.resolver = c.scope.dependencies(&sources.Scope)
+	scanGraph := ir.NewSources(scope)
+	c.resolver = c.scope.dependencies(&scanGraph.Scope)
 	c.resolver.Revisit(c.paths[:c.manifests])
-	return nil
+	entries, err := c.scope.scanEntrypoints(ctx)
+	if err != nil {
+		return err
+	}
+	sources := c.paths[c.manifests:]
+	if len(entries) > 0 {
+		sources = slices.Clone(sources)
+		scheduler.OrderDocuments(sources, entries)
+	}
+	c.scan, err = scheduler.NewCallerScan(ctx, sources, root, target.Name, b.resolution.Imports)
+	return err
 }
 
-// +spec=Yield after the first new caller candidate, even if the root
-// proposed forward dependencies. Later scans fill the next batch.
+// +spec=Yield on the first new candidate. A call-free module can share
+// its batch with a prioritized importer. Later scans fill the next batch.
 // +link=component://docs/scheduler.md#反向查找调用者
 func (e *evaluator) indexCallers(ctx context.Context) error {
 	c := e.callers
@@ -189,23 +203,43 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 	} else if e.schedule.Len() >= target {
 		return nil
 	}
-	for c.next < len(c.paths) && e.schedule.Len() < target {
-		if _, err := e.indexDocument(ctx, c.paths[c.next]); err != nil {
+	for c.indexed < len(c.paths) && e.schedule.Len() < target {
+		f, err := e.indexNextSource(ctx)
+		if err != nil {
 			return err
 		}
-		c.next++
+		// A forwarding module alone cannot publish a call. Give one
+		// prioritized importer a spare slot. A stale hint must not restart
+		// the fallback scan before the queued candidate is published.
+		if e.schedule.Len() == target && target < e.batches.size && len(f.Calls) == 0 &&
+			c.scan.HasPriority() && len(e.scanned) < e.batch.opts.MaxDocuments {
+			if _, err := e.indexNextSource(ctx); err != nil {
+				return err
+			}
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	e.schedule.Scanned()
-	if c.next == len(c.paths) {
+	if c.indexed == len(c.paths) {
 		if !c.cached {
 			e.session.references = &callerIndex{paths: c.paths, refs: c.index}
 		}
 		e.callers = nil
 	}
 	return nil
+}
+
+func (e *evaluator) indexNextSource(ctx context.Context) (ir.Facts, error) {
+	c := e.callers
+	f, err := e.indexDocument(ctx, c.scan.Next())
+	if err != nil {
+		return ir.Facts{}, err
+	}
+	c.scan.Commit()
+	c.indexed++
+	return f, nil
 }
 
 // Admit only selected facts to the extraction cache. An importer discovered
