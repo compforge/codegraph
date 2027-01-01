@@ -158,6 +158,10 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 			return nil, err
 		}
 		e.callers = search
+		if !search.cached {
+			cache := b.opts.ExtractionCache
+			b.sources.Scan = ir.NewDocumentScan(min(defaultCacheDocuments, cache.maxDocuments), min(defaultCacheSourceBytes, cache.maxSourceBytes))
+		}
 	}
 	if e.schedule.DiscoverImports() {
 		e.dependencies = scope.dependencies(&b.sources.Scope)

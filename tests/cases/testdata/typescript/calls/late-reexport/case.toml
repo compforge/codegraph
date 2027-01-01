@@ -14,6 +14,6 @@ targets = ["app.ts#run"]
 
 [[callers]]
 target = "lib.ts#save"
-# The text hit promotes bridge. Indexing app then connects its alias to save.
-reads = ["lib.ts", "agent.ts", "app.ts", "bridge.ts", "unused.ts", "agent.ts"]
+# The bridge connects app to save. The scan retains agent until app reveals its caller.
+reads = ["lib.ts", "agent.ts", "app.ts", "bridge.ts", "unused.ts"]
 documents = ["agent.ts", "app.ts", "bridge.ts", "lib.ts"]

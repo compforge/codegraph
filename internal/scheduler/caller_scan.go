@@ -179,23 +179,23 @@ func (s *Schedule) CallerScanSize(size, remaining int) int {
 // spent, queued documents already charged to the scan can still advance
 // the graph. Keep explicit roots and the relative order within both groups.
 // +link=component://docs/scheduler.md#反向查找调用者
-func (s *Schedule) CallerBatchSize(size, remaining int, scanned map[string]bool) int {
+func (s *Schedule) CallerBatchSize(size, remaining int, scanned func(string) bool) int {
 	if remaining >= size {
 		return size
 	}
 	if remaining == 0 {
 		slices.SortStableFunc(s.pending[s.roots:], func(a, b string) int {
-			if scanned[a] == scanned[b] {
+			if scanned(a) == scanned(b) {
 				return 0
 			}
-			if scanned[a] {
+			if scanned(a) {
 				return -1
 			}
 			return 1
 		})
 	}
 	for i, name := range s.pending[:min(size, s.Len())] {
-		if !scanned[name] {
+		if !scanned(name) {
 			if remaining == 0 {
 				// Let the normal read report the first blocked path.
 				return max(1, i)

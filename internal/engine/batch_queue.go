@@ -252,7 +252,7 @@ func (g *batchQueue) extractForAnalysis(ctx context.Context, doc Document) (ir.F
 	if g.excludedMaterial(doc) != "" || !g.parsesDocument(doc) {
 		return documentFacts(doc), nil
 	}
-	f, err := g.extractor.extract(ctx, extractionInput{document: doc, transient: g.cacheReadOnly})
+	f, err := g.extractOrReuse(ctx, doc)
 	if err != nil {
 		return ir.Facts{}, err
 	}
@@ -264,6 +264,20 @@ func (g *batchQueue) extractForAnalysis(ctx context.Context, doc Document) (ir.F
 		f.Predeclared = nil
 	}
 	return f, nil
+}
+
+// Admission waits for all readers of the scan before transferring facts.
+// Preserve the complete immutable extraction for other analysis levels.
+func (g *batchQueue) extractOrReuse(ctx context.Context, doc Document) (ir.Facts, error) {
+	if scan := g.sources.Scan; scan != nil {
+		if f := scan.Facts(doc.Path); f != nil {
+			if !doc.matches(*f) {
+				return ir.Facts{}, fmt.Errorf("%w: %s", ErrSnapshotChanged, doc.Path)
+			}
+			return g.opts.ExtractionCache.intern(doc.Key(), *f), nil
+		}
+	}
+	return g.extractor.extract(ctx, extractionInput{document: doc, transient: g.cacheReadOnly})
 }
 
 // stageBatch joins one private batch for Analyze, Compile or a checkpoint.

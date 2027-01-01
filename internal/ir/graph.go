@@ -83,6 +83,9 @@ type Graph struct {
 // Analysis holds inputs and working state for admission and a single solve.
 // Only Result crosses the publication boundary.
 type Analysis struct {
+	// Scan belongs to the source graph only. Forks and checkpoints see
+	// exclusively the documents admitted through AddDocument.
+	Scan                *DocumentScan
 	source              *Graph // retained until the declaration pass commits
 	pendingDeclarations []string
 	limits              Limits
@@ -130,6 +133,9 @@ func NewSources(scope AnalysisScope) *Graph {
 func (g *Graph) AddDocument(f Facts) {
 	if _, ok := g.Files[f.Path]; ok {
 		return
+	}
+	if g.Scan != nil {
+		g.Scan.admit(f.Path)
 	}
 	g.Files[f.Path] = f
 	g.Scope.Names = append(g.Scope.Names, f.Path)

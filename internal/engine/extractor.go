@@ -143,6 +143,11 @@ type ExtractionCache struct {
 	maxSourceBytes, sourceBytes int64
 }
 
+const (
+	defaultCacheDocuments   = 256
+	defaultCacheSourceBytes = 32 << 20
+)
+
 // NewExtractionCache creates a bounded, in-memory extraction cache. Zero limits
 // select 256 document versions and 32 MiB of source; negative limits are invalid.
 func NewExtractionCache(maxDocuments int, maxSourceBytes int64) (*ExtractionCache, error) {
@@ -150,10 +155,10 @@ func NewExtractionCache(maxDocuments int, maxSourceBytes int64) (*ExtractionCach
 		return nil, errors.New("cache limits must not be negative")
 	}
 	if maxDocuments == 0 {
-		maxDocuments = 256
+		maxDocuments = defaultCacheDocuments
 	}
 	if maxSourceBytes == 0 {
-		maxSourceBytes = 32 << 20
+		maxSourceBytes = defaultCacheSourceBytes
 	}
 	return &ExtractionCache{entries: map[MaterialKey]ir.Facts{}, maxDocuments: maxDocuments, maxSourceBytes: maxSourceBytes}, nil
 }
@@ -174,7 +179,7 @@ func (c *ExtractionCache) intern(key MaterialKey, facts ir.Facts) ir.Facts {
 	if cached, exists := c.entries[key]; exists {
 		return cached
 	}
-	size := int64(len(facts.Source) + len(facts.Gitlink) + len(facts.Symlink))
+	size := facts.MaterialBytes()
 	if len(c.entries) >= c.maxDocuments || size > c.maxSourceBytes-c.sourceBytes {
 		return facts
 	}

@@ -21,8 +21,6 @@ type evaluator struct {
 	schedule     *scheduler.Schedule
 	batches      batchPlan
 	callers      *callerSearch
-	scanned      map[string]bool
-	scanBytes    int64
 	demand       ir.ImportDemand
 	root         analysis.Root
 	subject      ir.Ref
@@ -58,6 +56,9 @@ func (e *evaluator) report() analysis.Report {
 // Only a successful analysis commits reserved paths and replaces the
 // last immutable publication.
 func (e *evaluator) run(ctx context.Context, publish func(*graph.Graph, analysis.Report)) (*graph.Graph, analysis.Report, error) {
+	if scan := e.batch.sources.Scan; scan != nil {
+		defer scan.Release()
+	}
 	for {
 		if e.subject.IsDeclaration() && e.callers != nil {
 			if err := e.indexCallers(ctx); err != nil {
@@ -116,8 +117,8 @@ func (e *evaluator) advance(ctx context.Context) (publication, error) {
 func (e *evaluator) solveBatch(ctx context.Context) (*solution, error) {
 	staged := 0
 	size := e.batches.size
-	if e.scanned != nil {
-		size = e.schedule.CallerBatchSize(size, e.batch.opts.MaxDocuments-len(e.scanned), e.scanned)
+	if scan := e.batch.sources.Scan; scan != nil {
+		size = e.schedule.CallerBatchSize(size, e.batch.opts.MaxDocuments-scan.Len(), scan.Has)
 	}
 	for staged < size {
 		names := e.schedule.Next(size - staged)
@@ -156,6 +157,10 @@ func (e *evaluator) solve(ctx context.Context, final bool) (*solution, error) {
 	// and schedule intact until the candidate succeeds.
 	// +link=component://docs/resource.md#文档顺序与资源开销
 	if final {
+		if sources.Scan != nil {
+			sources.Scan.Release()
+			sources.Scan = nil
+		}
 		b.sources = nil
 		e.dependencies = nil
 		e.incremental = ir.IncrementalState{}
