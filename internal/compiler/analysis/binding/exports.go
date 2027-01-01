@@ -72,25 +72,28 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 		}
 		return nil
 	}
-	var plan exportPlan
-	retained := 0
-	if previous != nil && len(previous.Rules) > 0 {
-		if slices.Equal(previous.Rules, rules) {
-			retained = previous.Proofs
-			if retained > g.Remaining(limit) {
-				return ir.ErrEvidenceLimit
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			g.RecordExports(previous.Bindings, retained)
-			return nil
+	if previous != nil && slices.Equal(previous.Rules, rules) {
+		if previous.Proofs > g.Remaining(limit) {
+			return ir.ErrEvidenceLimit
 		}
-		var err error
-		plan, err = planExports(ctx, previous.Rules, rules)
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
+		g.RecordExports(previous.Bindings, previous.Proofs)
+		return nil
+	}
+
+	var old []ir.ExportRule
+	var capacity int
+	if previous != nil {
+		old, capacity = previous.Rules, len(previous.Bindings)
+	}
+	plan, err := planExports(ctx, old, rules)
+	if err != nil {
+		return err
+	}
+	retained := 0
+	if plan.incremental {
 		for key, b := range previous.Bindings {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -103,19 +106,15 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 			return ir.ErrEvidenceLimit
 		}
 	}
-	closure, err := solveExports(ctx, rules, plan, g.Remaining(limit)-retained)
+	closure, err := solveExports(ctx, plan, g.Remaining(limit)-retained)
 	if err != nil {
 		return err
-	}
-	var capacity int
-	if previous != nil {
-		capacity = len(previous.Bindings)
 	}
 	table, err := closure.bindings(ctx, g, plan, capacity)
 	if err != nil {
 		return err
 	}
-	if plan != nil {
+	if plan.incremental {
 		for key, b := range previous.Bindings {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -136,22 +135,16 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 	return nil
 }
 
-func solveExports(ctx context.Context, rules []ir.ExportRule, plan exportPlan, limit int) (*exportClosure, error) {
-	explicit := map[ir.ExportKey]bool{}
-	routes := map[ir.ExportKey][]ir.ExportRule{}
+func solveExports(ctx context.Context, plan *exportPlan, limit int) (*exportClosure, error) {
+	deps := plan.deps
 	closure := exportClosure{byFact: make(map[exportFact]*fixpoint.Task[exportProof]), limit: limit}
-	for _, r := range rules {
+	for i := range deps.rules {
+		r := &deps.rules[i]
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if plan != nil && !plan.unit(r.Key).needed {
+		if plan.incremental && !plan.unit(r.Key).needed {
 			continue
-		}
-		if !r.Key.Wildcard {
-			explicit[r.Key] = true
-		}
-		if r.From.Path != "" {
-			routes[r.From] = append(routes[r.From], r)
 		}
 		if r.Boundary != 0 {
 			origin := r.External
@@ -186,9 +179,13 @@ func solveExports(ctx context.Context, rules []ir.ExportRule, plan exportPlan, l
 			sources = sources[:1]
 		}
 		for _, source := range sources {
-			for _, r := range routes[source] {
+			for r := range deps.Outgoing(source) {
 				if err := ctx.Err(); err != nil {
 					return err
+				}
+				// A replayed source can also feed an unaffected sibling.
+				if plan.incremental && !plan.unit(r.Key).needed {
+					continue
 				}
 				if f.kind == exportValue && r.TypeOnly {
 					continue
@@ -196,7 +193,7 @@ func solveExports(ctx context.Context, rules []ir.ExportRule, plan exportPlan, l
 				dest := r.Key
 				if source.Wildcard {
 					dest.Name, dest.Wildcard = f.key.Name, f.key.Wildcard
-					if !dest.Wildcard && (r.Exclude != "" && dest.Name == r.Exclude || explicit[dest]) {
+					if !dest.Wildcard && (r.Exclude != "" && dest.Name == r.Exclude || deps.explicit(dest)) {
 						continue
 					}
 				} else if f.kind == exportItem {
@@ -218,14 +215,14 @@ func solveExports(ctx context.Context, rules []ir.ExportRule, plan exportPlan, l
 }
 
 // Count ambiguity within each lookup space only after convergence.
-func (c *exportClosure) bindings(ctx context.Context, g *ir.Graph, plan exportPlan, capacity int) (ir.ExportTable, error) {
+func (c *exportClosure) bindings(ctx context.Context, g *ir.Graph, plan *exportPlan, capacity int) (ir.ExportTable, error) {
 	table := make(ir.ExportTable, capacity)
 	for _, proof := range c.order {
 		f := proof.fact
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if plan != nil && !plan.unit(f.key).changed {
+		if plan.incremental && !plan.unit(f.key).changed {
 			continue
 		}
 		b := table[f.key]

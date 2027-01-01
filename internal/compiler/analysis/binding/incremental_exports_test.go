@@ -281,22 +281,102 @@ func benchmarkExportChains(b *testing.B, shared bool) {
 			var previous []ir.ExportRule
 			var solved int
 			for _, prefix := range batches {
-				var plan exportPlan
-				if reuse && previous != nil {
-					var err error
-					plan, err = planExports(b.Context(), previous, prefix)
-					if err != nil {
-						b.Fatal(err)
-					}
+				plan, err := planExports(b.Context(), previous, prefix)
+				if err != nil {
+					b.Fatal(err)
 				}
-				closure, err := solveExports(b.Context(), prefix, plan, 2*len(prefix))
+				closure, err := solveExports(b.Context(), plan, 2*len(prefix))
 				if err != nil {
 					b.Fatal(err)
 				}
 				solved += len(closure.order)
-				previous = prefix
+				if reuse {
+					previous = prefix
+				}
 			}
 			b.ReportMetric(float64(solved), "proofs/op")
 		})
+	}
+}
+
+// +case=Both directions borrow the same ordered forwarding rules, including
+// parallel proofs and self-loops. A source alone cannot shadow a wildcard.
+// +link=component://docs/resource.md#跨批次复用导出绑定
+func TestExportDependencies(t *testing.T) {
+	source := ir.ExportKey{Path: "source", Name: "run"}
+	dest := ir.ExportKey{Path: "api", Name: "start"}
+	local := ir.ExportKey{Path: "api", Name: "stop"}
+	rules := []ir.ExportRule{
+		{Key: dest, From: source, Confidence: ir.Constrained},
+		{Key: local, Boundary: ir.ExportUnavailable},
+		{Key: dest, From: dest, Confidence: ir.Exact},
+		{Key: dest, From: source, Confidence: ir.Exact},
+	}
+	g, err := indexExports(t.Context(), rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(slices.Collect(g.Nodes())) != 3 || g.explicit(source) || !g.explicit(local) {
+		t.Fatal("lost isolated export or treated an unbound source as explicit")
+	}
+	if !slices.Equal(slices.Collect(g.Outgoing(source)), []*ir.ExportRule{&rules[0], &rules[3]}) ||
+		!slices.Equal(slices.Collect(g.Incoming(dest)), []*ir.ExportRule{&rules[0], &rules[2], &rules[3]}) {
+		t.Fatal("forwarding rules were copied, dropped or reordered")
+	}
+}
+
+// +case=Replaying a shared source for a new alias must not spend the
+// evidence budget again on the existing alias.
+// +link=component://docs/resource.md#跨批次复用导出绑定
+func TestReplaySharedExportSource(t *testing.T) {
+	source := ir.ExportKey{Path: "lib", Name: "run"}
+	first := ir.ExportKey{Path: "api", Name: "start"}
+	second := ir.ExportKey{Path: "api", Name: "resume"}
+	rules := []ir.ExportRule{
+		{Key: source, Declaration: ir.DeclarationRef("lib", 0), Space: ir.ValueSpace},
+		{Key: first, From: source, Confidence: ir.Exact},
+		{Key: second, From: source, Confidence: ir.Exact},
+	}
+	state := new(ir.ExportSolution)
+	base := exportGraph(t, rules[:2], state)
+	if err := LinkExports(t.Context(), base, 6); err != nil {
+		t.Fatal(err)
+	}
+	next := exportGraph(t, rules, state)
+	// Each rule produces a declaration and a value.
+	if err := LinkExports(t.Context(), next, 9); err != nil {
+		t.Fatal(err)
+	}
+	if next.Exports[first] != base.Exports[first] || !reflect.DeepEqual(next.Exports[second], base.Exports[first]) || state.Proofs != 6 {
+		t.Fatalf("unexpected bindings or proofs: %+v", state)
+	}
+}
+
+// +case=An implicit name from export * can be a named forwarding source.
+// Adding and removing a local shadow must update the downstream alias.
+// +link=component://docs/resource.md#跨批次复用导出绑定
+func TestWildcardToNamedExport(t *testing.T) {
+	source := ir.ExportKey{Path: "model", Name: "User"}
+	member := ir.ExportKey{Path: "barrel", Name: "User"}
+	alias := ir.ExportKey{Path: "api", Name: "Account"}
+	rules := []ir.ExportRule{
+		{Key: source, Declaration: ir.DeclarationRef(source.Path, 0), Space: ir.TypeSpace},
+		{Key: ir.ExportKey{Path: member.Path, Wildcard: true}, From: ir.ExportKey{Path: source.Path, Wildcard: true}, Confidence: ir.Exact},
+		{Key: alias, From: member, Confidence: ir.Exact},
+		{Key: member, Declaration: ir.DeclarationRef(member.Path, 0), Space: ir.TypeSpace},
+	}
+	state := new(ir.ExportSolution)
+	for _, n := range []int{3, 4, 3} {
+		g := exportGraph(t, rules[:n], state)
+		if err := LinkExports(t.Context(), g, 100); err != nil {
+			t.Fatal(err)
+		}
+		want := rules[0].Declaration
+		if n == 4 {
+			want = rules[3].Declaration
+		}
+		if got := g.Exports[alias]; got == nil || len(got.Types) != 1 || got.Types[0].Ref != want {
+			t.Fatalf("%d rules: got %+v, want %v", n, got, want)
+		}
 	}
 }
