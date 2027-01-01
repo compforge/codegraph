@@ -660,3 +660,29 @@ func TestCallerDemandPerSubject(t *testing.T) {
 		}
 	}
 }
+
+// +case=A malformed candidate remains visible on cold and warm scans without hiding a valid caller.
+// +link=component://docs/analysis.md#按声明查找调用者
+func TestCallGoalParseDiagnostics(t *testing.T) {
+	files := map[string]string{"api.py": "def save(): pass\n", "bad.py": "def :\n", "use.py": "from api import save\ndef run(): save()\n"}
+	s, _ := dependencySession(t, files, nil, Options{})
+	defer s.Release()
+	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("api.py", 4)}}
+	for i := range 2 {
+		g, r, err := s.Analyze(t.Context(), req)
+		if err != nil || r.Status != analysis.Complete || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 1 || r.Materials.Failed != 1 || !hasDiagnostic(r.GraphReport, "parse_error") || s.references == nil {
+			t.Fatalf("scan %d: status=%s docs=%v diagnostics=%v err=%v", i, r.Status, r.Documents, r.Diagnostics, err)
+		}
+		if rows := query(t, g, `MATCH (f:Document {path:'bad.py'}) RETURN f`, nil); len(rows) != 1 {
+			t.Fatalf("failed document: %v", rows)
+		}
+	}
+	for _, goal := range []analysis.Goal{analysis.Callers, analysis.Callees} {
+		req.Goal = goal
+		req.Roots = []analysis.Root{analysis.SymbolRoot("bad.py", 4)}
+		g, r, err := s.Analyze(t.Context(), req)
+		if err == nil || g != nil || r.Status != analysis.Failed || len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "parse_error" || r.Diagnostics[0].Location.Path != "bad.py" {
+			t.Fatalf("goal %v: status=%s diagnostics=%v err=%v", goal, r.Status, r.Diagnostics, err)
+		}
+	}
+}
