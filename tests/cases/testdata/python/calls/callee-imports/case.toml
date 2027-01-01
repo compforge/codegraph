@@ -15,10 +15,12 @@ targets = ["network.py#send"]
 
 [[callees]]
 source = "main.py#create"
+deferredImports = ["network.send"]
 reads = ["main.py", "storage.py"]
 
 [[callees]]
 source = "main.py#notify"
+deferredImports = ["storage.save"]
 reads = ["main.py", "network.py"]
 
 [[callers]]

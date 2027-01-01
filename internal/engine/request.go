@@ -155,6 +155,7 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 		e.root = req.Roots[0]
 	}
 	if e.schedule.PrioritizeCallees() {
+		b.sources.Scope.Resolution.DeferredImports = make(map[ir.ImportID]string)
 		adapter := frontend.Lookup(frontend.Detect(e.root.Path()))
 		e.calleeDemand = pipeline.NewCalleeDemand(roots, adapter.PackageImports)
 	}

@@ -87,6 +87,7 @@ type Finding struct {
 	pkg.Resolution
 	Module                                                 ModuleStatus // Only module specifier findings carry this state.
 	Path, Code, Reference, Relation, Reason, ImportFailure string
+	DeferredImport                                         string
 	Span                                                   Span
 }
 

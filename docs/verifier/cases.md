@@ -91,6 +91,8 @@ confidence = "constrained"
 - 顶层 `diagnostics`、`missed`、`analysis` 分别断言诊断、未完成的绑定和已知分析边界。设置任一项即检查三组完整代码，未列出的组应为空。顺序无关，保留重复次数。全部省略则跳过检查。对照[循环继承](../../tests/cases/testdata/typescript/diagnostics/cyclic-inheritance/)和[动态接收者](../../tests/cases/testdata/typescript/diagnostics/dynamic-receiver/)。
 - `[[callees]]` 用 `source` 指定目标声明，`reads` 按顺序列出默认首批大小下必须读取的文档。每个目标都从空缓存开始，
   同时核对目标 ID、完整状态、实际读取顺序和与全量图相同的直接调用边及证据。
+  可选的 `deferredImports` 和 `missingImports` 按报告顺序列出最终发布中主动跳过与真正缺失的静态导入。
+  声明任意一组会同时检查两组，省略的一组应为空。见[导入覆盖示例](../../tests/cases/testdata/typescript/calls/import-coverage/)。
   见 [TypeScript 导入别名](../../tests/cases/testdata/typescript/calls/callee-imports/) 和 [Python 导入](../../tests/cases/testdata/python/calls/callee-imports/)。
 - `[[callers]]` 用 `target` 指定被调用声明，`reads` 检查默认首批大小下的冷查询读取顺序，`documents` 检查最终图中按路径排列的文档。
   将目标的全部直接调用入边及证据与全量图比较。见 [TypeScript 重导出与同名遮蔽](../../tests/cases/testdata/typescript/calls/caller-imports/)。
@@ -108,6 +110,8 @@ O1 和 O2 各自以同级别、一次性分析所有文档的结果为基准。�
 - [调用查询](../../tests/cases/call_goals_test.go)分别以 1 和 2 为首批大小启动独立会话。每次发布都要能找到目标声明，最终只对照该声明的直接调用入边或出边及证据。
   `reads` 记录实际读取，允许同一路径出现多次。例如 [Go 的反向查询](../../tests/cases/testdata/go/calls/package-callees/)先扫描 `init/init.go`，读到调用方的空白导入后再读取它参与编译。
 - 对所有目标，每批都按报告中的 `Documents` 独立构图，逐项比较节点、关系及证据、文件和目录依赖、去除耗时的报告。会话释放后再检查每份历史图。
+  独立构图看不到原始目录中的未读候选。比较时仅将带 `DeferredImport` 的分析备注按原始诊断重新归类，
+  仍逐条比较代码、位置和原因。
 
 若补入文档会改变先前的判断，可用 `[prefix]` 指定额外一次 `All` 请求的首批文档及其关系。首批应为非空真子集。
 例如[同名星号导出](../../tests/cases/testdata/typescript/types/ambiguous-alias/)在首批只有一个可见目标。

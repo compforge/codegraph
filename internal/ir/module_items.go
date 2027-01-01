@@ -261,7 +261,11 @@ func (x *Graph) CallQualifier(f Facts, call Call) *Ref {
 	if !ok {
 		return nil
 	}
-	ref, ok := x.LocalImport(f, call.Receiver, receiver, ValueSpace)
+	return x.namespaceQualifier(f, call.Receiver, receiver)
+}
+
+func (x *Graph) namespaceQualifier(f Facts, name string, receiver Span) *Ref {
+	ref, ok := x.LocalImport(f, name, receiver, ValueSpace)
 	if !ok || !x.namespaceImport(f.Path, ref) {
 		return nil
 	}

@@ -38,12 +38,13 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 		"call import": func(_ *graphRecord, d *fileInputRecord) {
 			d.Calls[0].Imported, d.Calls[0].StandaloneImport = true, &target
 		},
-		"reference import":  func(_ *graphRecord, d *fileInputRecord) { d.References[0].Direct = &target },
-		"missing reference": func(_ *graphRecord, d *fileInputRecord) { d.References = nil },
-		"reference owner":   func(_ *graphRecord, d *fileInputRecord) { d.References[0].Owner = 3 },
-		"decorated":         func(_ *graphRecord, d *fileInputRecord) { d.References[0].Decorated = 3 },
-		"origin":            func(_ *graphRecord, d *fileInputRecord) { d.References[0].Fallback = 255 },
-		"reference kind":    func(v *graphRecord, _ *fileInputRecord) { v.Files[0].References[0].Kind = pkg.UsesResource },
+		"invalid deferred qualifier": func(_ *graphRecord, d *fileInputRecord) { d.DeferredQualifiers = map[int]Ref{0: target} },
+		"reference import":           func(_ *graphRecord, d *fileInputRecord) { d.References[0].Direct = &target },
+		"missing reference":          func(_ *graphRecord, d *fileInputRecord) { d.References = nil },
+		"reference owner":            func(_ *graphRecord, d *fileInputRecord) { d.References[0].Owner = 3 },
+		"decorated":                  func(_ *graphRecord, d *fileInputRecord) { d.References[0].Decorated = 3 },
+		"origin":                     func(_ *graphRecord, d *fileInputRecord) { d.References[0].Fallback = 255 },
+		"reference kind":             func(v *graphRecord, _ *fileInputRecord) { v.Files[0].References[0].Kind = pkg.UsesResource },
 		"resource owner": func(v *graphRecord, _ *fileInputRecord) {
 			v.Files[0].ResourceReferences = []ResourceReference{{Owner: 3}}
 		},

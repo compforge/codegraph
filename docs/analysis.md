@@ -570,8 +570,14 @@ CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播�
 |---|---|
 | `report.Remarks.Passed` | 在发布裁剪前得到 `resolved` 的语义使用数。外部和内建使用可以解析到边界。与 `Analysis.Resolutions` 一样排除继承结构子句，同一使用只计一次 |
 | `report.Remarks.Missed` | 没有完成的引用、调用、类型关系、导入项或资源匹配。未能证明的接收者仍属此项 |
-| `report.Remarks.Analysis` | 已能解释的动态访问或外部边界，例如显式 `any` 上的读取 |
+| `report.Remarks.Analysis` | 已能解释的动态访问、外部边界或当前目标主动跳过的导入 |
 | `report.Gaps()` | 按源码顺序合并 Diagnostics、Missed 和 Analysis，适合核对所有缺口 |
+
+`Callees` 查询可能只需要同一文档中的部分导入。若当前范围内存在候选文件，查询却无需加载它，
+[该导入](ir/README.md#导入完整性)、导入项绑定和能直接追溯到它的未解析使用会进入 `Remarks.Analysis`。
+`Diagnostic.DeferredImport` 记录对应的导入路径，JSON 字段为 `deferredImport`。原始诊断代码、原因和位置保持不变。
+例如[这个查询](../tests/cases/testdata/typescript/calls/import-coverage/)跳过 `./store`，而 `./absent` 没有候选文件，
+仍报告缺失。被遮蔽的名称和无法证明来源的字段访问不会继承这个标记。
 
 普通构图只保留 Passed 计数。通过 `Compile` 得到 Semantic IR 后，可用 `for use := range compiled.Passed("app.ts")`
 按文档读取已解析使用的名称、位置和来源。计数单位是语义使用或缺口记录，不能相加推算总关系数。

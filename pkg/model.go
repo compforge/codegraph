@@ -219,6 +219,8 @@ type Diagnostic struct {
 	Resolution
 	// Reason records a more specific gap, including the failed lookup behind a call.
 	Reason string `json:"reason,omitempty"`
+	// DeferredImport names the visible import skipped for this analysis goal.
+	DeferredImport string `json:"deferredImport,omitempty"`
 	// ImportFailure records the failure of the specific import item behind this gap.
 	ImportFailure string            `json:"importFailure,omitempty"`
 	Code          string            `json:"code"`

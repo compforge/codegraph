@@ -2,6 +2,7 @@ package frontend
 
 import (
 	"context"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -45,6 +46,12 @@ func (d *Dependencies) Revisit(added []string) []string {
 				d.jsImporters = append(d.jsImporters, name)
 			}
 		}
+		if !admitted {
+			if d.unavailable == nil {
+				d.unavailable = make(map[string]bool)
+			}
+			d.unavailable[name] = true
+		}
 		if !IsManifest(name) {
 			continue
 		}
@@ -52,12 +59,6 @@ func (d *Dependencies) Revisit(added []string) []string {
 			retry = append(retry, importer)
 		}
 		delete(d.waiting, name)
-		if !admitted {
-			if d.unavailable == nil {
-				d.unavailable = make(map[string]bool)
-			}
-			d.unavailable[name] = true
-		}
 		if cfg := f.ImportConfig; cfg != nil {
 			switch cfg.Kind {
 			case ir.GoModuleProvider:
@@ -67,6 +68,12 @@ func (d *Dependencies) Revisit(added []string) []string {
 			}
 		}
 	}
+	// A failed or excluded read is evidence of its own. A different
+	// importer may also have supplied a previously deferred document.
+	maps.DeleteFunc(d.scope.Resolution.DeferredImports, func(_ ir.ImportID, name string) bool {
+		_, admitted := d.scope.Files[name]
+		return admitted || d.unavailable[name]
+	})
 	if goChanged {
 		retry = append(retry, d.goImporters...)
 	}
@@ -88,12 +95,24 @@ type Dependency struct {
 	Import ir.ImportID
 }
 
+func (d *Dependencies) deferCandidate(site ir.ImportID, name string) {
+	if _, admitted := d.scope.Files[name]; !admitted && !d.unavailable[name] {
+		d.scope.Resolution.DeferredImports[site] = name
+	}
+}
+
 // +spec=Follow static IR imports and caller overrides, including explicit
 // empty resolutions. Await project metadata before selecting source paths.
 // +link=component://docs/analysis.md#按静态导入补充文档
 func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, demand ir.ImportDemand, visit func(Dependency)) error {
 	add := func(name string) { visit(Dependency{Path: name}) }
 	ready := func(dir, config string) bool { return d.ready(f.Path, dir, config, add) }
+	deferred := d.scope.Resolution.DeferredImports
+	if len(deferred) > 0 {
+		for i := range f.Imports {
+			delete(deferred, ir.ImportID{Path: f.Path, Ordinal: i})
+		}
+	}
 	dir := path.Dir(f.Path)
 	py, js := python.Adapter{}, ecmascript.Adapter{}
 	var policy modulePaths
@@ -108,11 +127,19 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, demand ir.ImportDe
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if !demand.Includes(i) {
+			target, ok := d.scope.Resolution.GoImportDir(imp.Path)
+			if !ok {
 				continue
 			}
-			if target, ok := d.scope.Resolution.GoImportDir(imp.Path); ok && ready(target, "go.mod") {
-				d.goPackage(target, false, func(name string) { visit(Dependency{Path: name, Import: ir.ImportID{Path: f.Path, Ordinal: i}}) })
+			site := ir.ImportID{Path: f.Path, Ordinal: i}
+			if !demand.Includes(i) {
+				if deferred != nil {
+					d.deferGoPackage(site, target)
+				}
+				continue
+			}
+			if ready(target, "go.mod") {
+				d.goPackage(target, false, func(name string) { visit(Dependency{Path: name, Import: site}) })
 			}
 		}
 		return nil
@@ -139,7 +166,7 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, demand ir.ImportDe
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !demand.Includes(i) || imp.Form == ir.FormDynamic {
+		if imp.Form == ir.FormDynamic || !demand.Includes(i) && deferred == nil {
 			continue
 		}
 		resolved, supplied := d.scope.Resolution.Import(f, imp)
@@ -152,7 +179,12 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, demand ir.ImportDe
 		}
 		for _, name := range candidates {
 			if target := d.lookup(name); target.Present && policy.Compatible(target.Language) {
-				visit(Dependency{Path: name, Import: ir.ImportID{Path: f.Path, Ordinal: i}})
+				site := ir.ImportID{Path: f.Path, Ordinal: i}
+				if !demand.Includes(i) {
+					d.deferCandidate(site, name)
+					break
+				}
+				visit(Dependency{Path: name, Import: site})
 			}
 		}
 	}
@@ -185,6 +217,24 @@ func (d *Dependencies) ready(importer, dir, config string, add func(string)) boo
 	}
 }
 
+// Inspect the directory without expanding it or triggering a manifest read.
+// A stable representative makes this independent of catalog iteration order.
+func (d *Dependencies) deferGoPackage(site ir.ImportID, dir string) {
+	var first string
+	for _, name := range d.directory(dir) {
+		if goSource(name, false) && (first == "" || name < first) {
+			first = name
+		}
+	}
+	if first != "" {
+		d.deferCandidate(site, first)
+	}
+}
+
+func goSource(name string, tests bool) bool {
+	return (tests || !strings.HasSuffix(name, "_test.go")) && Detect(name) == "go"
+}
+
 // A package can have many importers and many files. Enumerate its directory
 // once and only widen to test siblings for an explicit test root.
 func (d *Dependencies) goPackage(dir string, tests bool, add func(string)) {
@@ -193,7 +243,7 @@ func (d *Dependencies) goPackage(dir string, tests bool, add func(string)) {
 	}
 	d.packages[dir] = tests
 	for _, name := range d.directory(dir) {
-		if (tests || !strings.HasSuffix(name, "_test.go")) && Detect(name) == "go" {
+		if goSource(name, tests) {
 			add(name)
 		}
 	}

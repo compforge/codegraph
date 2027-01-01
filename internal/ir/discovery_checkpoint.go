@@ -13,15 +13,16 @@ import (
 // ordinals distinguish sites sharing a span.
 // +link=component://docs/ir/README.md#恢复依赖分析
 type fileInputRecord struct {
-	Path            string
-	Rules           DiscoveryRules
-	ConversionCount int
-	Calls           []callRecord
-	References      []referenceRecord
-	Declarations    []declarationInput
-	Values          *ValueFlow
-	Reaching        ReachingDefinitions
-	Selections      map[Span]selectionRecord
+	Path               string
+	Rules              DiscoveryRules
+	ConversionCount    int
+	Calls              []callRecord
+	References         []referenceRecord
+	DeferredQualifiers map[int]Ref
+	Declarations       []declarationInput
+	Values             *ValueFlow
+	Reaching           ReachingDefinitions
+	Selections         map[Span]selectionRecord
 }
 
 type declarationInput struct {
@@ -86,9 +87,10 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 			Values: f.Values, Reaching: g.Reaching[path],
 			Declarations: make([]declarationInput, len(f.Declarations)),
 			Path:         path, Rules: inputs.Rules,
-			ConversionCount: len(f.Calls) - len(g.Calls[path]),
-			Calls:           make([]callRecord, len(g.Calls[path])),
-			References:      make([]referenceRecord, len(f.References)),
+			ConversionCount:    len(f.Calls) - len(g.Calls[path]),
+			Calls:              make([]callRecord, len(g.Calls[path])),
+			References:         make([]referenceRecord, len(f.References)),
+			DeferredQualifiers: inputs.deferredQualifiers,
 		}
 		for i, decl := range f.Declarations {
 			d.Declarations[i] = declarationInput{decl.Name, decl.Accessor, decl.NameSpan, decl.SignatureSpan, decl.Span, decl.ImmutableBinding, decl.ReplaceableMethod}
@@ -292,6 +294,12 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 		r.Owner, r.Decorated = ref.Owner, ref.Decorated
 		site.Direct, site.Included, site.fallback = ref.Direct, ref.Included, ref.Fallback
 	}
+	for i, ref := range d.DeferredQualifiers {
+		if i < 0 || i >= len(f.References) || !inputs.References[i].Included || f.References[i].Receiver == "" || !g.namespaceImport(f.Path, ref) || g.Nodes[ref].Binding.ModuleStatus() != ModuleDeferred {
+			return fmt.Errorf("invalid deferred qualifier for reference %d", i)
+		}
+	}
+	inputs.deferredQualifiers = d.DeferredQualifiers
 	calls := make([]CallSite, len(d.Calls))
 	last := -1
 	for i, c := range d.Calls {

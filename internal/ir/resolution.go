@@ -17,6 +17,7 @@ const (
 	ModuleResolved
 	ModuleExternal
 	ModuleDynamic
+	ModuleDeferred
 	ModuleMissing
 )
 
@@ -31,6 +32,8 @@ func (r ResolutionContext) ModuleStatus(f Facts, ordinal, targets int) ModuleSta
 		return ModuleDynamic
 	case targets > 0:
 		return ModuleResolved
+	case r.DeferredImports[ImportID{Path: f.Path, Ordinal: ordinal}] != "":
+		return ModuleDeferred
 	default:
 		return ModuleMissing
 	}
@@ -72,13 +75,13 @@ func findings(recorded []Finding, imports map[string][]ModuleResolution) iter.Se
 		for path, rows := range imports {
 			for i := range rows {
 				r := &rows[i]
-				if r.gap() == MissingModule || r.Status == ModuleDynamic {
-					if !yield(Finding{Module: r.Status, Path: path, Reference: r.Reference, Relation: "imports", Span: r.Span}) {
+				if r.Status == ModuleMissing || r.Status == ModuleDynamic || r.Status == ModuleDeferred {
+					if !yield(Finding{Module: r.Status, DeferredImport: r.deferredImport(), Path: path, Reference: r.Reference, Relation: "imports", Span: r.Span}) {
 						return
 					}
 				}
 				for _, failure := range r.Failures {
-					if !yield(Finding{Code: "unresolved_import_binding", Path: path, Reference: failure.Name, ImportFailure: failure.Reason, Relation: "imports", Span: failure.Span}) {
+					if !yield(Finding{Code: "unresolved_import_binding", DeferredImport: r.deferredImport(), Path: path, Reference: failure.Name, ImportFailure: failure.Reason, Relation: "imports", Span: failure.Span}) {
 						return
 					}
 				}
@@ -160,6 +163,9 @@ type ExternalImports map[int]bool
 func (imports ExternalImports) Import(i int) bool { return imports[i] }
 
 type ResolutionContext struct {
+	// DeferredImports records a visible, unread candidate for an import
+	// deliberately omitted by this request. Only discovery needs its path.
+	DeferredImports map[ImportID]string
 	// External holds per-document origin rules for this snapshot, including
 	// forwarded imports learned during linking. It never enters cached Facts.
 	External      map[string]ExternalUses

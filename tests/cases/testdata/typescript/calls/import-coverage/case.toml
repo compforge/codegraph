@@ -1,0 +1,19 @@
+description = "A skipped import has a visible source. A missing module remains missing for every goal."
+
+[[relations]]
+source = "main.ts#persist"
+kind = "calls"
+expression = "save()"
+targets = ["store.ts#save"]
+
+[[callees]]
+source = "main.ts#run"
+reads = ["main.ts"]
+deferredImports = ["./store"]
+missingImports = ["./absent"]
+
+[[callees]]
+source = "main.ts#persist"
+reads = ["main.ts", "store.ts"]
+deferredImports = []
+missingImports = ["./absent"]

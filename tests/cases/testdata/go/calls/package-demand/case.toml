@@ -20,8 +20,10 @@ targets = ["audit/check.go#Check"]
 
 [[callees]]
 source = "run.go#Run"
+deferredImports = ["example.org/app/audit"]
 reads = ["run.go", "go.mod", "client.go", "factory.go", "store/client.go"]
 
 [[callees]]
 source = "client.go#Save"
+deferredImports = ["example.org/app/store"]
 reads = ["client.go", "go.mod", "factory.go", "audit/check.go", "run.go"]

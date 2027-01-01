@@ -88,8 +88,31 @@ type Use struct {
 // +spec=A finding belongs to the use that emitted it, even when several uses share a span.
 // +link=component://docs/ir/README.md#共享索引
 func (g *Graph) RecordUseFinding(u *Use, finding Finding) {
+	if finding.Status == pkg.StatusUnresolved {
+		finding.DeferredImport = g.deferredImport(finding.Path, u)
+	}
 	g.RecordFindings(finding)
 	u.FindingID = len(g.recordedFindings)
+}
+
+// Only the exact import binding or a proven namespace qualifier can
+// explain a use. Never infer coverage from a matching name or file.
+func (g *Graph) deferredImport(path string, u *Use) string {
+	var ref Ref
+	switch {
+	case u.Direct != nil:
+		ref = *u.Direct
+	case u.Qualifier != nil:
+		ref = *u.Qualifier
+	case u.siteKind() == SiteReference && g.Discovery[path] != nil:
+		ref = g.Discovery[path].deferredQualifiers[u.Ordinal]
+	}
+	if ref != (Ref{}) {
+		if b := g.Nodes[ref].Binding; b != nil {
+			return b.module.deferredImport()
+		}
+	}
+	return ""
 }
 
 // +spec=Multiple declarations or proofs of one symbol resolve a single use.
