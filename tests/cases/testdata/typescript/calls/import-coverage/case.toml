@@ -18,3 +18,9 @@ source = "main.ts#persist"
 reads = ["main.ts", "store.ts"]
 deferredImports = []
 missingImports = ["./absent"]
+
+[[callers]]
+target = "store.ts#save"
+reads = ["store.ts", "main.ts"]
+documents = ["main.ts", "store.ts"]
+missingImports = ["./absent"]

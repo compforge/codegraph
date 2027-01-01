@@ -163,8 +163,8 @@ type ExternalImports map[int]bool
 func (imports ExternalImports) Import(i int) bool { return imports[i] }
 
 type ResolutionContext struct {
-	// DeferredImports records a visible, unread candidate for an import
-	// deliberately omitted by this request. Only discovery needs its path.
+	// DeferredImports records visible candidates deliberately skipped by
+	// import discovery. A scan alone does not admit a candidate for binding.
 	DeferredImports map[ImportID]string
 	// External holds per-document origin rules for this snapshot, including
 	// forwarded imports learned during linking. It never enters cached Facts.

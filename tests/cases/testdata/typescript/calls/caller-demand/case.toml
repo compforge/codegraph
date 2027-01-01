@@ -20,6 +20,7 @@ targets = ["audit.ts#audit"]
 
 [[callers]]
 target = "lib.ts#save"
+deferredImports = ["./audit"]
 reads = ["lib.ts", "api.ts", "audit.ts", "barrel.ts", "main.ts", "reader.ts", "writer.ts"]
 documents = ["api.ts", "barrel.ts", "lib.ts", "writer.ts"]
 

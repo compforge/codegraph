@@ -686,3 +686,63 @@ func TestCallGoalParseDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+// +case=Scanning a candidate for callers does not admit it for binding.
+// A reused reverse index must respect the new target and its scope.
+// +link=component://docs/analysis.md#分析备注
+func TestCallersDeferredImport(t *testing.T) {
+	files := map[string]string{
+		"lib.ts":   "export function save() {}",
+		"audit.ts": "export function audit() {}",
+		"use.ts": `import { save } from "./lib"
+import { audit } from "./audit"
+export function run() { save(); audit() }`,
+	}
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
+		t.Run(string(level), func(t *testing.T) {
+			s, src := dependencySession(t, files, nil, Options{Level: level})
+			for i, tc := range []struct {
+				target, name, deferred string
+				readAudit              bool
+			}{
+				{"lib.ts", "save", "./audit", true},
+				{"audit.ts", "audit", "./lib", true},
+				{"lib.ts", "save", "./audit", false},
+				{"lib.ts", "save", "", false},
+			} {
+				root := analysis.SymbolRoot(tc.target, strings.Index(files[tc.target], tc.name))
+				req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{root}}
+				if tc.deferred == "" {
+					req.Scope.Documents = []string{"lib.ts", "use.ts"}
+				}
+				src.reads = nil
+				g, r, err := s.Analyze(t.Context(), req)
+				if err != nil || r.Status != analysis.Complete || !slices.Equal(r.Documents, []string{tc.target, "use.ts"}) {
+					t.Fatalf("query %d: docs=%v status=%v err=%v", i, r.Documents, r.Status, err)
+				}
+				if slices.Contains(src.reads, "audit.ts") != tc.readAudit {
+					t.Fatalf("query %d: reads=%v", i, src.reads)
+				}
+				calls := g.RelationsTo(r.SubjectID, pkg.Calls)
+				if len(calls) != 1 || len(r.Gaps()) != 3 || len(r.Remarks.Missed) != 0 {
+					t.Fatalf("query %d: calls=%d gaps=%+v", i, len(calls), r.Gaps())
+				}
+				records := r.Remarks.Analysis
+				if tc.deferred == "" {
+					records = r.Diagnostics
+				}
+				var codes []string
+				for _, d := range records {
+					if d.DeferredImport != tc.deferred || d.Code == "unresolved_call" && d.OwnerID != calls[0].Source {
+						t.Fatalf("query %d: %+v", i, d)
+					}
+					codes = append(codes, d.Code)
+				}
+				slices.Sort(codes)
+				if !slices.Equal(codes, []string{"unresolved_call", "unresolved_import", "unresolved_import_binding"}) {
+					t.Fatalf("query %d: codes=%v gaps=%+v", i, codes, r.Gaps())
+				}
+			}
+		})
+	}
+}

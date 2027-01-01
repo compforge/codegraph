@@ -95,9 +95,16 @@ type Dependency struct {
 	Import ir.ImportID
 }
 
+// +spec=Import demand determines deferral in both call directions. A source
+// scanned for reverse references may still be absent from the semantic graph.
+// +link=component://docs/ir/README.md#导入完整性
 func (d *Dependencies) deferCandidate(site ir.ImportID, name string) {
 	if _, admitted := d.scope.Files[name]; !admitted && !d.unavailable[name] {
-		d.scope.Resolution.DeferredImports[site] = name
+		r := &d.scope.Resolution
+		if r.DeferredImports == nil {
+			r.DeferredImports = make(map[ir.ImportID]string)
+		}
+		r.DeferredImports[site] = name
 	}
 }
 
@@ -133,9 +140,7 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, demand ir.ImportDe
 			}
 			site := ir.ImportID{Path: f.Path, Ordinal: i}
 			if !demand.Includes(i) {
-				if deferred != nil {
-					d.deferGoPackage(site, target)
-				}
+				d.deferGoPackage(site, target)
 				continue
 			}
 			if ready(target, "go.mod") {
@@ -166,7 +171,7 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, demand ir.ImportDe
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if imp.Form == ir.FormDynamic || !demand.Includes(i) && deferred == nil {
+		if imp.Form == ir.FormDynamic {
 			continue
 		}
 		resolved, supplied := d.scope.Resolution.Import(f, imp)

@@ -24,11 +24,8 @@ type Case struct {
 		Documents []string
 		Relations []relationSpec
 	}
-	Callees []calleeSpec
-	Callers []struct {
-		Target           string
-		Reads, Documents []string
-	}
+	Callees                []calleeSpec
+	Callers                []callerSpec
 	Relations              []relationSpec
 	Diagnostics            []string
 	Missed, Analysis       []string
@@ -43,6 +40,11 @@ type Oracle struct {
 	PropertyTargets *int
 	SymbolPairs     *int
 	CheckShadowing  bool
+}
+
+type callerSpec struct {
+	Target                                            string
+	Reads, Documents, DeferredImports, MissingImports []string
 }
 
 type calleeSpec struct {

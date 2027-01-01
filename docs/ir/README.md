@@ -198,10 +198,11 @@ Go 在绑定阶段直接解析到包根，按同一规则记录模块状态。�
 O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复检查点时，按文档和导入序号恢复共享关系。
 加载更多文档后，新的编译结果可以重新评估这些节点，已经发布的结果保持不变。
 
-在 `Callees` 请求中，Compiler 按原始导入序号给出 `ImportDemand`。Frontend 在当前范围内查找候选路径。
-只有明确跳过且存在未读候选的导入，才会在 [ResolutionContext](../../internal/ir/resolution.go) 中留下证据。
+在 `Callers` 和 `Callees` 请求中，Compiler 按原始导入序号给出 `ImportDemand`。Frontend 在当前范围内查找候选路径。
+只有明确跳过且存在尚未参与求解的可见候选时，才会在 [ResolutionContext](../../internal/ir/resolution.go) 中留下证据。
+反向引用扫描只为索引读取文档，扫描过的候选仍可被跳过。
 求解时，已解析目标、外部边界和动态导入优先。其余有跳过证据的导入记为 `ModuleDeferred`，
-保留结构级别和缺口，不参与 Scheduler 的缺失模块计分。需求扩大、候选已读或读取失败时，重新判断该导入。
+保留结构级别和缺口，不参与 Scheduler 的缺失模块计分。需求扩大、候选进入求解或接纳失败时，重新判断该导入。
 
 [调度查询](../../internal/ir/resolution.go)按 `ImportID` 查询 `missing_module`。例如上面的 `lib.ts` 未加入时，
 两个名字对应一次模块缺口。补齐模块后，即使 `bar` 仍然无法绑定，Scheduler 也会撤销这次加票。

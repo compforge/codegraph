@@ -583,11 +583,13 @@ CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播�
 目标声明没有直接缺口时，仍需检查请求状态和输入诊断。查找调用者时，未解析的调用可能位于其他声明中，
 不能按被调用者 ID 判断反向查询的覆盖程度。
 
-`Callees` 查询可能只需要同一文档中的部分导入。若当前范围内存在候选文件，查询却无需加载它，
+`Callers` 和 `Callees` 可能只需要同一文档中的部分导入。若当前范围内有候选文件，导入需求明确跳过它，且它尚未参与求解，
 [该导入](ir/README.md#导入完整性)、导入项绑定和能直接追溯到它的未解析使用会进入 `Remarks.Analysis`。
 `Diagnostic.DeferredImport` 记录对应的导入路径，JSON 字段为 `deferredImport`。原始诊断代码、原因和位置保持不变。
 例如[这个查询](../tests/cases/testdata/typescript/calls/import-coverage/)跳过 `./store`，而 `./absent` 没有候选文件，
 仍报告缺失。被遮蔽的名称和无法证明来源的字段访问不会继承这个标记。
+[反向查询](../tests/cases/testdata/typescript/calls/caller-demand/)查找 `save` 的调用者时，
+`audit.ts` 参与引用扫描，仍可留在语义求解范围之外。此时 `./audit` 的导入、绑定和调用都保留为分析备注。
 
 普通构图只保留 Passed 计数。通过 `Compile` 得到 Semantic IR 后，可用 `for use := range compiled.Passed("app.ts")`
 按文档读取已解析使用的名称、位置和来源。计数单位是语义使用或缺口记录，不能相加推算总关系数。
