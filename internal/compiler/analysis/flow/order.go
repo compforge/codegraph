@@ -5,9 +5,9 @@ import (
 	"iter"
 	"slices"
 
-	"github.com/FlavioCFOliveira/GoGraph/search"
 	"github.com/compforge/codegraph/internal/compiler/analysis/fixpoint"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/qiankunli/GoGraph/search"
 )
 
 // A nil schedule means all successors already have a later turn.

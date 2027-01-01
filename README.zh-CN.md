@@ -15,11 +15,9 @@ CodeGraph 是一个 Go 库，把源码转换成**可查询的依赖图**。你�
 
 ## 查找函数的调用者
 
-使用 [Go 1.27](go.mod) 或更高版本。图算法和 Cypher 使用 [GoGraph fork](https://github.com/qiankunli/GoGraph/tree/release)，沿用上游模块路径。
-Go 只采用主模块的 `replace`，请先在自己的模块中固定 fork 版本，再安装 CodeGraph。将示例保存为 `main.go`。
+使用 [Go 1.27](go.mod) 或更高版本。安装 CodeGraph，将示例保存为 `main.go`。
 
 ```sh
-go mod edit -replace=github.com/FlavioCFOliveira/GoGraph=github.com/qiankunli/GoGraph@v0.0.0-20270101085513-b9c728451ad5
 go get github.com/compforge/codegraph@main
 ```
 
