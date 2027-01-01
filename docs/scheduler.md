@@ -91,15 +91,24 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
    有唯一局部绑定的引用将使用者和目标合并。这样从被调用者出发也能保留调用方传入的回调。
    顶层非可调用声明和模块级表达式引用的局部声明直接并入目标所在集合，保留初始化与类型证据。
    导入筛选只关心集合归属，无需保存局部引用的双向邻接表。
-2. 对每个导入项按词法作用域查找实际绑定。只有所有绑定都有使用证据，且使用位置都在无关声明中，才跳过这条导入。
-   保留副作用导入、通配导入、重导出和缺少使用证据的绑定。缺少词法表、提取有缺口或局部绑定有歧义时，沿用完整的静态导入探索。
-   目前 Go 使用这一保守路径，包名需要结合被导入包的声明才能确认。
-3. [`ir.ImportDemand`](../internal/ir/module_items.go) 按原始导入序号传给 Frontend，限定本轮提出的候选。
-   原始 Facts、调用方的导入映射和后续绑定流程保持不变。Scheduler 仅对已入队的候选调整顺序。
-4. 依赖文件仍沿全部静态导入展开。若导入链回到入口，另一个导出也可能被使用，Engine 复用入口事实再检查一次全部导入。
-   同一 Session 的不同目标各自计算需求，缓存只保存完整的单文件事实。
+2. 对每个导入项按词法作用域查找实际绑定。即使多个名称共用一条导入语句，也可以分别判断它们是否被目标声明使用。
+   副作用导入、通配导入和缺少使用证据的绑定仍保留。入口缺少词法表、提取有缺口或局部绑定有歧义时，沿用完整的静态导入探索。
+3. [`ir.ImportDemand`](../internal/ir/module_items.go) 按原始导入序号标记需要探索的语句，并记录目标模块中需要的公开名。
+   Frontend 对这些语句执行原有的模块解析。Compiler 沿解析得到的文档路径传播需求，Scheduler 对候选排序。原始 Facts 和导入序号保持不变。
+4. 每条路径第一次可达时记录所需名称。另一条路到达同一模块时取并集。新增名称或扩大到整个模块时，Engine 重新检查已读事实。
+   每个模块只因新名称或首次扩大到全部导出而重新展开，因此循环依赖也能停止。回到入口文件时保留它的全部导入。
+   额外的文档根与组件入口同样保留全部导入。需求只在一次请求内有效。
 
-每次求解后，[MissingCalleeImports](../internal/ir/callee_imports.go) 检查目标声明自身的 `calls` 使用位置。
+[多级别名案例](../tests/cases/testdata/typescript/calls/callee-demand/)的 `submit` 和 `inspect` 共用 `import { write, read }`。
+从 `submit` 出发，`write` 在 `api.ts` 中转发为对 `bridge.ts` 的 `persist` 需求，再到达 `store.ts` 的 `save`。
+`read` 对应的 `query.ts` 不必进入候选。到达有唯一局部可调用声明的模块后，复用入口的连通性分析，
+保留 `save` 的 `commit` 依赖，跳过只供 `reset` 使用的 `cleanup`。查询 `inspect` 时按另一组名称重新探索。
+
+这次正向遍历发生在文档加入 Semantic Graph 之后、完整绑定之前。它读取文档事实中的导入项、导出项和词法表，
+不为尚未读取的声明创建占位节点。命名空间导入不能限定成员时保留整个目标模块。导出名缺失、有多个来源、
+涉及通配转发或无法确认值空间时保留候选。这样即使缺少唯一转发证据，后续求解仍能结合更多材料判断调用关系。
+
+每次求解后，[CallQuery.MissingImports](../internal/ir/callee_imports.go) 检查目标声明自身的 `calls` 使用位置。
 当调用存在 `missing_target`，且关联的导入仍有 `missing_module` 时，Engine 将对应的 `ImportID` 交给 Scheduler。
 `save()` 可以通过 `Use.Direct` 找到直接导入项。`store.save()` 可以通过 [`Use.Qualifier`](ir/README.md#共享分析进展) 找到限定符绑定的包或命名空间。
 局部同名变量、普通导入对象的方法和计算得到的接收者都不能提供这份限定符证据。
@@ -109,9 +118,9 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
 入口模块已加载时，调用仍可能依赖下游的转导出。以[转导出案例](../tests/cases/testdata/typescript/calls/reexport-callees/)为例，
 `api.ts` 从 `audit.ts` 导出 `log`，从 `store.ts` 导出 `persist as save`。
 
-- 具名调用 `save()` 从导入项沿 `aliases` 到达 `api.ts` 的导出项 `save`。
-- 命名空间调用 `api.save()` 先沿 `aliases` 找到模块，再按公开名 `save` 选择唯一的 `exports` 目标。
-- 两条路径都把 `api.ts` 中转导出 `save` 的 `ImportID`交给 Scheduler。若它还经由其他别名转发，查询沿已证明的关系继续查找，
+- 具名导入只需要 `save`，直接跳过无关的 `audit.ts`。求解阶段沿 `aliases` 判断调用目标。
+- 命名空间导入保留两个候选。求解 `api.save()` 时先沿 `aliases` 找到模块，再按公开名 `save` 选择唯一的 `exports` 目标。
+- 若仍有调用缺口，查询把 `api.ts` 中转导出 `save` 的 `ImportID` 交给 Scheduler。若它还经由其他别名转发，查询沿已证明的关系继续查找，
   直到第一处 `missing_module`。据此，`store.ts` 就能排在 `audit.ts` 前面。
 
 当剩余文档预算不足以覆盖候选时，`CompetingImports` 判断不同导入是否在竞争名额。

@@ -1,0 +1,33 @@
+description = "Propagate the selected binding through two shared import statements and renamed re-exports"
+
+[[relations]]
+source = "main.ts#submit"
+kind = "calls"
+expression = "write()"
+targets = ["store.ts#save"]
+
+[[relations]]
+source = "main.ts#inspect"
+kind = "calls"
+expression = "read()"
+targets = ["query.ts#load"]
+
+[[relations]]
+source = "store.ts#save"
+kind = "calls"
+expression = "commit()"
+targets = ["commit.ts#commit"]
+
+[[relations]]
+source = "store.ts#reset"
+kind = "calls"
+expression = "cleanup()"
+targets = ["cleanup.ts#cleanup"]
+
+[[callees]]
+source = "main.ts#submit"
+reads = ["main.ts", "api.ts", "bridge.ts", "store.ts", "commit.ts"]
+
+[[callees]]
+source = "main.ts#inspect"
+reads = ["main.ts", "api.ts", "bridge.ts", "query.ts"]

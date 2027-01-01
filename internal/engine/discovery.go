@@ -62,19 +62,22 @@ func (e *evaluator) discoverImports(ctx context.Context, paths []string) error {
 		var demand ir.ImportDemand
 		if e.schedule.NeedsIndex() {
 			demand = pipeline.CallerImports(f, e.callerDemand)
-		} else if name == e.subject.Path {
-			demand = e.calleeDemand
+		} else if e.calleeDemand != nil {
+			var err error
+			demand, err = e.calleeDemand.Imports(ctx, e.batch.sources, e.subject, name)
+			if err != nil {
+				return err
+			}
 		}
 		if err := e.dependencies.Visit(ctx, f, demand, func(dep frontend.Dependency) {
 			p := scheduler.Proposal{
 				Path: dep.Path, Import: dep.Import, Manifest: frontend.IsManifest(dep.Path),
 				Local: owner != "" && owner == e.batch.resolution.Owner(dep.Path).Root,
 			}
-			// A back edge can consume a different export of the root.
-			// Revisit its facts once with all imports enabled.
-			if dep.Import.Path != "" && e.calleeDemand != nil && dep.Path == e.subject.Path {
-				e.calleeDemand = nil
-				paths = append(paths, dep.Path)
+			if e.calleeDemand != nil && dep.Import.Path != "" && e.calleeDemand.Follow(dep.Import, dep.Path, demand) {
+				if _, admitted := files[dep.Path]; admitted {
+					paths = append(paths, dep.Path)
+				}
 			}
 			e.schedule.Propose(p)
 		}); err != nil {

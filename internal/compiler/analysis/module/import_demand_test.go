@@ -60,10 +60,31 @@ func BenchmarkImportDemand(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				got, err := ImportDemand(b.Context(), f, 0)
-				if err != nil || len(got) != 1 || !got[0] {
+				if err != nil || len(got) != 1 || !got.Includes(0) {
 					b.Fatalf("import demand %v, err %v", got, err)
 				}
 			}
 		})
+	}
+}
+
+// +case=An ambiguous public name, an unknown route or an opaque source
+// must not exclude another branch of the module.
+// +link=component://docs/scheduler.md#按声明查找直接调用
+func TestForwardImportsUncertain(t *testing.T) {
+	named := ir.ImportBinding{Form: ir.FormNamed, Name: "save", Local: "write", ReExport: true}
+	for _, other := range []ir.ImportBinding{
+		named,
+		{Form: ir.FormWildcard, ReExport: true},
+		{Form: ir.FormNamed, Name: "Save", Local: "write", ReExport: true, TypeOnly: true},
+	} {
+		f := ir.Facts{Lexical: ir.NewScopeFacts(10).BeginAnalysis(), Imports: []ir.Import{
+			{Bindings: []ir.ImportBinding{named}},
+			{Bindings: []ir.ImportBinding{other}},
+		}}
+		demand, err := ForwardImports(t.Context(), f, map[string]bool{"write": true})
+		if err != nil || demand != nil {
+			t.Fatalf("other=%+v demand=%v err=%v", other, demand, err)
+		}
 	}
 }

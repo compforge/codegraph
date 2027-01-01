@@ -224,8 +224,8 @@ func TestCalleePriorityFollowsSubject(t *testing.T) {
 	}
 }
 
-// +case=Only the export used by the selected call can promote a second
-// module. A cycle, a missing export or an unknown wildcard proves no route.
+// +case=A named import can exclude a sibling re-export. Namespace
+// calls can only promote a proven route. Ambiguous paths keep competing.
 // +link=component://docs/scheduler.md#按声明查找直接调用
 func TestCalleeReexportPriority(t *testing.T) {
 	const named = "import './init'; import {save} from './api'; export function run(){save()}"
@@ -240,8 +240,10 @@ func TestCalleeReexportPriority(t *testing.T) {
 		// The hierarchy pass prepares outgoing rows before discovery.
 		{"namespace with hierarchy", namespace + "; class Base {} class Child extends Base {}", reexport, true},
 		{"local alias", named, "import {persist} from './store'; export {persist as save}", true},
+		{"missing named export", named, "export {persist as commit} from './store'", false},
 		{"other name", namespace, "export {persist as commit} from './store'", false},
 		{"cycle", named, "export {save} from './api'; export {persist} from './store'", false},
+		{"named via wildcard", named, "export * from './store'", false},
 		{"wildcard", namespace, "export * from './store'", false},
 		{"type only", namespace, "export type {persist as save} from './store'", false},
 	} {
@@ -259,7 +261,14 @@ func TestCalleeReexportPriority(t *testing.T) {
 				if tc.reachable {
 					next, pending, want = "store.ts", "audit.ts", 1
 				}
-				if !errors.Is(err, ErrBuildBudget) || r.Status != analysis.Partial || !slices.Equal(src.reads, []string{"main.ts", "api.ts", "init.ts", next}) || !slices.Equal(r.Pending, []string{pending}) {
+				if !slices.Equal(src.reads, []string{"main.ts", "api.ts", "init.ts", next}) {
+					t.Fatalf("unexpected reads %v", src.reads)
+				}
+				if tc.main == named && tc.reachable {
+					if err != nil || r.Status != analysis.Complete || len(r.Pending) != 0 {
+						t.Fatalf("unrelated export still pending: %v status=%s err=%v", r.Pending, r.Status, err)
+					}
+				} else if !errors.Is(err, ErrBuildBudget) || r.Status != analysis.Partial || !slices.Equal(r.Pending, []string{pending}) {
 					t.Fatalf("reads=%v pending=%v status=%s err=%v", src.reads, r.Pending, r.Status, err)
 				}
 				if calls := g.RelationsFrom(r.SubjectID, pkg.Calls); len(calls) != want {
@@ -274,7 +283,7 @@ func TestCalleeReexportPriority(t *testing.T) {
 // guides the next read without publishing the intermediate workset.
 // +link=component://docs/engine.md#按批次执行分析
 func TestCalleeReexportWithinBatch(t *testing.T) {
-	const main = "import {save} from './api'; export function run(){save()}"
+	const main = "import * as api from './api'; export function run(){api.save()}"
 	files := map[string]string{
 		"main.ts":  main,
 		"api.ts":   "export {log} from './audit'; export {persist as save} from './store'",
@@ -396,5 +405,49 @@ function other() { log() }`
 		if err != nil || report.Status != analysis.Complete || !slices.Equal(report.Documents, tc.want) {
 			t.Fatalf("%s: documents=%v status=%s err=%v", tc.name, report.Documents, report.Status, err)
 		}
+	}
+}
+
+// +case=A second path reaches an already admitted barrel. Reopen its
+// imports for the new name, then widen to all for namespace or explicit
+// document roots. The same source is read only once.
+// +link=component://docs/scheduler.md#按声明查找直接调用
+func TestCalleeDemandJoin(t *testing.T) {
+	const main = "import {write} from './api'; import {use} from './via'; export function run(){write(); use()}"
+	for _, tc := range []struct {
+		name, via     string
+		explicit, all bool
+	}{
+		{"second export", "import {read} from './api'; export function use(){read()}", false, false},
+		{"namespace", "import * as api from './api'; export function use(){api.read()}", false, true},
+		{"explicit root", "import {read} from './api'; export function use(){read()}", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{
+				"main.ts":  main,
+				"api.ts":   "export {save as write} from './store'; export {load as read} from './query'; export {log} from './audit'",
+				"store.ts": "export function save(){}",
+				"query.ts": "export function load(){}",
+				"audit.ts": "export function log(){}",
+				"via.ts":   tc.via,
+			}
+			s, src := dependencySession(t, files, nil, Options{})
+			roots := []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "run()"))}
+			if tc.explicit {
+				roots = append(roots, analysis.DocumentRoot("api.ts"))
+			}
+			g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.Callees, Roots: roots})
+			if err != nil || r.Status != analysis.Complete || !slices.Contains(r.Documents, "query.ts") || slices.Contains(r.Documents, "audit.ts") != tc.all || len(src.reads) != len(r.Documents) {
+				t.Fatalf("reads=%v compiled=%v status=%s err=%v", src.reads, r.Documents, r.Status, err)
+			}
+			all, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.All})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := all.RelationsFrom(r.SubjectID, pkg.Calls)
+			if len(want) != 2 || !reflect.DeepEqual(g.RelationsFrom(r.SubjectID, pkg.Calls), want) {
+				t.Fatalf("got %v want %v", g.RelationsFrom(r.SubjectID, pkg.Calls), want)
+			}
+		})
 	}
 }

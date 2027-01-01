@@ -8,13 +8,53 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// CalleeImports computes discovery needs for a resolved declaration.
-// It never rewrites imports or their ordinals in compiler input.
-// +spec=Omit an import only with positive evidence that every binding is
-// used exclusively outside the selected callable's local dependency group.
+// CalleeDemand is the forward reachability state of one call query.
+// The graph owns source facts. Keep only reached export names here, with
+// nil denoting all exports and an absent path denoting an unseen module.
+type CalleeDemand struct {
+	exports map[string]map[string]bool
+	root    string
+}
+
+func NewCalleeDemand(roots []string) *CalleeDemand {
+	d := &CalleeDemand{exports: make(map[string]map[string]bool), root: roots[0]}
+	for _, p := range roots[1:] {
+		d.exports[p] = nil
+	}
+	return d
+}
+
+func (d *CalleeDemand) Imports(ctx context.Context, g *ir.Graph, caller ir.Ref, path string) (ir.ImportDemand, error) {
+	f := g.Files[path]
+	names, reached := d.exports[path]
+	if path == d.root && !reached {
+		return module.ImportDemand(ctx, f, caller.Declaration)
+	}
+	return module.ForwardImports(ctx, f, names)
+}
+
+// Follow joins evidence from every incoming path. A back edge into the
+// original file may consume a different declaration than the selected one.
+// +spec=Reopen a reached document only for new names or a widening to all.
 // +link=component://docs/scheduler.md#按声明查找直接调用
-func CalleeImports(ctx context.Context, g *ir.Graph, caller ir.Ref) (ir.ImportDemand, error) {
-	return module.ImportDemand(ctx, g.Files[caller.Path], caller.Declaration)
+func (d *CalleeDemand) Follow(site ir.ImportID, path string, imports ir.ImportDemand) bool {
+	reached, known := d.exports[path]
+	if known && reached == nil {
+		return false
+	}
+	if path == d.root || site.Path == path || imports == nil || len(imports[site.Ordinal].Names) == 0 {
+		d.exports[path] = nil
+		return known || path == d.root
+	}
+	if !known {
+		reached = map[string]bool{}
+		d.exports[path] = reached
+	}
+	before := len(reached)
+	for _, name := range imports[site.Ordinal].Names {
+		reached[name] = true
+	}
+	return known && before != len(reached)
 }
 
 // CallableAt locates a unique declaration before choosing a search direction.
