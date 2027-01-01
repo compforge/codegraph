@@ -126,3 +126,41 @@ func TestLoopGuardConvergence(t *testing.T) {
 		t.Fatal(cond)
 	}
 }
+
+// +case=The join is numbered before the second arm. Both arms must
+// contribute before the join runs, and the back edge must settle before
+// the next loop starts.
+// +link=component://docs/compiler/analysis.md#数据流求解
+func TestLoopReversePostorder(t *testing.T) {
+	var cfg ir.ControlFlow
+	entry := cfg.Entry()
+	want := []int{entry}
+	at := entry
+	for range 2 {
+		head := cfg.Next(at)
+		left := cfg.Next(head)
+		join := cfg.Next(left)
+		right := cfg.Next(head)
+		cfg.Connect(right, join)
+		cfg.Connect(join, head)
+		want = append(want, head, right, left, join, head)
+		// An exit from the first arm must not interleave the two SCCs.
+		at = left
+	}
+
+	var visits []int
+	seen := make([]bool, len(cfg.Blocks))
+	err := solveBlocks(t.Context(), cfg.Blocks, func(at int, schedule func(int)) error {
+		visits = append(visits, at)
+		if !seen[at] && schedule != nil {
+			seen[at] = true
+			for _, edge := range cfg.Blocks[at].Successors {
+				schedule(edge.To)
+			}
+		}
+		return nil
+	})
+	if err != nil || !slices.Equal(visits, want) {
+		t.Fatalf("visits %v, want %v, err %v", visits, want, err)
+	}
+}

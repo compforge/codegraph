@@ -16,9 +16,11 @@ Each batch publishes a read-only graph. The [three views](docs/backend/graph.md)
 
 ## Find the callers of a function
 
-In a Go module using [Go 1.27](go.mod) or later, install the library and save this example as `main.go`.
+Use [Go 1.27](go.mod) or later. CodeGraph uses [GoGraph's reverse postorder traversal](https://github.com/qiankunli/GoGraph/tree/08f32f4b7776/search).
+Go only applies replacements from the main module, so pin the fork in your own module before installing CodeGraph. Save the example as `main.go`.
 
 ```sh
+go mod edit -replace=github.com/FlavioCFOliveira/GoGraph=github.com/qiankunli/GoGraph@v0.0.0-20261231154609-08f32f4b7776
 go get github.com/compforge/codegraph@main
 ```
 

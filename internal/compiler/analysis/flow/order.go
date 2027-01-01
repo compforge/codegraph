@@ -48,12 +48,12 @@ func solveBlocks(ctx context.Context, blocks []ir.BasicBlock, visit blockVisit) 
 	return ctx.Err()
 }
 
-// An edge to each next block and one from the last to the first prove
-// that the whole region is one SCC, even if it also has other exits.
+// If the first successors trace a cycle through the entire region,
+// block order is already reverse postorder for this single SCC.
 func hasSpanningCycle(blocks []ir.BasicBlock, first int) bool {
 	for i := range blocks {
 		next := first + (i+1)%len(blocks)
-		if !slices.ContainsFunc(blocks[i].Successors, func(e ir.FlowEdge) bool { return e.To == next }) {
+		if succ := blocks[i].Successors; len(succ) == 0 || succ[0].To != next {
 			return false
 		}
 	}
@@ -89,9 +89,8 @@ func solveRegion(ctx context.Context, blocks []ir.BasicBlock, first int, visit b
 	if err != nil {
 		return err
 	}
-	// GoGraph v0.19 emits Tarjan components in sink-first order.
-	for _, group := range slices.Backward(groups) {
-		for _, n := range slices.Backward(group) {
+	for _, group := range groups {
+		for _, n := range group {
 			start(int(n))
 		}
 		if err := work.Solve(ctx, run); err != nil {
@@ -114,15 +113,13 @@ func solveRegion(ctx context.Context, blocks []ir.BasicBlock, first int, visit b
 }
 
 func flowComponents(ctx context.Context, blocks []ir.BasicBlock, first int) ([][]graph.NodeID, error) {
-	offsets := make([]uint64, len(blocks)+1)
+	offsets := make([]uint64, len(blocks)+1, len(blocks)+2)
 	edges := make([]graph.NodeID, 0, len(blocks))
 	for i := range blocks {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		// Reverse DFS successor order so independent branches usually
-		// return to source order when we reverse the component order.
-		for _, e := range slices.Backward(blocks[i].Successors) {
+		for _, e := range blocks[i].Successors {
 			if to := e.To - first; to < len(blocks) {
 				edges = append(edges, graph.NodeID(to))
 			}
@@ -130,5 +127,34 @@ func flowComponents(ctx context.Context, blocks []ir.BasicBlock, first int) ([][
 		offsets[i+1] = uint64(len(edges))
 	}
 	cfg := csr.FromArrays[struct{}](offsets, edges, nil, uint64(len(blocks)), uint64(len(edges)))
-	return search.TarjanSCCCtx(ctx, cfg)
+	groups, err := search.TarjanSCCCtx(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(groups, func(g []graph.NodeID) bool { return len(g) > 1 }) {
+		slices.Reverse(groups)
+		return groups, nil
+	}
+
+	// +spec=Visit SCC roots sink-first. Every edge leaving the current SCC
+	// then reaches a finished vertex, so its members stay contiguous in RPO.
+	// +link=component://docs/compiler/analysis.md#数据流求解
+	root := graph.NodeID(len(blocks))
+	for _, group := range groups {
+		// GoGraph emits each Tarjan root last in its component.
+		edges = append(edges, group[len(group)-1])
+	}
+	offsets = append(offsets, uint64(len(edges)))
+	rooted := csr.FromArrays[struct{}](offsets, edges, nil, uint64(len(blocks)+1), uint64(len(edges)))
+	order, err := search.ReversePostorderCtx(ctx, rooted, root)
+	if err != nil {
+		return nil, err
+	}
+	order = order[1:] // Skip the synthetic root.
+	slices.Reverse(groups)
+	for i, group := range groups {
+		n := len(group)
+		groups[i], order = order[:n:n], order[n:]
+	}
+	return groups, nil
 }
