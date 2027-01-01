@@ -115,8 +115,12 @@ func (e *evaluator) advance(ctx context.Context) (publication, error) {
 // documents before the next full binding and publication.
 func (e *evaluator) solveBatch(ctx context.Context) (*solution, error) {
 	staged := 0
-	for staged < e.batches.size {
-		names := e.schedule.Next(e.batches.size - staged)
+	size := e.batches.size
+	if e.scanned != nil {
+		size = e.schedule.CallerBatchSize(size, e.batch.opts.MaxDocuments-len(e.scanned), e.scanned)
+	}
+	for staged < size {
+		names := e.schedule.Next(size - staged)
 		if len(names) == 0 {
 			break
 		}
@@ -131,7 +135,7 @@ func (e *evaluator) solveBatch(ctx context.Context) (*solution, error) {
 		// paths, use the current call evidence before reserving more files.
 		// This solve neither publishes nor confirms the staged prefix.
 		// +link=component://docs/engine.md#按批次执行分析
-		if staged < e.batches.size && e.schedule.PrioritizeCallees() && e.schedule.CompetingImports(e.batches.remaining-staged) {
+		if staged < size && e.schedule.PrioritizeCallees() && e.schedule.CompetingImports(e.batches.remaining-staged) {
 			if _, err := e.solve(ctx, false); err != nil {
 				return nil, fmt.Errorf("resolve competing imports: %w", err)
 			}
@@ -164,9 +168,11 @@ func (e *evaluator) solve(ctx context.Context, final bool) (*solution, error) {
 	if err != nil {
 		return nil, err
 	}
-	var callees ir.CalleeQuery
+	var calls ir.CallQuery
 	if e.schedule.PrioritizeCallees() {
-		callees = pending.graph.CalleeQuery(e.subject)
+		calls = pending.graph.CalleeQuery(e.subject)
+	} else if e.schedule.NeedsIndex() && !final {
+		calls = pending.graph.CallerQuery(pending.graph.Nodes[e.subject].Name)
 	}
 	solved, err := c.complete(ctx, pending)
 	if err != nil {
@@ -174,9 +180,7 @@ func (e *evaluator) solve(ctx context.Context, final bool) (*solution, error) {
 	}
 	if e.schedule.DiscoverImports() {
 		gaps := scheduler.ImportGaps{Modules: solved.result.MissingModules()}
-		if e.schedule.PrioritizeCallees() {
-			gaps.Callees = callees.MissingImports(&solved.result)
-		}
+		gaps.Calls = calls.MissingImports(&solved.result)
 		e.schedule.Observe(gaps)
 	}
 	return solved, nil

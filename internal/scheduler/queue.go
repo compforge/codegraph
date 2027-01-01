@@ -18,7 +18,7 @@ type queue struct {
 	// A nil entry reserves a root or a path already selected for reading.
 	candidates map[string]*candidate
 	// A manifest may reveal candidates in a later wave of the same batch.
-	calleeImports map[ir.ImportID]bool
+	callImports map[ir.ImportID]bool
 }
 
 // OrderDocuments puts preferred documents first, in first occurrence order,

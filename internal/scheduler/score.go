@@ -10,10 +10,10 @@ import (
 )
 
 // ImportGaps is the scheduler's read-only view of the semantic graph.
-// Callees selects the missing module sites on the root's direct call paths.
+// Calls selects missing module sites on call paths relevant to the goal.
 type ImportGaps struct {
 	Modules iter.Seq[ir.ImportID]
-	Callees iter.Seq[ir.ImportID]
+	Calls   iter.Seq[ir.ImportID]
 }
 
 type candidate struct {
@@ -24,17 +24,28 @@ type candidate struct {
 	score                      int
 }
 
+func (c *candidate) caller() bool { return c.reverseDepth != 0 || c.callMatch }
+
+func (c *candidate) hasCallImport(sites map[ir.ImportID]bool) bool {
+	for site := range c.imports {
+		if sites[site] {
+			return true
+		}
+	}
+	return false
+}
+
 // Reverse scans can rerank even a lone candidate. Index only outstanding
 // proposals and consume each matching site once, including package fan-out.
 // +link=component://docs/scheduler.md#根据导入事实调度
 func (q *queue) scoreImports(gaps ImportGaps) {
-	clear(q.calleeImports)
-	if gaps.Callees != nil {
-		for site := range gaps.Callees {
-			if q.calleeImports == nil {
-				q.calleeImports = make(map[ir.ImportID]bool)
+	clear(q.callImports)
+	if gaps.Calls != nil {
+		for site := range gaps.Calls {
+			if q.callImports == nil {
+				q.callImports = make(map[ir.ImportID]bool)
 			}
-			q.calleeImports[site] = true
+			q.callImports[site] = true
 		}
 	}
 	bySite := make(map[ir.ImportID][]*candidate)
@@ -45,7 +56,7 @@ func (q *queue) scoreImports(gaps ImportGaps) {
 			continue
 		}
 		for site := range c.imports {
-			if q.calleeImports[site] {
+			if q.callImports[site] {
 				continue // Count both votes together when ranking.
 			}
 			bySite[site] = append(bySite[site], c)
@@ -76,12 +87,18 @@ func (q *queue) rank() {
 	}
 	for _, name := range names {
 		c := q.candidates[name]
-		c.score = c.priority(q.calleeImports)
+		c.score = c.priority(q.callImports)
 	}
 	slices.SortFunc(names, func(a, b string) int {
 		x, y := q.candidates[a], q.candidates[b]
 		if x.manifest != y.manifest {
 			if x.manifest {
+				return -1
+			}
+			return 1
+		}
+		if x.caller() != y.caller() {
+			if x.caller() {
 				return -1
 			}
 			return 1
@@ -102,13 +119,13 @@ func (q *queue) rank() {
 	})
 }
 
-func (c *candidate) priority(callees map[ir.ImportID]bool) int {
+func (c *candidate) priority(calls map[ir.ImportID]bool) int {
 	// Each distinct site contributes once, with an extra vote for a
-	// missing module and one more for a missing direct callee.
+	// missing module and one more for a missing module on a relevant call path.
 	votes := len(c.imports) + c.missingVotes
-	if len(callees) != 0 {
+	if len(calls) != 0 {
 		for site := range c.imports {
-			if callees[site] {
+			if calls[site] {
 				votes += 2
 			}
 		}

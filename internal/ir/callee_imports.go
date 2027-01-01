@@ -7,50 +7,70 @@ import (
 	"github.com/compforge/codegraph/pkg/graph"
 )
 
-// CalleeQuery borrows the module links prepared for this solve. The caller
+// CallQuery borrows the module links prepared for this solve. The caller
 // evaluates it against the same graph's completed uses before publication.
 // +link=component://docs/resource.md#图视图与邻接索引
-type CalleeQuery struct {
+type CallQuery struct {
 	caller Ref
+	name   string
 	out    traversal
 }
 
 // +spec=Module preparation precedes call resolution. Borrow only existing
 // outgoing rows so FinishResolution can still drop the rest of the index.
-func (g *Graph) CalleeQuery(caller Ref) CalleeQuery {
-	return CalleeQuery{caller: caller, out: g.Topology().preparedForward()}
+func (g *Graph) CalleeQuery(caller Ref) CallQuery {
+	return CallQuery{caller: caller, out: g.Topology().preparedForward()}
 }
 
-// MissingImports follows the selected declaration's unresolved calls
-// to the first missing static module on each proven import path.
+// CallerQuery considers unresolved calls with the subject's spelling.
+// Only the compiler can establish whether they actually target the subject.
+func (g *Graph) CallerQuery(name string) CallQuery {
+	return CallQuery{name: name, out: g.Topology().preparedForward()}
+}
+
+// MissingImports follows relevant unresolved calls to the first missing
+// static module on each proven import path.
 // +spec=Only a unique route to a module import can guide discovery.
 // A missing export name alone cannot select a document.
-// +link=component://docs/scheduler.md#按声明查找直接调用
-func (q CalleeQuery) MissingImports(r *Result) iter.Seq[ImportID] {
+// +link=component://docs/scheduler.md#反向查找调用者
+func (q CallQuery) MissingImports(r *Result) iter.Seq[ImportID] {
 	return func(yield func(ImportID) bool) {
-		caller := q.caller
 		trace := calleeTrace{result: r, out: q.out}
-		uses := r.Uses[caller.Path]
-		for i := range uses {
-			u := &uses[i]
-			if u.Owner != caller.Declaration || u.Form != pkg.Calls {
-				continue
+		visit := func(path string) bool {
+			uses := r.Uses[path]
+			for i := range uses {
+				u := &uses[i]
+				if u.Form != pkg.Calls || u.gap(graph.GapContext{Through: graph.O1}).Kind != MissingTarget {
+					continue
+				}
+				if q.caller.IsDeclaration() {
+					if u.Owner != q.caller.Declaration {
+						continue
+					}
+				} else if r.Files[path].Calls[u.Ordinal].Name != q.name {
+					continue
+				}
+				var site ImportID
+				var ok bool
+				switch {
+				case u.Direct != nil:
+					site, ok = trace.missingModule(*u.Direct, "")
+				case u.Qualifier != nil:
+					site, ok = trace.missingModule(*u.Qualifier, r.Files[path].Calls[u.Ordinal].Name)
+				}
+				if ok && !yield(site) {
+					return false
+				}
 			}
-			// A call target is required at O1 for both supported call query levels.
-			if u.gap(graph.GapContext{Through: graph.O1}).Kind != MissingTarget {
-				continue
-			}
-			var site ImportID
-			var ok bool
-			switch {
-			case u.Direct != nil:
-				site, ok = trace.missingModule(*u.Direct, "")
-			case u.Qualifier != nil:
-				name := r.Files[caller.Path].Calls[u.Ordinal].Name
-				site, ok = trace.missingModule(*u.Qualifier, name)
-			}
-			if ok && !yield(site) {
-				return
+			return true
+		}
+		if q.caller.IsDeclaration() {
+			visit(q.caller.Path)
+		} else if q.name != "" {
+			for path := range r.Uses {
+				if !visit(path) {
+					return
+				}
 			}
 		}
 	}

@@ -201,18 +201,25 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 // +link=component://docs/scheduler.md#反向查找调用者
 func (e *evaluator) indexCallers(ctx context.Context) error {
 	c := e.callers
-	target := max(1, e.batches.size)
 	first := c.search == nil
+	target := e.schedule.Len() + 1
 	if first {
-		target = e.schedule.Len() + 1
 		if err := e.startSearch(ctx); err != nil {
 			return err
 		}
-	} else if e.schedule.Len() >= target {
-		return nil
 	}
-	for c.indexed < len(c.paths) && e.schedule.Len() < target {
-		if first && len(c.preview) == 0 {
+	end := c.indexed + e.schedule.CallerScanSize(e.batches.size, e.batch.opts.MaxDocuments-len(e.scanned))
+	for c.indexed < len(c.paths) {
+		if first && e.schedule.Len() >= target {
+			break
+		}
+		if !first && c.indexed >= end && e.schedule.Len() > 0 {
+			break
+		}
+		if len(e.scanned) >= e.batch.opts.MaxDocuments && e.schedule.Len() > 0 && !e.scanned[c.scan.Next()] {
+			break
+		}
+		if len(c.preview) == 0 {
 			if err := e.searchSources(ctx); err != nil {
 				return err
 			}
@@ -224,7 +231,7 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 		// A forwarding module alone cannot publish a call. Give one
 		// prioritized importer a spare slot. A stale hint must not restart
 		// the fallback scan before the queued candidate is published.
-		if e.schedule.Len() == target && target < e.batches.size && len(f.Calls) == 0 &&
+		if first && e.schedule.Len() == target && target < e.batches.size && len(f.Calls) == 0 &&
 			c.scan.HasPriority() && len(e.scanned) < e.batch.opts.MaxDocuments {
 			if _, err := e.indexNextSource(ctx); err != nil {
 				return err
