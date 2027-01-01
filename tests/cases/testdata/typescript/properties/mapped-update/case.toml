@@ -1,0 +1,48 @@
+description = "A mapped spread and a reachable original share a declaration only for the same union branch"
+
+[[symbols]]
+name = "main.ts:6#id"
+kind = "Property"
+
+[[relations]]
+source = "main.ts#read"
+kind = "reads"
+expression = "id"
+targets = ["data.ts#Row.id"]
+confidence = "constrained"
+
+[[relations]]
+source = "main.ts#replace"
+kind = "reads"
+expression = "id"
+targets = ["main.ts:18#id"]
+confidence = "constrained"
+
+[[relations]]
+source = "main.ts#read"
+kind = "reads"
+expression = "result"
+targets = ["main.ts#read.result"]
+
+[[relations]]
+source = "main.ts#read"
+kind = "reads"
+expression = "isItem"
+targets = ["main.ts#read.isItem"]
+
+[[relations]]
+source = "main.ts#replace"
+kind = "reads"
+expression = "result"
+targets = ["main.ts#replace.result"]
+
+[[relations]]
+source = "main.ts#replace"
+kind = "reads"
+expression = "isItem"
+targets = ["main.ts#replace.isItem"]
+
+[oracle]
+calls = 0
+references = 10
+propertyTargets = 1

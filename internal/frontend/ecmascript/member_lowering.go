@@ -118,6 +118,11 @@ func (l *memberLowering) lowerSite(ctx context.Context, g *ir.Graph, s pkg.Membe
 			if err := g.Values.Charge(1); err != nil {
 				return err
 			}
+			if member := evidence.Declaration; member.Path != "" && sel.Property != nil {
+				if declaration, found := targets.selection(g, s.Name, pkg.ReceiverType{Member: member}); found {
+					recordPropertyReference(g, at, declaration)
+				}
+			}
 			g.Selections[at] = sel
 			if l.usesChecker {
 				targets.recordExpression(g, s, batch)
