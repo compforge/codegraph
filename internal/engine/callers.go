@@ -111,19 +111,25 @@ func (e *evaluator) readDocument(ctx context.Context, name string, remaining int
 			return read.doc, read.err
 		}
 	}
-	if e.scanned == nil || e.scanned[name] {
+	scan := e.batch.sources.Scan
+	if scan == nil {
+		return e.session.readDocument(ctx, name, remaining)
+	}
+	if f := scan.Facts(name); f != nil {
+		return Document{Path: name, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink}, nil
+	}
+	if scan.Has(name) {
 		return e.session.readDocument(ctx, name, remaining)
 	}
 	opts := e.batch.opts
-	if len(e.scanned) >= opts.MaxDocuments {
+	if scan.Len() >= opts.MaxDocuments {
 		return Document{}, fmt.Errorf("%w: caller search reached document limit %d at %s", ErrBuildBudget, opts.MaxDocuments, name)
 	}
-	doc, err := e.session.readDocument(ctx, name, opts.MaxSourceBytes-e.scanBytes)
+	doc, err := e.session.readDocument(ctx, name, opts.MaxSourceBytes-scan.SourceBytes())
 	if err != nil {
 		return Document{}, err
 	}
-	e.scanned[name] = true
-	e.scanBytes += doc.size()
+	scan.Record(name, doc.size())
 	return doc, nil
 }
 
@@ -140,14 +146,6 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		e.scanned = make(map[string]bool)
-		for name := range b.sources.Files {
-			e.scanned[name] = true
-		}
-		for name := range b.failures {
-			e.scanned[name] = true
-		}
-		e.scanBytes = b.sourceBytes
 	}
 	root := e.subject.Path
 	owner := b.resolution.Owner(root).Root
@@ -208,7 +206,11 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 			return err
 		}
 	}
-	end := c.indexed + e.schedule.CallerScanSize(e.batches.size, e.batch.opts.MaxDocuments-len(e.scanned))
+	end := c.indexed
+	scan := e.batch.sources.Scan
+	if !first {
+		end += e.schedule.CallerScanSize(e.batches.size, e.batch.opts.MaxDocuments-scan.Len())
+	}
 	for c.indexed < len(c.paths) {
 		if first && e.schedule.Len() >= target {
 			break
@@ -216,7 +218,7 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 		if !first && c.indexed >= end && e.schedule.Len() > 0 {
 			break
 		}
-		if len(e.scanned) >= e.batch.opts.MaxDocuments && e.schedule.Len() > 0 && !e.scanned[c.scan.Next()] {
+		if scan.Len() >= e.batch.opts.MaxDocuments && e.schedule.Len() > 0 && !scan.Has(c.scan.Next()) {
 			break
 		}
 		if len(c.preview) == 0 {
@@ -232,7 +234,7 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 		// prioritized importer a spare slot. A stale hint must not restart
 		// the fallback scan before the queued candidate is published.
 		if first && e.schedule.Len() == target && target < e.batches.size && len(f.Calls) == 0 &&
-			c.scan.HasPriority() && len(e.scanned) < e.batch.opts.MaxDocuments {
+			c.scan.HasPriority() && scan.Len() < e.batch.opts.MaxDocuments {
 			if _, err := e.indexNextSource(ctx); err != nil {
 				return err
 			}
@@ -265,8 +267,9 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 // immutable bytes and the same per-request source budget.
 func (e *evaluator) searchSources(ctx context.Context) error {
 	c := e.callers
+	scan := e.batch.sources.Scan
 	return c.scan.Search(ctx, func(name string) ([]byte, error) {
-		if e.scanned[name] || len(e.scanned) >= e.batch.opts.MaxDocuments {
+		if scan.Has(name) || scan.Len() >= e.batch.opts.MaxDocuments {
 			return nil, nil
 		}
 		doc, err := e.readDocument(ctx, name, e.batch.opts.MaxSourceBytes)
@@ -296,8 +299,8 @@ func (e *evaluator) indexNextSource(ctx context.Context) (ir.Facts, error) {
 	return f, nil
 }
 
-// Admit only selected facts to the extraction cache. An importer discovered
-// later through a forwarding module can be re-read with snapshot validation.
+// Only selected documents enter the session cache. Scan-only facts can
+// still serve a later importer within this request.
 // +link=component://docs/resource.md#文档顺序与资源开销
 func (e *evaluator) indexDocument(ctx context.Context, name string) (ir.Facts, error) {
 	if err := ctx.Err(); err != nil {
@@ -329,8 +332,12 @@ func (e *evaluator) indexDocument(ctx context.Context, name string) (ir.Facts, e
 	if err := c.search.Add(ctx, c.resolver, f); err != nil {
 		return ir.Facts{}, err
 	}
-	if extracted && e.schedule.Selected(name) {
-		f = b.opts.ExtractionCache.intern(e.session.seen[name], f)
+	if extracted {
+		if e.schedule.Selected(name) {
+			f = b.opts.ExtractionCache.intern(e.session.seen[name], f)
+		} else {
+			b.sources.Scan.Retain(f)
+		}
 	}
 	return f, nil
 }

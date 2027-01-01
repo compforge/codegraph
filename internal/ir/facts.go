@@ -211,6 +211,11 @@ type Facts struct {
 	Statements []Statement
 }
 
+// MaterialBytes measures the original document payload, excluding derived facts.
+func (f *Facts) MaterialBytes() int64 {
+	return int64(len(f.Source) + len(f.Symlink) + len(f.Gitlink))
+}
+
 // +link=component://docs/ir/README.md#事实的生命周期
 func (f Facts) resolutionFacts() Facts {
 	return Facts{

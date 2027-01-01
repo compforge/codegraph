@@ -547,3 +547,87 @@ func TestCallerMissingImport(t *testing.T) {
 		t.Fatalf("reads=%v documents=%v pending=%v calls=%v err=%v", src.reads, r.Documents, r.Pending, g.RelationsTo(r.SubjectID, pkg.Calls), err)
 	}
 }
+
+// +case=An importer scanned before its re-export is admitted later.
+// When temporary storage is full, reload and recompute the same facts.
+// +link=component://docs/resource.md#单文档事实的存储
+func TestCallerLateAdmission(t *testing.T) {
+	files := map[string]string{
+		"agent.ts":  "import {run} from './app'; export function start(){run()}",
+		"app.ts":    "import {persist as write} from './bridge'; export function run(){write()}",
+		"bridge.ts": "export {save as persist} from './lib'",
+		"lib.ts":    "export function save(){}",
+		"unused.ts": "export function unused(){}",
+	}
+	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("lib.ts", strings.Index(files["lib.ts"], "save"))}}
+	for _, tc := range []struct {
+		name  string
+		bytes int64
+		want  int
+	}{
+		{"reuse", 1024, 1}, {"recompute", 1, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cache := extractionCache(t, len(files), tc.bytes)
+			s, src := dependencySession(t, files, nil, Options{ExtractionCache: cache, Resources: ResourcePolicy{Concurrency: 1}})
+			parsed := map[string]int{}
+			parseObserver = func(path string) { parsed[path]++ }
+			defer func() { parseObserver = nil }()
+			g, r, err := s.Analyze(t.Context(), req)
+			if err != nil || r.Status != analysis.Complete || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 1 || !slices.Contains(r.Documents, "agent.ts") || slices.Contains(r.Documents, "unused.ts") {
+				t.Fatalf("documents=%v status=%v err=%v", r.Documents, r.Status, err)
+			}
+			reads := 0
+			for _, p := range src.reads {
+				if p == "agent.ts" {
+					reads++
+				}
+			}
+			if reads != tc.want || parsed["agent.ts"] != tc.want {
+				t.Fatalf("reads=%v parsed=%v", src.reads, parsed)
+			}
+			if _, ok := cache.get(src.files["unused.ts"].Key()); ok {
+				t.Fatal("scan-only file entered shared cache")
+			}
+			if _, ok := cache.get(src.files["agent.ts"].Key()); ok != (tc.want == 1) {
+				t.Fatal("unexpected cache admission")
+			}
+		})
+	}
+}
+
+// +case=Cancellation discards scan-only facts and partial reference coverage
+// even when the first caller has already been published.
+// +link=component://docs/resource.md#单文档事实的存储
+func TestCallerScanReleaseOnCancel(t *testing.T) {
+	files := map[string]string{
+		"a.ts": "export function idle(){}",
+		"b.ts": "import {save} from './z'; export function run(){save()}",
+		"c.ts": "export function other(){}",
+		"z.ts": "export function save(){}",
+	}
+	s, _ := dependencySession(t, files, nil, Options{})
+	b, err := s.config.newBatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("z.ts", strings.Index(files["z.ts"], "save"))}}
+	e, err := s.newEvaluator(t.Context(), req, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan := b.sources.Scan
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	g, r, err := e.run(ctx, func(_ *graph.Graph, r analysis.Report) {
+		if len(r.Documents) > 1 {
+			if scan.Facts("a.ts") == nil || scan.Facts("b.ts") != nil {
+				t.Fatal("unexpected temporary ownership")
+			}
+			cancel()
+		}
+	})
+	if !errors.Is(err, context.Canceled) || scan.Len() != 0 || s.references != nil || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 1 {
+		t.Fatalf("remaining=%d status=%v err=%v", scan.Len(), r.Status, err)
+	}
+}

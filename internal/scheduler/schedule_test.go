@@ -117,7 +117,7 @@ func TestCallerBatchBudget(t *testing.T) {
 	for _, name := range []string{"a", "b", "c", "d"} {
 		s.Propose(Proposal{Path: name})
 	}
-	scanned := map[string]bool{"b": true, "d": true}
+	scanned := func(path string) bool { return path == "b" || path == "d" }
 	if n := s.CallerBatchSize(5, 2, scanned); n != 3 {
 		t.Fatalf("affordable prefix=%d", n)
 	}
