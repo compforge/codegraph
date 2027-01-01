@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/FlavioCFOliveira/GoGraph/ds"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
@@ -14,8 +15,8 @@ func ImportDemand(ctx context.Context, f ir.Facts, target int) (ir.ImportDemand,
 		return nil, nil
 	}
 
-	needed, err := connectedDeclarations(ctx, f, target)
-	if err != nil || needed == nil {
+	groups, err := importGroups(ctx, f, target)
+	if err != nil || groups == nil {
 		return nil, err
 	}
 	used := make(map[ir.ImportSite]bool)
@@ -46,7 +47,7 @@ func ImportDemand(ctx context.Context, f ir.Facts, target int) (ir.ImportDemand,
 		}
 
 		used[site] = true
-		if r.Owner < 0 || needed[r.Owner] {
+		if r.Owner < 0 || groups.Connected(target, r.Owner) {
 			demand[site.Import] = true
 		}
 	}
@@ -64,51 +65,36 @@ func ImportDemand(ctx context.Context, f ir.Facts, target int) (ir.ImportDemand,
 	return demand, nil
 }
 
-func connectedDeclarations(ctx context.Context, f ir.Facts, target int) ([]bool, error) {
-	// Keep lexical owners together. Follow local links in both directions:
-	// the caller of a function can supply a callback or receiver value.
-	links := make([][]int, len(f.Declarations))
-	needed := make([]bool, len(links))
-	var work []int
-	retain := func(i int) {
-		if !needed[i] {
-			needed[i] = true
-			work = append(work, i)
-		}
-	}
-	link := func(a, b int) {
-		if a < 0 {
-			retain(b)
-		} else if a != b {
-			links[a] = append(links[a], b)
-			links[b] = append(links[b], a)
-		}
-	}
-	retain(target)
+// +spec=The target and file-level prerequisites share one set for this
+// query. Local references connect both ways because callers can supply
+// callbacks or receivers.
+// +link=component://docs/scheduler.md#按声明查找直接调用
+func importGroups(ctx context.Context, f ir.Facts, target int) (*ds.UnionFindSlice, error) {
+	groups := ds.NewSlice(len(f.Declarations))
 	for i, d := range f.Declarations {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if d.Parent >= 0 {
-			link(d.Parent, i)
+			groups.Union(d.Parent, i)
 		} else if !d.IsCallable() {
-			retain(i)
+			groups.Union(target, i)
 		}
 	}
 	for _, r := range f.References {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if i, state := f.Local(r); state == ir.Bound {
-			link(r.Owner, i)
-		} else if state == ir.Candidates {
+		switch i, state := f.Local(r); state {
+		case ir.Bound:
+			owner := r.Owner
+			if owner < 0 {
+				owner = target
+			}
+			groups.Union(owner, i)
+		case ir.Candidates:
 			return nil, nil
 		}
 	}
-	for len(work) > 0 {
-		i := work[0]
-		work = work[1:]
-		for _, other := range links[i] {
-			retain(other)
-		}
-	}
-
-	return needed, nil
+	return groups, nil
 }

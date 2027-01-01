@@ -357,3 +357,42 @@ func TestCalleeCancelWithinBatch(t *testing.T) {
 		t.Fatalf("pending=%v", r.Pending)
 	}
 }
+
+// +case=A nested caller connects its outer function to the selected
+// declaration. File initialization remains relevant to either query.
+// +link=component://docs/scheduler.md#按声明查找直接调用
+func TestSessionCalleesLocalConnectivity(t *testing.T) {
+	const main = `import { send } from './network'
+import { load } from './config'
+import { init } from './setup'
+import { log } from './trace'
+function run(callback: () => void) { callback() }
+function caller() {
+    function invoke(cb: () => void) { run(cb) }
+    invoke(send)
+}
+const settings = load()
+function boot() { init() }
+boot()
+function other() { log() }`
+	s, _ := dependencySession(t, map[string]string{
+		"main.ts":    main,
+		"network.ts": "export function send() {}",
+		"config.ts":  "export function load() { return {} }",
+		"setup.ts":   "export function init() {}",
+		"trace.ts":   "export function log() {}",
+	}, nil, Options{})
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{
+		{"run", []string{"config.ts", "main.ts", "network.ts", "setup.ts"}},
+		{"other", []string{"config.ts", "main.ts", "setup.ts", "trace.ts"}},
+	} {
+		root := analysis.SymbolRoot("main.ts", strings.Index(main, tc.name+"("))
+		_, report, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{root}})
+		if err != nil || report.Status != analysis.Complete || !slices.Equal(report.Documents, tc.want) {
+			t.Fatalf("%s: documents=%v status=%s err=%v", tc.name, report.Documents, report.Status, err)
+		}
+	}
+}
