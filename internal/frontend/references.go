@@ -30,7 +30,7 @@ type ReferenceIndex struct {
 	documents []string // Both reverse edges and name occurrences use document ordinals.
 	incoming  map[string][]importer
 	mentions  map[string][]mention
-	manifests []string
+	required  []string
 	packages  bool
 }
 
@@ -68,7 +68,7 @@ type ReferenceSearch struct {
 // works for a completed session index and an initially empty cold scan.
 func (x *ReferenceIndex) Search(ctx context.Context, document string, demand ir.CallerDemand, propose func(ReferenceCandidate)) (*ReferenceSearch, error) {
 	s := &ReferenceSearch{index: x, name: demand.Name, depth: make(map[string]map[string]int), propose: propose}
-	for _, p := range x.manifests {
+	for _, p := range x.required {
 		propose(ReferenceCandidate{Path: p})
 	}
 	for _, m := range x.mentions[demand.Name] {
@@ -178,13 +178,20 @@ func (s *ReferenceSearch) follow(ctx context.Context, work []route) error {
 	return ctx.Err()
 }
 
+// Require includes a path independently of the queried name, including on
+// subsequent searches. Manifests provide context and failed parses need a
+// document diagnostic even when no reference could be extracted.
+func (s *ReferenceSearch) Require(path string) {
+	s.index.required = append(s.index.required, path)
+	s.propose(ReferenceCandidate{Path: path})
+}
+
 // Add uses the same scoped module lookup and caller overrides as
 // forward discovery. All manifests have been configured before this pass.
 func (s *ReferenceSearch) Add(ctx context.Context, d *Dependencies, f ir.Facts) error {
 	x := s.index
 	if IsManifest(f.Path) {
-		x.manifests = append(x.manifests, f.Path)
-		s.propose(ReferenceCandidate{Path: f.Path})
+		s.Require(f.Path)
 		return nil
 	}
 	document := len(x.documents)

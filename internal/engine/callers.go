@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -318,6 +319,10 @@ func (e *evaluator) indexDocument(ctx context.Context, name string) (ir.Facts, e
 	f, staged := b.sources.Files[name]
 	extracted := false
 	if failure, failed := b.failures[name]; failed {
+		if failure.Code == "parse_error" {
+			c.search.Require(name)
+			return ir.Facts{Path: name}, nil
+		}
 		if failure.Code != "excluded_material" {
 			return ir.Facts{}, fmt.Errorf("index %q: %s", name, failure.Message)
 		}
@@ -330,7 +335,13 @@ func (e *evaluator) indexDocument(ctx context.Context, name string) (ir.Facts, e
 		if b.parsesDocument(doc) {
 			f, err = c.extractor.extract(ctx, extractionInput{document: doc, transient: true})
 			if err != nil {
-				return ir.Facts{}, fmt.Errorf("extract caller candidate %q: %w", name, err)
+				if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, ErrBuildBudget) {
+					return ir.Facts{}, fmt.Errorf("extract caller candidate %q: %w", name, err)
+				}
+				// Let normal batch admission publish the document and its parse
+				// diagnostic. Never cache an empty set of facts for a failed parse.
+				c.search.Require(name)
+				return ir.Facts{Path: name}, nil
 			}
 			extracted = true
 		} else {

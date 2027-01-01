@@ -50,6 +50,10 @@ func (e *evaluator) report() analysis.Report {
 		if e.complete() {
 			r.Status = analysis.Complete
 		}
+	} else if e.root.IsSymbol() {
+		if d, ok := e.batch.failures[e.root.Path()]; ok {
+			r.Diagnostics = append(r.Diagnostics, d)
+		}
 	}
 	return r
 }
