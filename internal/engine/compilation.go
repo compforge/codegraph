@@ -46,6 +46,9 @@ type pendingAnalysis struct {
 }
 
 func (e *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	sources := e.sources
 	e.sources = nil
 	scope := &sources.Scope
@@ -268,13 +271,14 @@ type solution struct {
 }
 
 func (e *compilation) solve(ctx context.Context) (*solution, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	pending, err := e.begin(ctx)
 	if err != nil {
 		return nil, err
 	}
+	return e.complete(ctx, pending)
+}
+
+func (e *compilation) complete(ctx context.Context, pending *pendingAnalysis) (*solution, error) {
 	result, err := pending.finish(ctx)
 	if err != nil {
 		return nil, err

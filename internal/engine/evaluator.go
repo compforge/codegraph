@@ -160,14 +160,22 @@ func (e *evaluator) solve(ctx context.Context, final bool) (*solution, error) {
 	}
 	c := b.newCompilation(sources, b.failures)
 	c.incremental = incremental
-	solved, err := c.solve(ctx)
+	pending, err := c.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var callees ir.CalleeQuery
+	if e.schedule.PrioritizeCallees() {
+		callees = pending.graph.CalleeQuery(e.subject)
+	}
+	solved, err := c.complete(ctx, pending)
 	if err != nil {
 		return nil, err
 	}
 	if e.schedule.DiscoverImports() {
 		gaps := scheduler.ImportGaps{Modules: solved.result.MissingModules()}
 		if e.schedule.PrioritizeCallees() {
-			gaps.Callees = solved.result.MissingCalleeImports(e.subject)
+			gaps.Callees = callees.MissingImports(&solved.result)
 		}
 		e.schedule.Observe(gaps)
 	}

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/graph"
 )
 
 func TestGoModuleContextSharedByOrganizationAndImports(t *testing.T) {
@@ -67,7 +68,7 @@ func TestMissingModules(t *testing.T) {
 	t.Fatal("missing module was not reported")
 }
 
-func moduleIndex(t *testing.T, files map[string]Facts) *Graph {
+func moduleIndex(t testing.TB, files map[string]Facts) *Graph {
 	t.Helper()
 	x := NewSources(NewAnalysisScope(files))
 	if err := x.DeclareSources(t.Context()); err != nil {
@@ -135,7 +136,7 @@ func TestMissingCalleeImports(t *testing.T) {
 		t.Helper()
 		r.Uses[f.Path] = []Use{use}
 		count := 0
-		for id := range r.MissingCalleeImports(caller) {
+		for id := range x.CalleeQuery(caller).MissingImports(r) {
 			if id != (ImportID{Path: f.Path, Ordinal: 0}) {
 				t.Fatalf("wrong import: %+v", id)
 			}
@@ -194,15 +195,27 @@ func TestReexportCalleePath(t *testing.T) {
 	check := func(want int, edges ...Edge) {
 		t.Helper()
 		x.Edges = append([]Edge{alias(start, mid)}, edges...)
-		count := 0
-		for id := range r.MissingCalleeImports(caller) {
-			if id != (ImportID{Path: b.Path, Ordinal: 0}) {
-				t.Fatalf("wrong import: %+v", id)
+		// +case=Borrow the prepared rows across resolution. The graph
+		// drops its index and both query paths agree on the completed uses.
+		// +link=component://docs/resource.md#图视图与邻接索引
+		for _, indexed := range []bool{false, true} {
+			if indexed {
+				if err := x.Topology().Analyze(t.Context()); err != nil {
+					t.Fatal(err)
+				}
 			}
-			count++
-		}
-		if count != want {
-			t.Fatalf("got %d sites, want %d", count, want)
+			query := x.CalleeQuery(caller)
+			if (query.out.rows != nil) != indexed || indexed && query.out.rows != x.topology.out {
+				t.Fatal("query did not borrow the existing outgoing rows")
+			}
+			x.FinishResolution()
+			if x.topology != nil {
+				t.Fatal("resolution retained the shared index")
+			}
+			got := slices.Collect(query.MissingImports(r))
+			if len(got) != want || want == 1 && got[0] != (ImportID{Path: b.Path, Ordinal: 0}) {
+				t.Fatalf("indexed=%v got %v, want %d sites", indexed, got, want)
+			}
 		}
 	}
 	check(1, alias(mid, end))
@@ -212,6 +225,10 @@ func TestReexportCalleePath(t *testing.T) {
 	weak := alias(mid, end)
 	weak.Confidence = Speculative
 	check(0, weak)
+	check(0, weak, alias(mid, other), alias(mid, end))
+	shallow := alias(mid, end)
+	shallow.Level = graph.O0
+	check(0, shallow)
 	check(1, alias(mid, end), weak)
 	check(1, weak, alias(mid, end))
 	x.Nodes[end].Binding.TypeOnly = true
