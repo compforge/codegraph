@@ -25,7 +25,8 @@ func BenchmarkAnalysisLevels(b *testing.B) {
 	}
 }
 
-func benchmarkRepository(b *testing.B, repo repository) {
+func typeScriptInputs(b testing.TB, repo repository) ([]cg.Document, []cg.Facts, cg.Options) {
+	b.Helper()
 	ctx, root := b.Context(), b.TempDir()
 	if err := prepare(ctx, repo, root); err != nil {
 		b.Fatal(err)
@@ -52,6 +53,11 @@ func benchmarkRepository(b *testing.B, repo repository) {
 		}
 	}
 	opts.Imports = workspaceResolution(entries, facts)
+	return docs, facts, opts
+}
+
+func benchmarkRepository(b *testing.B, repo repository) {
+	_, facts, opts := typeScriptInputs(b, repo)
 	var fullO1 string
 	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		b.Run(string(level), func(b *testing.B) {
@@ -69,7 +75,7 @@ func benchmarkRepository(b *testing.B, repo repository) {
 		if len(facts) < 2 {
 			b.Fatal("supplement needs an initial document and an addition")
 		}
-		b.Logf("supplement=%s", docs[len(docs)-1].Path)
+		b.Logf("supplement=%s", facts[len(facts)-1].Path)
 		config := opts
 		config.Level = analysis.O1
 		digest := benchmarkBuild(b, repo.Commit, len(facts), func() (*cg.Graph, analysis.GraphReport, error) {

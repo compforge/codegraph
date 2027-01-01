@@ -1,0 +1,6 @@
+[
+  {"goal":"callers","path":"cli/src/terminal/log.ts","symbol":"useLogger"},
+  {"goal":"callers","path":"cli/src/collect/output/report/components/content.ts","symbol":"escapeHtml"},
+  {"goal":"callees","path":"cli/src/app/main.tsx","symbol":"createDoctorProgram"},
+  {"goal":"callees","path":"cli/src/collect/log/index.ts","symbol":"prepareLogBatch"}
+]
