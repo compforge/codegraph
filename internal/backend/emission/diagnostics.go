@@ -28,7 +28,7 @@ func FindingDiagnostic(f ir.Facts, finding ir.Finding) pkg.Diagnostic {
 	switch finding.Module {
 	case ir.ModuleDynamic:
 		finding.Code, finding.ImportFailure = "unresolved_import", "dynamic_specifier"
-	case ir.ModuleMissing:
+	case ir.ModuleMissing, ir.ModuleDeferred:
 		finding.Code = "unresolved_import"
 	}
 	kind := pkg.RelationKind(finding.Relation)
@@ -49,7 +49,7 @@ func FindingDiagnostic(f ir.Facts, finding ir.Finding) pkg.Diagnostic {
 	}
 	return pkg.Diagnostic{
 		Resolution: finding.Resolution, Code: finding.Code, Message: finding.Reference,
-		Reason: finding.Reason, ImportFailure: finding.ImportFailure,
+		Reason: finding.Reason, ImportFailure: finding.ImportFailure, DeferredImport: finding.DeferredImport,
 		Subject: pkg.RelationsSubject, Relation: kind, Location: Location(f.SourceFile(), finding.Span),
 	}
 }

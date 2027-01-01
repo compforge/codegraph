@@ -9,6 +9,7 @@ import (
 
 const (
 	AmbiguousTarget graph.GapKind = "ambiguous_target"
+	DeferredModule  graph.GapKind = "deferred_module"
 	MissingModule   graph.GapKind = "missing_module"
 	MissingBinding  graph.GapKind = "missing_binding"
 	MissingRole     graph.GapKind = "missing_role"
@@ -37,6 +38,13 @@ type importFailure struct {
 // re-export nodes. Use the original import ordinal, even for filtered work.
 func (x *Result) ModuleResolution(path string, ordinal int) *ModuleResolution {
 	return &x.imports[path][ordinal]
+}
+
+func (r *ModuleResolution) deferredImport() string {
+	if r != nil && r.Status == ModuleDeferred {
+		return r.Reference
+	}
+	return ""
 }
 
 // Match borrows the immutable document and gitlink targets during preparation.
@@ -98,6 +106,8 @@ func (r *ModuleResolution) gap() graph.GapKind {
 	switch r.Status {
 	case ModuleUnknown:
 		return UncheckedModule
+	case ModuleDeferred:
+		return DeferredModule
 	case ModuleMissing:
 		return MissingModule
 	}

@@ -107,9 +107,23 @@ func TestSessionCalleesCycle(t *testing.T) {
 		"work.ts":  "import {factory} from './main'; export function work(){factory()}",
 		"model.ts": "export function build(){}",
 	}, nil, Options{})
-	_, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "start"))}})
+	var first *graph.Graph
+	_, r, err := s.Stream(t.Context(), analysis.Request{Goal: analysis.Callees, InitialBatchSize: 1, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "start"))}}, func(g *graph.Graph, r analysis.Report) {
+		if first == nil {
+			first = g
+		}
+	})
 	if err != nil || r.Status != analysis.Complete || !slices.Equal(src.reads, []string{"main.ts", "work.ts", "model.ts"}) {
 		t.Fatalf("reads=%v err=%v", src.reads, err)
+	}
+	var seen []string
+	for _, d := range first.Report().Remarks.Analysis {
+		if d.DeferredImport == "./model" {
+			seen = append(seen, d.Code)
+		}
+	}
+	if !slices.Equal(seen, []string{"unresolved_import_binding", "unresolved_import", "unresolved_call"}) || len(r.Gaps()) > 0 {
+		t.Fatalf("first=%+v final=%+v", first.Report().Gaps(), r.Gaps())
 	}
 }
 
@@ -136,6 +150,11 @@ export function notify() { send() }`
 	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "run("))}})
 	if err != nil || !slices.Equal(src.reads, []string{"main.ts", "db.ts"}) || len(g.RelationsFrom(r.SubjectID, pkg.Calls)) != 1 {
 		t.Fatalf("shadowed name caused a spurious dependency: reads=%v err=%v", src.reads, err)
+	}
+	for _, d := range r.Gaps() {
+		if d.DeferredImport != "" && d.Location.Line == 3 {
+			t.Fatalf("shadowed parameter inherits import coverage: %+v", d)
+		}
 	}
 }
 
@@ -491,5 +510,36 @@ func Other() { extra.Notify() }
 	full, report, err := s.Analyze(t.Context(), req)
 	if err != nil || !slices.Contains(report.Documents, "extra/notify.go") || !reflect.DeepEqual(calls, full.RelationsFrom(report.SubjectID, pkg.Calls)) {
 		t.Fatalf("calls=%v docs=%v err=%v", calls, report.Documents, err)
+	}
+}
+
+// +case=A candidate outside the request scope cannot explain a missing
+// module. The same session can see it in a later, wider request.
+// +link=component://docs/analysis.md#分析备注
+func TestCalleesDeferredImportScope(t *testing.T) {
+	const main = "import {save} from './db'; export function run(){} export function persist(){save()}"
+	s, src := dependencySession(t, map[string]string{"main.ts": main, "db.ts": "export function save(){}"}, nil, Options{})
+	req := analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "run()"))}}
+	for _, visible := range []bool{false, true, false} {
+		req.Scope.Documents = []string{"main.ts"}
+		if visible {
+			req.Scope.Documents = nil
+		}
+		_, r, err := s.Analyze(t.Context(), req)
+		if err != nil || len(r.Gaps()) != 3 || slices.Contains(src.reads, "db.ts") {
+			t.Fatalf("visible=%v reads=%v gaps=%+v err=%v", visible, src.reads, r.Gaps(), err)
+		}
+		if visible {
+			if len(r.Remarks.Analysis) != 3 {
+				t.Fatalf("expected deferred import, binding and call: %+v", r.Gaps())
+			}
+			for _, d := range r.Remarks.Analysis {
+				if d.DeferredImport != "./db" {
+					t.Fatal(d)
+				}
+			}
+		} else if len(r.Diagnostics) != 3 || len(r.Remarks.Missed) != 0 || len(r.Remarks.Analysis) != 0 {
+			t.Fatalf("unexpected classification: %+v", r.Gaps())
+		}
 	}
 }

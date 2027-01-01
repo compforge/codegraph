@@ -60,10 +60,10 @@ func checkGoals(ctx context.Context, t *testing.T, spec Case, docs []cg.Document
 				})
 			}
 			for _, want := range spec.Callees {
-				c.checkCalls(ctx, t, analysis.Callees, want.Source, want.Reads, nil)
+				c.checkCalls(ctx, t, analysis.Callees, want.Source, want.Reads, nil, want.DeferredImports, want.MissingImports)
 			}
 			for _, want := range spec.Callers {
-				c.checkCalls(ctx, t, analysis.Callers, want.Target, want.Reads, want.Documents)
+				c.checkCalls(ctx, t, analysis.Callers, want.Target, want.Reads, want.Documents, nil, nil)
 			}
 		})
 	}
@@ -167,6 +167,19 @@ func checkPublication(t *testing.T, got, want *cg.Graph) {
 	check("directory dependencies", got.DirectoryDependencies(), want.DirectoryDependencies())
 	report := func(g *cg.Graph) analysis.GraphReport {
 		r := g.Report()
+		// A fresh analysis sees only admitted documents. Replay just the
+		// goal-specific annotations in their original diagnostic channels.
+		remarks := r.Remarks.Analysis
+		r.Remarks.Analysis = nil
+		for _, d := range remarks {
+			if d.DeferredImport == "" {
+				r.Remarks.Analysis = append(r.Remarks.Analysis, d)
+				continue
+			}
+			d.DeferredImport = ""
+			r.RecordGap(d)
+		}
+		r.SortFindings()
 		r.Analysis.Duration, r.Selection.Duration, r.Publication.Duration = 0, 0, 0
 		return r
 	}

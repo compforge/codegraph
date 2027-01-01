@@ -26,6 +26,7 @@ func TestImportCompleteness(t *testing.T) {
 	}{
 		{ModuleUnknown, graph.O0, UncheckedModule},
 		{ModuleMissing, graph.O0, MissingModule},
+		{ModuleDeferred, graph.O0, DeferredModule},
 		{ModuleResolved, graph.O2, ""},
 		{ModuleExternal, graph.O2, ""},
 		{ModuleDynamic, graph.O2, ""},

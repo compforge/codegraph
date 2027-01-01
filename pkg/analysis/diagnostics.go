@@ -20,6 +20,10 @@ type Remarks struct {
 // call is dynamic. Only positive boundary evidence explains a dynamic use.
 // +link=component://docs/analysis.md#分析备注
 func (r *GraphReport) RecordGap(d pkg.Diagnostic) {
+	if d.DeferredImport != "" {
+		r.Remarks.Analysis = append(r.Remarks.Analysis, d)
+		return
+	}
 	switch d.Category() {
 	case pkg.DiagnosticExternal, pkg.DiagnosticDynamic:
 		r.Remarks.Analysis = append(r.Remarks.Analysis, d)

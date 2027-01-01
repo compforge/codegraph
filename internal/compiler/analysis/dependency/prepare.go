@@ -42,6 +42,9 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			site := &inputs.References[i]
 			site.Included = true
 			site.Direct = directImport(g, f, r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver), local == ir.NotApplicable)
+			if len(g.Scope.Resolution.DeferredImports) > 0 && r.Receiver != "" {
+				inputs.RecordDeferredQualifier(g, f, i)
+			}
 			if g.ReferenceOrigin(*site) == pkg.OriginUnknown {
 				origin := pkg.OriginUnknown
 				if external != nil {

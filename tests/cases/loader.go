@@ -25,8 +25,8 @@ type Case struct {
 		Relations []relationSpec
 	}
 	Callees []struct {
-		Source string
-		Reads  []string
+		Source                                 string
+		Reads, DeferredImports, MissingImports []string
 	}
 	Callers []struct {
 		Target           string

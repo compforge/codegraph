@@ -15,6 +15,8 @@ type DiscoveryRules struct {
 type DiscoveryInputs struct {
 	Rules      DiscoveryRules
 	References []ReferenceInput
+	// Only member reads with a proven deferred namespace need an extra link.
+	deferredQualifiers map[int]Ref
 }
 
 func (g *Graph) DiscoveryFor(path string) *DiscoveryInputs {
@@ -82,6 +84,25 @@ func (d *DiscoveryInputs) ReceiverQualifier(x *Graph, path string, c Call) (*Ref
 		return nil, true
 	}
 	return ref.Direct, true
+}
+
+// RecordDeferredQualifier keeps the namespace proof for a member read
+// before the lexical tables are released. It is not a direct navigation target.
+// +link=component://docs/ir/README.md#导入完整性
+func (d *DiscoveryInputs) RecordDeferredQualifier(g *Graph, f Facts, i int) {
+	r := f.References[i]
+	span, ok := f.MemberReceivers[r.Span]
+	if !ok {
+		return
+	}
+	ref := g.namespaceQualifier(f, r.Receiver, span)
+	if ref == nil || g.Nodes[*ref].Binding.ModuleStatus() != ModuleDeferred {
+		return
+	}
+	if d.deferredQualifiers == nil {
+		d.deferredQualifiers = make(map[int]Ref)
+	}
+	d.deferredQualifiers[i] = *ref
 }
 
 // Invocation borrows the call that used this reference as its callee.

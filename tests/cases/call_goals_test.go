@@ -11,7 +11,7 @@ import (
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
-func (c goalCase) checkCalls(ctx context.Context, t *testing.T, goal analysis.Goal, subject string, reads, documents []string) {
+func (c goalCase) checkCalls(ctx context.Context, t *testing.T, goal analysis.Goal, subject string, reads, documents, deferred, missing []string) {
 	direction, edges := "Callees", (*cg.Graph).RelationsFrom
 	if goal == analysis.Callers {
 		direction, edges = "Callers", (*cg.Graph).RelationsTo
@@ -32,6 +32,22 @@ func (c goalCase) checkCalls(ctx context.Context, t *testing.T, goal analysis.Go
 			}
 			if goal == analysis.Callers && !slices.Equal(r.Documents, documents) {
 				t.Errorf("compiled %v, want %v", r.Documents, documents)
+			}
+			if deferred != nil || missing != nil {
+				var skipped, absent []string
+				for _, d := range r.Remarks.Analysis {
+					if d.Code == "unresolved_import" && d.DeferredImport != "" {
+						skipped = append(skipped, d.DeferredImport)
+					}
+				}
+				for _, d := range r.Diagnostics {
+					if d.Code == "unresolved_import" {
+						absent = append(absent, d.Message)
+					}
+				}
+				if !slices.Equal(skipped, deferred) || !slices.Equal(absent, missing) {
+					t.Errorf("deferred imports %v, want %v; missing imports %v, want %v", skipped, deferred, absent, missing)
+				}
 			}
 			g := history[len(history)-1]
 			got, expected := edges(g, r.SubjectID, cg.Calls), edges(c.full, n.ID, cg.Calls)

@@ -240,3 +240,28 @@ func TestReexportCalleePath(t *testing.T) {
 	x.Nodes[end].Binding.TypeOnly = true
 	check(0, alias(mid, end))
 }
+
+// +case=Only a missing module can vote for discovery. A visible candidate
+// outside the current goal stays incomplete without promoting the import.
+// +link=component://docs/ir/README.md#导入完整性
+func TestDeferredModuleProgress(t *testing.T) {
+	f := Facts{Path: "app.ts", Imports: []Import{{Path: "./data"}}}
+	g := moduleIndex(t, map[string]Facts{f.Path: f})
+	site := ImportID{Path: f.Path}
+	g.Scope.Resolution.DeferredImports = map[ImportID]string{site: "data.ts"}
+	g.ResolveModule(f, 0, ModuleMatch{})
+	findings := slices.Collect(g.Findings())
+	if len(findings) != 1 || findings[0].DeferredImport != "./data" || findings[0].Module != ModuleDeferred || len(slices.Collect(g.MissingModules())) != 0 {
+		t.Fatalf("deferred module: %+v", findings)
+	}
+	delete(g.Scope.Resolution.DeferredImports, site)
+	g.ResolveModule(f, 0, ModuleMatch{})
+	if got := slices.Collect(g.MissingModules()); !slices.Equal(got, []ImportID{site}) {
+		t.Fatal(got)
+	}
+	g.Scope.Resolution.DeferredImports[site] = "data.ts"
+	g.ResolveModule(f, 0, ModuleMatch{Documents: []string{"data.ts"}})
+	if g.ModuleResolution(f.Path, 0).Status != ModuleResolved || len(slices.Collect(g.Findings())) != 0 {
+		t.Fatal("loaded module retained a deferral")
+	}
+}
