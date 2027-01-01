@@ -140,8 +140,8 @@ Backend 发布时将该引用映射为本次图的 `SubjectID`。若筛选策略
 首批读取 `main.ts`。若第二批还能读两份文档，Engine 可以先取得 `api.ts`，从它的导入发现 `store.ts`，
 再调用一次 `Next(1)` 取得它。第二批只新增两份文档，`frontend.Prepare` 和 Compiler 能看到全部三份。
 
-如果 `api.ts` 还从 `audit.ts` 转导出另一个符号，最后一个文档名额该留给谁？
-查询 `run()` 的直接调用时，Engine 可以在读完 `api.ts` 后先求解当前工作集。
+如果 `api.ts` 还从 `audit.ts` 转导出另一个符号，具名导入可以在探索时直接跳过这条无关路径。
+若 `run()` 通过命名空间调用 `api.save()`，两个候选仍然竞争最后一个名额。Engine 可以在读完 `api.ts` 后先求解当前工作集。
 Scheduler 从 Semantic Graph 读到调用目标经由 `api.ts` 指向 `store.ts` 的[导入缺口](scheduler.md#按声明查找直接调用)，
 下一次 `Next(1)` 就能优先选中 `store.ts`。这次求解跳过 Backend，调用方仍只看到覆盖一份和三份文档的两次发布。
 只有 `Callees` 请求在批内还有读取名额、不同导入的候选争用剩余文档预算时，Engine 才考虑这次额外求解。

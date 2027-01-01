@@ -32,10 +32,10 @@ func CallerImports(f ir.Facts, target ir.CallerDemand) ir.ImportDemand {
 	}
 	demand := make(ir.ImportDemand, len(f.Imports))
 	for i, imp := range f.Imports {
-		demand[i] = len(imp.Bindings) == 0
+		demand[i].Required = len(imp.Bindings) == 0
 		for _, b := range imp.Bindings {
 			if b.Form != ir.FormNamed || b.Name == "" || b.Local == target.Name || slices.Contains(target.Exports, b.Name) {
-				demand[i] = true
+				demand[i].Required = true
 				break
 			}
 		}

@@ -154,7 +154,7 @@ calls := graph.RelationsFrom(report.SubjectID, codegraph.Calls)
   每次成功发布的 `SubjectID` 都指向该次图上的目标。预算中断时可用最近一次发布的图和 ID 查看部分结果。
 - `analysis.Complete` 表示目标所需的静态探索已结束。结果仍是已读材料的图，其他声明可能有未加载依赖的诊断。
   查询同一文件的另一个声明时换用该声明的 `SymbolRoot`，Session 可复用提取结果。
-  [导入选择规则](scheduler.md#按声明查找直接调用)只裁剪入口文件的导入，遇到缺失的词法信息时保留全部候选。
+  [导入选择规则](scheduler.md#按声明查找直接调用)沿具名导入和转导出传播目标所需的名称。其他路径补充新的名称时复用已读文件，缺少绑定依据时保留候选。
 
 ## 按声明查找调用者
 

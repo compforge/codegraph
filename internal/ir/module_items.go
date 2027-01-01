@@ -31,9 +31,14 @@ type ImportID struct {
 
 // ImportDemand selects original import ordinals for document discovery.
 // A nil demand keeps all imports when proof is unavailable.
-type ImportDemand []bool
+type ImportDemand []struct {
+	Required bool
+	// Names are public names in the target module, before local aliases.
+	// A required import with no names needs the whole module.
+	Names []string
+}
 
-func (d ImportDemand) Includes(ordinal int) bool { return d == nil || d[ordinal] }
+func (d ImportDemand) Includes(ordinal int) bool { return d == nil || d[ordinal].Required }
 
 // ModuleBinding records the source spelling. Each solve attaches the shared
 // statement decision and per-name targets to a private copy of the binding.

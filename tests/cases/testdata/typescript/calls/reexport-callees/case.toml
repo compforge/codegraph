@@ -1,4 +1,4 @@
-description = "Follow the selected export through an alias before reading unrelated re-exports"
+description = "Follow a named alias without unrelated re-exports and keep the full namespace fallback"
 diagnostics = []
 
 [[relations]]
@@ -27,7 +27,7 @@ targets = ["main.ts#shadow.save"]
 
 [[callees]]
 source = "main.ts#run"
-reads = ["main.ts", "api.ts", "init.ts", "store.ts", "audit.ts"]
+reads = ["main.ts", "api.ts", "init.ts", "store.ts"]
 
 [[callees]]
 source = "main.ts#submit"

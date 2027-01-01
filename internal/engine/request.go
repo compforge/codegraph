@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 
+	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/scheduler"
 	"github.com/compforge/codegraph/pkg"
@@ -151,6 +152,9 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 	}
 	if len(req.Roots) > 0 && req.Roots[0].IsSymbol() {
 		e.root = req.Roots[0]
+	}
+	if e.schedule.PrioritizeCallees() {
+		e.calleeDemand = pipeline.NewCalleeDemand(roots)
 	}
 	if e.schedule.NeedsIndex() {
 		search, err := scope.callerSearch(ctx, e.root.Path())
