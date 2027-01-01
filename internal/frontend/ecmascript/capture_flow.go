@@ -59,7 +59,7 @@ func (r *flowReader) capture(root Span, a ir.FlowAccess) {
 	}
 }
 
-func refineCaptures(ctx context.Context, g *ir.Graph, path string, blocks []ir.BasicBlock) error {
+func refineCaptures(ctx context.Context, g *ir.Graph, path string, cfg ir.ControlFlow) error {
 	v := g.Scope.Files[path].Values
 	if v == nil {
 		return nil
@@ -68,26 +68,7 @@ func refineCaptures(ctx context.Context, g *ir.Graph, path string, blocks []ir.B
 	if !ok || len(s.captures) == 0 {
 		return nil
 	}
-	for i, b := range blocks {
-		if err := g.ChargeFlow(1 + len(b.Accesses)); err != nil {
-			return err
-		}
-		keep := b.Accesses[:0]
-		for j, a := range b.Accesses {
-			if a.Kind == ir.LoadName && s.captures[a.Span] {
-				mayWrite, err := flow.MayWriteAfter(ctx, g, blocks, i, j)
-				if err != nil {
-					return err
-				}
-				if mayWrite {
-					continue
-				}
-			}
-			keep = append(keep, a)
-		}
-		blocks[i].Accesses = keep
-	}
-	return ctx.Err()
+	return flow.RefineCaptures(ctx, g, cfg, s.captures)
 }
 
 // +spec=Receiver inference and later invocation checks read the same

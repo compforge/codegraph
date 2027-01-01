@@ -41,7 +41,7 @@ func TestDocumentFlowLifetime(t *testing.T) {
 	f := documentFlow{graph: g, path: "src"}
 	attempts := 0
 	failure := errors.New("refinement failed")
-	f.pass.Refine = func(context.Context, *ir.Graph, string, []ir.BasicBlock) error {
+	f.pass.Refine = func(context.Context, *ir.Graph, string, ir.ControlFlow) error {
 		attempts++
 		if attempts == 1 {
 			return failure

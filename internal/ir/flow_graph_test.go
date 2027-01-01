@@ -107,3 +107,39 @@ func BenchmarkFlowGraph(b *testing.B) {
 		}
 	})
 }
+
+// +case=An independent body keeps its document block IDs across index creation.
+func TestFlowGraphBody(t *testing.T) {
+	var cfg ControlFlow
+	cfg.Next(cfg.Entry())
+	first := cfg.Entry()
+	second := cfg.Next(first)
+	cfg.Connect(second, first)
+	cfg.Entry()
+	g := cfg.BodyGraph(1)
+	if got := slices.Collect(g.Nodes()); !slices.Equal(got, []int{first, second}) {
+		t.Fatal(got)
+	}
+	check := func() {
+		t.Helper()
+		got := slices.Collect(g.Incoming(first))
+		if !slices.Equal(got, slices.Collect(g.Outgoing(second))) || len(got) != 1 || got[0].From != second || got[0].To != first {
+			t.Fatal(got)
+		}
+		for _, at := range []int{first - 1, second + 1} {
+			if len(slices.Collect(g.Incoming(at))) != 0 || len(slices.Collect(g.Outgoing(at))) != 0 {
+				t.Fatalf("escaped body at %d", at)
+			}
+		}
+	}
+	check()
+	if err := g.Analyze(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	g.Release()
+	cfg.Connect(first, first-1)
+	if err := cfg.BodyGraph(1).Analyze(t.Context()); err == nil {
+		t.Fatal("accepted edge crossing body boundary")
+	}
+}

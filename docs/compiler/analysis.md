@@ -193,9 +193,15 @@ function schedule(flag: boolean) {
 TypeScript 的 `save` 目标由 checker 查询。共享层不把闭包创建点当作调用点，
 也不把外层的路径条件直接复制给另一个函数体。
 
-ECMAScript Frontend 将捕获位置映射到闭包创建时的读取，由 [MayWriteAfter](../../internal/compiler/analysis/flow/writes.go)
-从这次读取之后沿控制流查询同一存储的写入。循环回边可以重新经过读取前的赋值，无法排除写入的屏障也会阻止复用。
-[对照案例](../../tests/cases/testdata/typescript/calls/captured-binding/)中，只有所有后续路径都能排除改写时，Frontend 才保留这次读取供到达定义分析使用。
+ECMAScript Frontend 标出闭包创建时对捕获变量的读取。[Compiler](../../internal/compiler/analysis/flow/captures.go) 在每个函数体内判断哪些读取仍然稳定。
+先按块内执行顺序反向扫描，剔除后面还有同一存储写入或删除的捕获读取。屏障使所在块的所有捕获读取失效。
+
+- 没有后继时，块内检查就能得出结论。还需跨块判断的单次读取沿[后继](../../internal/compiler/analysis/flow/writes.go)查找，遇到写入就停止。
+- 同一 `FlowVariable` 有多处读取需要跨块判断时，从写入、删除和屏障所在的块沿入边反向传播。只要后继能到达这些块，当前块剩余的捕获读取也失效。
+  例如赋值在创建闭包之前，通常不影响这次捕获。若循环回边能再次执行这条赋值，就不能证明该值稳定。
+- 分组使用变量名、词法作用域和接收者位置。每个函数体按需建立一次入边索引，各组复用遍历空间，处理结束后释放。
+
+[对照案例](../../tests/cases/testdata/typescript/calls/captured-binding/)中，只有所有后续路径都能排除改写时，Compiler 才保留这次读取供到达定义分析使用。
 
 见[独立入口测试](../../internal/compiler/analysis/flow/reaching_test.go)和[跨文件调用用例](../../tests/semantics/typescript_value_flow_test.go)。
 
