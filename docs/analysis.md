@@ -427,7 +427,7 @@ Batch 按需创建任务队列。Wait 只等待既有工作，取消等待不会
 三层索引就绪后 Batch 才替换 Result。已发布的旧图和索引保持只读，补料时新图按本轮绑定重新建立。
 取消、预算失败和材料冲突保留上一次成功结果。`analysis.GraphReport.Publication.Duration` 包含建立三层索引的耗时。
 Nodes 和 Relations 统计原始发布对象，索引不重复计数。查询的路径数和字节上限在读取时生效。
-Cypher 使用的 GoGraph 索引仍在首次 Cypher 查询时建立。
+首次 Cypher 查询为发布图建立双向邻接索引，GoGraph 通过只读接口访问发布数据。
 
 ## 独立提取与构图
 

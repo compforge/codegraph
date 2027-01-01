@@ -11,6 +11,8 @@ var (
 	ErrBuildBudget = engine.ErrBuildBudget
 	// ErrQueryBudget indicates an exhausted query limit.
 	ErrQueryBudget = engine.ErrQueryBudget
+	// ErrUnsupportedQuery indicates a plan outside the supported read-only subset.
+	ErrUnsupportedQuery = engine.ErrUnsupportedQuery
 	// ErrReadOnly indicates a query that attempts a disallowed operation.
 	ErrReadOnly = engine.ErrReadOnly
 )

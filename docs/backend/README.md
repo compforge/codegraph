@@ -88,8 +88,10 @@ run → send                 calls               calls
 索引构建成功后，Engine 才能发布新图。取消或失败时，调用方已经取得的图仍可继续查询。
 
 [原生查询](../../internal/backend/graph/projections.go)读取发布索引，聚合边通过原始关系 ID 保留证据。
-[Namespace 索引](../../internal/backend/graph/namespace_index.go)与 [Cypher 索引](../../internal/backend/graph/cypher.go)分别在首次使用时创建。
-[Graph Store](../../internal/graphstore) 封装 GoGraph。查询只依赖发布时保留的数据，Compiler 释放工作集后仍然可用。
+[Namespace 索引](../../internal/backend/graph/namespace_index.go)与 [Cypher 索引](../../internal/backend/graph/reader.go)分别在首次使用时创建。
+Backend 用 `cypher.GraphReader` 将 Semantic Graph 的公开投影提供给 GoGraph。
+[查询执行](../../internal/graphstore)负责预算和结果转换，GoGraph 负责计划和算子。
+原生查询与 Cypher 共用发布数据，Compiler 释放工作集后仍然可用。
 
 回到 [`item.save()`](../compiler/README.md#追踪一次方法调用)。可以沿 `run → Session.save` 查声明依赖，
 沿 `app.ts → model.ts` 查文件依赖，也可以在发布了 `CallSite` 时查询源码位置。

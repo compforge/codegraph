@@ -7,7 +7,7 @@ import (
 	"github.com/qiankunli/GoGraph/cypher/parser"
 )
 
-// checkQuery visits the upstream AST, including patterns inside subqueries and
+// checkQuery visits the Cypher AST, including patterns inside subqueries and
 // comprehensions. Regex checks would confuse strings/comments with syntax.
 func checkQuery(q string, maxHops int) error {
 	if len(q) > 64<<10 {

@@ -6,7 +6,7 @@ require (
 	github.com/alitto/pond/v2 v2.7.1
 	github.com/buke/typescript-go-internal/v7 v7.1.2
 	github.com/pelletier/go-toml/v2 v2.4.3
-	github.com/qiankunli/GoGraph v0.0.0-20270101091515-c6565fc11fe3
+	github.com/qiankunli/GoGraph v0.0.0-20270101094228-13c082d3ca29
 	github.com/tamnd/gopy v0.12.4-0.20260629130131-9a4bf6029a50
 	github.com/yackey-labs/gripgrep v0.17.0
 	golang.org/x/mod v0.43.0

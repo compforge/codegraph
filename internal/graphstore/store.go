@@ -1,5 +1,4 @@
-// Package graphstore wraps the GoGraph property graph and Cypher engine.
-// Query results contain detached references and Go values.
+// Package graphstore runs read-only Cypher against a caller-owned snapshot.
 package graphstore
 
 import (
@@ -10,17 +9,17 @@ import (
 	"github.com/qiankunli/GoGraph/cypher"
 	"github.com/qiankunli/GoGraph/cypher/exec"
 	"github.com/qiankunli/GoGraph/cypher/expr"
-	"github.com/qiankunli/GoGraph/graph"
-	"github.com/qiankunli/GoGraph/graph/adjlist"
-	"github.com/qiankunli/GoGraph/graph/lpg"
+	"github.com/qiankunli/GoGraph/cypher/funcs"
 )
 
 var ErrBudget = errors.New("query budget exceeded")
+var ErrUnsupportedQuery = cypher.ErrUnsupportedReadPlan
 var ErrReadOnly = errors.New("query must be read-only")
 
+// Entity identifies a node by source ID or an edge by its nonzero snapshot handle.
 type Entity struct {
-	ID       string
-	Relation bool
+	ID     string
+	Handle uint64
 }
 type Path struct{ Nodes, Relations []Entity }
 type Limits struct {
@@ -28,96 +27,43 @@ type Limits struct {
 	Bytes int64
 	Hops  int
 }
-type Store struct {
-	graph  *lpg.Graph[string, float64]
-	engine *cypher.Engine
-	limits Limits
+
+// Engine enforces query policy on an immutable graph reader.
+type Engine struct {
+	hops   int
+	reader *cypher.ReadOnlyEngine
 }
 
-func New(limits Limits) *Store {
-	g := lpg.New[string, float64](adjlist.Config{Weightless: true})
-	return &Store{graph: g, engine: cypher.NewEngineWithOptions(g, cypher.EngineOptions{MaxResultRows: int64(limits.Rows), MaxResultBytes: limits.Bytes, MaxCollectItems: limits.Rows, GlobalMaxResultBytes: limits.Bytes}), limits: limits}
+// New expects snapshot-wide nonzero relationship handles and a string id
+// property on each node. Whole properties must be detached from the source.
+func New(source cypher.GraphReader, limits Limits) *Engine {
+	reader := cypher.NewReadOnlyEngine(source).
+		WithResultLimits(int64(limits.Rows), limits.Bytes).
+		WithBufferLimits(limits.Rows, limits.Bytes)
+	return &Engine{hops: limits.Hops, reader: reader}
 }
 
-func (s *Store) AddNode(id, label string, props map[string]any) error {
-	if err := s.graph.AddNode(id); err != nil {
-		return err
-	}
-	if err := s.graph.SetNodeLabel(id, label); err != nil {
-		return err
-	}
-	for k, v := range props {
-		pv, err := property(v)
-		if err != nil {
-			return err
-		}
-		if err = s.graph.SetNodeProperty(id, k, pv); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (s *Store) AddEdge(source, target, kind string, props map[string]any) error {
-	if _, ok := props["id"].(string); !ok {
-		return errors.New("edge requires source identity")
-	}
-	h, err := s.graph.AddEdgeH(source, target, 0)
-	if err != nil {
-		return err
-	}
-	s.graph.SetEdgeLabelByHandle(source, target, h, kind)
-	for k, v := range props {
-		pv, err := property(v)
-		if err != nil {
-			return err
-		}
-		if err = s.graph.SetEdgePropertyByHandle(source, target, h, k, pv); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func property(v any) (lpg.PropertyValue, error) {
-	switch v := v.(type) {
-	case string:
-		return lpg.StringValue(v), nil
-	case bool:
-		return lpg.BoolValue(v), nil
-	case int:
-		return lpg.Int64Value(int64(v)), nil
-	case []string:
-		items := make([]lpg.PropertyValue, len(v))
-		for i, x := range v {
-			items[i] = lpg.StringValue(x)
-		}
-		return lpg.ListValue(items), nil
-	default:
-		return lpg.PropertyValue{}, fmt.Errorf("unsupported property type %T", v)
-	}
-}
-
-func (s *Store) Query(ctx context.Context, q string, params map[string]any) ([]map[string]any, error) {
+// Query rejects unsupported plans and discards partial results on failure.
+// +link=component://docs/backend/query.md
+func (e *Engine) Query(ctx context.Context, q string, params map[string]any) ([]map[string]any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := checkQuery(q, s.limits.Hops); err != nil {
+	if err := checkQuery(q, e.hops); err != nil {
 		return nil, err
 	}
 	bound, err := cypher.BindParams(params)
 	if err != nil {
 		return nil, err
 	}
-	tx, err := s.engine.BeginReadTx(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	res, err := tx.Exec(q, bound)
+	result, err := e.reader.Run(ctx, q, bound)
 	if err != nil {
 		return nil, queryError(err)
 	}
+	return collect(ctx, result)
+}
+
+func collect(ctx context.Context, res *cypher.Result) ([]map[string]any, error) {
 	defer res.Close()
 	rows := []map[string]any{}
 	for res.Next() {
@@ -126,7 +72,7 @@ func (s *Store) Query(ctx context.Context, q string, params map[string]any) ([]m
 		}
 		row := map[string]any{}
 		for k, v := range res.Record() {
-			value, err := s.detach(v)
+			value, err := detach(v)
 			if err != nil {
 				return nil, err
 			}
@@ -147,61 +93,45 @@ func queryError(err error) error {
 	if errors.Is(err, cypher.ErrWriteInReadOnlyTx) {
 		return fmt.Errorf("%w: %v", ErrReadOnly, err)
 	}
-	if errors.Is(err, cypher.ErrResultRowsExceeded) || errors.Is(err, cypher.ErrResultBytesExceeded) || errors.Is(err, exec.ErrProjectionRowTooLarge) {
+	if errors.Is(err, cypher.ErrResultRowsExceeded) || errors.Is(err, cypher.ErrResultBytesExceeded) ||
+		errors.Is(err, cypher.ErrGlobalMemoryExceeded) || errors.Is(err, exec.ErrProjectionRowTooLarge) ||
+		errors.Is(err, exec.ErrVarLenCapExceeded) || errors.Is(err, funcs.ErrCollectItemsExceeded) {
 		return fmt.Errorf("%w: %v", ErrBudget, err)
 	}
 	return err
 }
 
-func entity(value expr.Value, relation bool) (Entity, error) {
+func node(value expr.Value) (Entity, error) {
 	id, ok := value.(expr.StringValue)
 	if !ok {
-		return Entity{}, errors.New("query entity has no source identity")
+		return Entity{}, errors.New("query node has no source identity")
 	}
-	return Entity{string(id), relation}, nil
+	return Entity{ID: string(id)}, nil
 }
 
-func (s *Store) relationship(start, end, handle uint64) (Entity, error) {
-	// Chained queries may omit materialized properties. The stored edge
-	// coordinates still identify the exact parallel edge.
-	v, ok := s.graph.EdgePropertyByHandleIDAsOf(graph.NodeID(start), graph.NodeID(end), handle, "id", nil)
-	if !ok {
-		return Entity{}, fmt.Errorf("edge %d (%d -> %d) absent", handle, start, end)
-	}
-	id, ok := v.String()
-	if !ok {
-		return Entity{}, errors.New("non-string edge id")
-	}
-	return Entity{ID: id, Relation: true}, nil
-}
-
-func (s *Store) detach(v any) (any, error) {
+func detach(v any) (any, error) {
 	switch v := v.(type) {
 	case nil:
 		return nil, nil
 	case expr.NodeValue:
-		return entity(v.Properties["id"], false)
-	case expr.RelationshipValue:
-		return s.relationship(v.StartID, v.EndID, v.ID)
+		return node(v.Properties["id"])
 	case *expr.LazyNodeValue:
-		return entity(v.Property("id"), false)
+		return node(v.Property("id"))
+	case expr.RelationshipValue:
+		return Entity{Handle: v.ID}, nil
 	case *expr.LazyRelationshipValue:
-		return entity(v.Property("id"), true)
+		return Entity{Handle: v.ID()}, nil
 	case expr.PathValue:
 		p := Path{}
 		for _, n := range v.Nodes {
-			e, err := entity(n.Properties["id"], false)
+			e, err := node(n.Properties["id"])
 			if err != nil {
 				return nil, err
 			}
 			p.Nodes = append(p.Nodes, e)
 		}
 		for _, r := range v.Relationships {
-			e, err := s.relationship(r.StartID, r.EndID, r.ID)
-			if err != nil {
-				return nil, err
-			}
-			p.Relations = append(p.Relations, e)
+			p.Relations = append(p.Relations, Entity{Handle: r.ID})
 		}
 		return p, nil
 	case expr.StringValue:
@@ -215,7 +145,7 @@ func (s *Store) detach(v any) (any, error) {
 	case expr.ListValue:
 		out := make([]any, len(v))
 		for i, x := range v {
-			d, err := s.detach(x)
+			d, err := detach(x)
 			if err != nil {
 				return nil, err
 			}
@@ -225,7 +155,7 @@ func (s *Store) detach(v any) (any, error) {
 	case expr.MapValue:
 		out := map[string]any{}
 		for k, x := range v {
-			d, err := s.detach(x)
+			d, err := detach(x)
 			if err != nil {
 				return nil, err
 			}

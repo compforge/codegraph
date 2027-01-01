@@ -38,19 +38,23 @@ func (l dependencyLevel[N]) dependencies(facts emission.EdgeTable) iter.Seq[pkg.
 	return func(yield func(pkg.Relation) bool) {
 		for source, edges := range l.outgoing {
 			for target, proofs := range edges {
-				r := pkg.Relation{
-					ID:     identity.DependencyKey{Source: source, Target: target}.ID(),
-					Source: source, Target: target, Kind: pkg.DependsOn,
-					SourceRelationIDs: slices.Clone(proofs),
-				}
-				slices.Sort(r.SourceRelationIDs)
-				for _, id := range proofs {
-					r.Confidence = r.Confidence.Stronger(facts[id].Confidence)
-				}
-				if !yield(r) {
+				if !yield(dependency(source, target, proofs, facts)) {
 					return
 				}
 			}
 		}
 	}
+}
+
+func dependency(source, target string, proofs []string, facts emission.EdgeTable) pkg.Relation {
+	r := pkg.Relation{
+		ID:     identity.DependencyKey{Source: source, Target: target}.ID(),
+		Source: source, Target: target, Kind: pkg.DependsOn,
+		SourceRelationIDs: slices.Clone(proofs),
+	}
+	slices.Sort(r.SourceRelationIDs)
+	for _, id := range proofs {
+		r.Confidence = r.Confidence.Stronger(facts[id].Confidence)
+	}
+	return r
 }

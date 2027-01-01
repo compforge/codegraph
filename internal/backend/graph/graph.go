@@ -26,8 +26,8 @@ type Graph struct {
 	report         analysis.GraphReport
 	limits         graphstore.Limits
 	timeout        time.Duration
-	storeMu        sync.Mutex
-	store          *queryIndex
+	cypherMu       sync.Mutex
+	cypherIndex    *queryIndex
 	namespaceMu    sync.Mutex
 	namespaceIndex *namespaceIndex
 }
