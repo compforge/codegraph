@@ -117,6 +117,12 @@ func TestCaseOracles(t *testing.T) {
 					t.Errorf("compiler property targets: %+v", m)
 				}
 			}
+			if expected := spec.Oracle.SymbolPairs; expected != nil {
+				m := e.metric("symbol_pairs/cross_document/constrained")
+				if m.Expected != *expected || m.Found != *expected {
+					t.Errorf("cross-document symbol pairs: got %d/%d, want %d/%d", m.Found, m.Expected, *expected, *expected)
+				}
+			}
 			assertKnownCallGaps(t, root, inputs.ConfigDir, o, e)
 			if spec.Oracle.CheckShadowing {
 				assertWrongPackageRejected(t, o, a)

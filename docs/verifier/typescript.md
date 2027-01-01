@@ -69,6 +69,11 @@ Agent SDK 和示例插件，覆盖跨 workspace 导入、类型与值引用、�
 类表达式独立计入 Class。具名表达式使用内部类名，匿名表达式使用 AST 中的 `class` 关键字。
 变量、类和显式构造器分别计分。例如 `const Box = class { constructor() {} }` 产生三个契约声明。
 
+[具名函数签名](../../tests/cases/testdata/typescript/types/signature-owners/)可以独立拥有类型引用。
+例如在 `create` 中定义两个 `find` 重载和一个实现，三处都引用另一个文件的 `Item`，则分别计三对依赖。
+即使 `create` 或实现也引用了 `Item`，这些边也不能替任一签名得分。
+源码中的 `declare function` 同样按声明位置计分。此规则只决定符号对的来源，调用目标仍按独立参照选择唯一实现。
+
 对 `new Box()`，参照分别核对标识符 `Box` 绑定的类和整段表达式调用的声明。
 从 TypeScript 解析出的类声明中选取唯一带函数体的构造器，以 `constructor` 标记位置核对目标。
 重载签名仅进入声明清单。没有唯一实现时，调用目标保留为类本身。

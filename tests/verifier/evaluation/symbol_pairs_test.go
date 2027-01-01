@@ -11,10 +11,17 @@ import (
 
 // Signature punctuation may differ between parsers. These named members
 // have stable identities for both endpoints even outside the span contract.
-func symbolEndpoint(d oracle.Declaration) bool {
+func symbolTarget(d oracle.Declaration) bool {
 	return d.Supported || d.ParameterProperty ||
 		d.Kind == cg.Property && d.Reason == "property" ||
 		d.Kind == cg.Method && d.Reason == "method_signature"
+}
+
+// +spec=A named TypeScript function signature owns its type uses even
+// without a body. This does not make it an implementation target.
+// +link=component://docs/verifier/typescript.md#评分与边界
+func symbolOwner(d oracle.Declaration) bool {
+	return symbolTarget(d) || d.Kind == cg.Function && d.Reason == "overload_or_ambient"
 }
 
 // +spec=One ordered declaration pair earns one hit, regardless of how often
@@ -23,7 +30,7 @@ func symbolEndpoint(d oracle.Declaration) bool {
 func measureSymbolPairs(e *evaluation, o *oracle.Snapshot, relations []cg.Relation, keys map[string]string) {
 	owners := map[string][]string{}
 	for id, d := range o.Declarations {
-		if symbolEndpoint(d) {
+		if symbolOwner(d) {
 			owners[d.Span.Path] = append(owners[d.Span.Path], id)
 		}
 	}
@@ -34,7 +41,7 @@ func measureSymbolPairs(e *evaluation, o *oracle.Snapshot, relations []cg.Relati
 			if !ok || target.Span.Path == use.Site.Path {
 				continue
 			}
-			// Select the innermost supported declaration in the independent inventory.
+			// Select the innermost eligible declaration in the independent inventory.
 			// Top-level statements and ties have no unique symbol owner.
 			owner, width := "", -1
 			for _, id := range owners[use.Site.Path] {
@@ -122,7 +129,7 @@ func measureSymbolTargets(e *evaluation, o *oracle.Snapshot, kind cg.RelationKin
 
 func expectedSymbol(o *oracle.Snapshot, use oracle.Occurrence) (oracle.Declaration, bool) {
 	target := o.Declarations[use.Target]
-	return target, (use.Class == "internal" || use.Class == "outside_contract") && symbolEndpoint(target)
+	return target, (use.Class == "internal" || use.Class == "outside_contract") && symbolTarget(target)
 }
 
 func renderSymbolPairs(b *strings.Builder, e *evaluation) {
@@ -211,5 +218,28 @@ func TestCrossDocumentTargets(t *testing.T) {
 	key := "symbol_targets/cross_document/references"
 	if m := e.metric(key); *m != (measurement{Expected: 2, Found: 1, Unexpected: 2}) || e.Unassessed[key] != 1 {
 		t.Fatal(e)
+	}
+}
+
+// +case=The enclosing function and the implementation cannot earn
+// credit for a missing overload, even if both use the same type.
+// +link=component://tests/cases/testdata/typescript/types/signature-owners/case.toml
+func TestSignatureOwnerMissingEdge(t *testing.T) {
+	name := oracle.Site{Path: "a.ts", Start: 12, End: 16}
+	o := &oracle.Snapshot{Declarations: map[string]oracle.Declaration{
+		"outer":     {Span: oracle.Site{Path: "a.ts", End: 100}, Supported: true},
+		"signature": {NameSite: name, Span: oracle.Site{Path: "a.ts", Start: 10, End: 30}, Kind: cg.Function, Reason: "overload_or_ambient"},
+		"body":      {Span: oracle.Site{Path: "a.ts", Start: 32, End: 60}, Supported: true},
+		"type":      {Span: oracle.Site{Path: "b.ts", End: 12}, Supported: true},
+	}, References: map[string]oracle.Occurrence{
+		"return": {Site: oracle.Site{Path: "a.ts", Start: 22, End: 26}, Target: "type", Class: "internal"},
+	}}
+	e := evaluation{Measurements: map[string]*measurement{}, Unassessed: map[string]int{}}
+	measureSymbolPairs(&e, o, []cg.Relation{
+		{Source: "outer", Target: "type", Kind: cg.UsesType, Confidence: cg.Exact},
+		{Source: "body", Target: "type", Kind: cg.UsesType, Confidence: cg.Exact},
+	}, map[string]string{"outer": "outer", "body": "body", "type": "type"})
+	if m := e.metric("symbol_pairs/cross_document/constrained"); m.Expected != 1 || m.Found != 0 || len(e.Findings) != 1 || e.Findings[0].Site != name {
+		t.Fatalf("pairs=%+v findings=%+v", m, e.Findings)
 	}
 }

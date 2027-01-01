@@ -17,6 +17,7 @@ diagnostics = []
 calls = 0
 references = 3
 propertyTargets = 2
+symbolPairs = 1
 `)},
 		id + "/main.ts":                      {Data: []byte("export const x=1")},
 		id + "/oracle/profile.json":          {Data: []byte("{}")},
@@ -31,7 +32,8 @@ propertyTargets = 2
 	}
 	c := selected[0]
 	if c.Oracle == nil || *c.Oracle.Calls != 0 || c.Oracle.References == nil || *c.Oracle.References != 3 ||
-		c.Oracle.PropertyTargets == nil || *c.Oracle.PropertyTargets != 2 {
+		c.Oracle.PropertyTargets == nil || *c.Oracle.PropertyTargets != 2 ||
+		c.Oracle.SymbolPairs == nil || *c.Oracle.SymbolPairs != 1 {
 		t.Fatalf("oracle: %+v", c.Oracle)
 	}
 	docs, err := c.LoadDocuments(f)
@@ -44,7 +46,7 @@ propertyTargets = 2
 }
 
 func TestOracleContract(t *testing.T) {
-	for _, body := range []string{"", "calls=-1", "calls=1\nreferences=-1", "calls=1\npropertyTargets=-1", "calls=1\nunknown=42"} {
+	for _, body := range []string{"", "calls=-1", "calls=1\nreferences=-1", "calls=1\npropertyTargets=-1", "calls=1\nsymbolPairs=-1", "calls=1\nunknown=42"} {
 		data := []byte("description='demo'\ndiagnostics=[]\n[oracle]\n" + body)
 		const name = "go/calls/x/case.toml"
 		if _, err := Select(fstest.MapFS{name: {Data: data}}, "", ""); err == nil || !strings.Contains(err.Error(), name) {

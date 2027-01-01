@@ -1,0 +1,36 @@
+description = "Each overload owns the types in its signature independently of its implementation and enclosing declaration"
+
+[[relations]]
+source = "main.ts:4#create.find"
+kind = "uses_type"
+expression = "Item"
+targets = ["model.ts#Item"]
+
+[[relations]]
+source = "main.ts:5#create.find"
+kind = "uses_type"
+expression = "Item"
+targets = ["model.ts#Item"]
+
+[[relations]]
+source = "main.ts:6#create.find"
+kind = "uses_type"
+expression = "Item"
+targets = ["model.ts#Item"]
+
+[[relations]]
+source = "main.ts#load"
+kind = "uses_type"
+expression = "Item"
+targets = ["model.ts#Item"]
+
+[[relations]]
+source = "main.ts#create"
+kind = "uses_type"
+expression = "Item"
+targets = []
+
+[oracle]
+calls = 0
+references = 5
+symbolPairs = 4
