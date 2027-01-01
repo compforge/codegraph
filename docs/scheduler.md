@@ -134,7 +134,8 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
    只有导入方和目标都在可扫描源码集合内的映射才参与排序。
    先扫描从声明所在目录显式导入该名称的文件，按导入前的原名匹配。接着扫描直接导入声明文件的其他文件，
    再尝试同目录下被导入的模块，它们可能转导出该声明。每组按路径排序。
-   其余源码沿用[组件入口优先](../internal/scheduler/queue.go)的顺序，组件按根路径排序，入口按声明顺序排列，最后按路径扫描剩余文件。
+   其余源码沿用[组件入口优先](../internal/scheduler/queue.go)的顺序，组件按根路径排序，入口按声明顺序排列，剩余文件按路径排队。
+   在首次寻找新增候选时，[文本搜索](../internal/scheduler/search.go)可以将一小批剩余文件中首个命中声明名的文件提前交给 Frontend。
 2. [Frontend](../internal/frontend/references.go) 按文档编号记录反向导入和名称出现位置，并区分调用名与普通引用。
    每次查询从 Semantic Graph 取得声明的名称和路径。沿反向导入做广度优先遍历，每跨一个模块加一跳。
    Go 按目录关联同包文件，同包移动不增加距离。JavaScript、TypeScript 和 Python 复用正向导入解析。
@@ -146,9 +147,16 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
    显式根和清单优先。反向可达贡献一票，重复路径只更新最短距离。
    [评分](../internal/scheduler/score.go)和组件归属相同时，先选出现同名调用的文档，再选导入距离较短的文档，未知距离排在已知距离之后，最后按路径排序。
 
-在[转导出案例](../tests/cases/testdata/typescript/calls/late-reexport/)中，扫描先遇到 `agent.ts` 和 `app.ts`，后来才读到 `bridge.ts`。
-从 `lib.ts` 的 `save` 反向追踪，此时可以沿 `bridge.ts` 到达两跳外的 `app.ts` 和三跳外的 `agent.ts`。
-下一批能容纳两份文档时，先编译 `bridge.ts` 和 `app.ts`，就能确认 `write()` 调用了 `save`。
+文本搜索使用 [gripgrep/match](https://github.com/yackey-labs/gripgrep/tree/v0.17.0/match) 直接匹配 `DocumentSource` 提供的字节。
+按区分大小写的固定字符串和词边界查找，符号名中的正则元字符按原义处理。优先队列和组件入口先于文本搜索。
+命中可能来自注释或同名声明，未命中也可能存在别名调用，只有 Frontend 建立的引用和导入证据才能推动反向搜索。
+命中后立即停止当前窗口的预读。首批还有空位且没有更高优先级的导入方时，继续索引已预读的文件，
+让通过命中文件间接调用目标的导入方也有机会进入首批。已读但尚未建立语义索引的文件仍列在 `Unindexed` 中。预读上限见[资源管理](resource.md#文档顺序与资源开销)。
+
+在[转导出案例](../tests/cases/testdata/typescript/calls/late-reexport/)中，查询 `lib.ts` 的 `save` 时，先读到 `agent.ts` 和 `app.ts`，
+随后在 `bridge.ts` 中命中 `save`。Frontend 先解析 `bridge.ts`，再处理之前没有命中的文件。
+`app.ts` 中的 `write()` 经过 `persist` 转导出仍指向 `save`。
+
 在[跨模块别名测试](../internal/engine/callers_test.go)中，`lib/public.ts` 将同目录的 `save` 转导出为 `write`，`z/run.ts` 以 `put` 调用它。
 上游只提供了从 `z/run.ts` 到 `lib/public.ts` 的映射。扫描入口后，反向遍历接通了从声明到入口的路径，
 于是优先读取调用方。三个文件足以发布这条调用边。

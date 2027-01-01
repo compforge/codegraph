@@ -6,24 +6,31 @@ import (
 	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/yackey-labs/gripgrep/match"
 )
 
 // CallerScan visits a fixed set of eligible sources. Import resolutions
 // affect scan order only. A scan hint never admits a document for compilation.
 // +link=component://docs/scheduler.md#反向查找调用者
 type CallerScan struct {
-	paths     []string
-	importers map[string][]string
-	priority  []string
+	fallbackSize int // Number of paths after the component entry prefix.
+	symbol       string
+	matcher      match.Matcher
+	paths        []string
+	importers    map[string][]string
+	priority     []string
 	// An unscanned source is either in the priority queue (true) or
 	// waiting in the original order (false). Completed paths are removed.
 	pending map[string]bool
 }
 
-// NewCallerScan borrows the fallback order and the request's resolution context.
+// NewCallerScan keeps the session's canonical paths independent of scan order.
 // Only sites with both endpoints in scope can change the order.
-func NewCallerScan(ctx context.Context, paths []string, root, symbol string, imports map[ir.ImportKey]ir.ImportResolution) (*CallerScan, error) {
-	s := &CallerScan{paths: paths}
+func NewCallerScan(ctx context.Context, paths, entrypoints []string, root, symbol string, imports map[ir.ImportKey]ir.ImportResolution) (*CallerScan, error) {
+	s := &CallerScan{paths: slices.Clone(paths), symbol: symbol, fallbackSize: len(paths)}
+	if len(entrypoints) > 0 {
+		s.fallbackSize -= OrderDocuments(s.paths, entrypoints)
+	}
 	if len(imports) == 0 {
 		return s, nil
 	}

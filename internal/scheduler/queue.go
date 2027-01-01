@@ -21,11 +21,13 @@ type queue struct {
 	calleeImports map[ir.ImportID]bool
 }
 
-// OrderDocuments puts preferred documents first, in first occurrence order.
+// OrderDocuments puts preferred documents first, in first occurrence order,
+// and returns the size of this prefix.
 // Only the supplied paths participate. Unranked documents keep lexical order.
 // +spec=Ordering cannot add an entry from outside the eligible set.
 // +link=component://docs/scheduler.md#反向查找调用者
-func OrderDocuments(paths, preferred []string) {
+func OrderDocuments(paths, preferred []string) int {
+	n := 0
 	if len(preferred) > 0 {
 		rank := make(map[string]int, len(preferred))
 		for i, name := range preferred {
@@ -34,7 +36,6 @@ func OrderDocuments(paths, preferred []string) {
 			}
 		}
 		// Partition once so sorting the ordinary suffix needs no map lookups.
-		n := 0
 		for i, name := range paths {
 			if _, ok := rank[name]; ok {
 				paths[i], paths[n] = paths[n], paths[i]
@@ -45,6 +46,7 @@ func OrderDocuments(paths, preferred []string) {
 		paths = paths[n:]
 	}
 	slices.Sort(paths)
+	return n
 }
 
 // newExhaustiveQueue takes ownership of unique, in-scope catalog paths. Exhaustive
