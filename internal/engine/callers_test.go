@@ -362,7 +362,8 @@ func TestCallerScanOrder(t *testing.T) {
 }
 
 // +case=A late re-export connects several previously scanned importers at
-// once. The next two slots can confirm both the direct and the aliased call.
+// once. Publish the nearer caller first, then solve the remaining importers
+// using already charged documents even when no new reads are possible.
 // +link=component://docs/scheduler.md#反向查找调用者
 func TestCallerDistance(t *testing.T) {
 	files := map[string]string{
@@ -376,11 +377,17 @@ func TestCallerDistance(t *testing.T) {
 	}
 	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("lib.ts", strings.Index(files["lib.ts"], "save"))}}
 	limited, _ := dependencySession(t, files, nil, Options{MaxDocuments: 6})
-	g, r, err := limited.Analyze(t.Context(), req)
+	var batches [][]string
+	g, r, err := limited.Stream(t.Context(), req, func(_ *graph.Graph, r analysis.Report) {
+		batches = append(batches, r.Documents)
+	})
+	if len(batches) < 2 || !slices.Equal(batches[1], []string{"b.ts", "lib.ts", "y.ts"}) {
+		t.Fatalf("expected the nearer caller first, got %v", batches)
+	}
 	if !errors.Is(err, ErrBuildBudget) || r.Status != analysis.Partial || !slices.Equal(r.Unindexed, []string{"z.ts"}) {
 		t.Fatalf("status=%s unindexed=%v err=%v", r.Status, r.Unindexed, err)
 	}
-	if calls := g.RelationsTo(r.SubjectID, pkg.Calls); len(calls) != 2 || !slices.Equal(r.Documents, []string{"b.ts", "lib.ts", "y.ts"}) {
+	if calls := g.RelationsTo(r.SubjectID, pkg.Calls); len(calls) != 3 || !slices.Equal(r.Documents, []string{"a.ts", "b.ts", "c.ts", "lib.ts", "y.ts"}) {
 		t.Fatalf("documents=%v pending=%v calls=%d", r.Documents, r.Pending, len(calls))
 	}
 	s, _ := dependencySession(t, files, nil, Options{})
@@ -498,5 +505,45 @@ func TestCallerSearchWindow(t *testing.T) {
 	_, r, err = s.Analyze(t.Context(), req)
 	if !errors.Is(err, fs.ErrNotExist) || !slices.Equal(r.Documents, []string{"a.ts", "z.ts"}) || !slices.Equal(src.reads, []string{"z.ts", "a.ts", "b.ts"}) || !slices.Contains(r.Unindexed, "b.ts") || s.references != nil {
 		t.Fatalf("failed window reads=%v documents=%v unindexed=%v error=%v", src.reads, r.Documents, r.Unindexed, err)
+	}
+}
+
+// +case=The first caller brings more imports than the next batch can hold.
+// A later scan can still find and publish a second caller on its last read.
+// +link=component://docs/scheduler.md#反向查找调用者
+func TestCallerDiscoveryWithPendingImports(t *testing.T) {
+	files := map[string]string{
+		"z.ts":  "export function save(){}",
+		"a.ts":  "import {save} from './z'; import './n1'; import './n2'; import './n3'; import './n4'; import './n5'; export function first(){save()}",
+		"b.ts":  "export function unrelated(){}",
+		"c.ts":  "import {save} from './z'; export function second(){save()}",
+		"n1.ts": "export const one=1", "n2.ts": "export const two=2",
+		"n3.ts": "export const three=3", "n4.ts": "export const four=4", "n5.ts": "export const five=5",
+	}
+	s, src := dependencySession(t, files, nil, Options{MaxDocuments: 5})
+	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("z.ts", strings.Index(files["z.ts"], "save"))}}
+	g, r, err := s.Analyze(t.Context(), req)
+	if !errors.Is(err, ErrBuildBudget) || r.Status != analysis.Partial || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 2 ||
+		!slices.Equal(src.reads, []string{"z.ts", "a.ts", "n1.ts", "b.ts", "c.ts"}) || !slices.Contains(r.Pending, "n2.ts") || s.references != nil {
+		t.Fatalf("reads=%v documents=%v pending=%v calls=%v err=%v", src.reads, r.Documents, r.Pending, g.RelationsTo(r.SubjectID, pkg.Calls), err)
+	}
+}
+
+// +case=The graph can point at the missing re-export behind an unresolved
+// call. Use the last read for that module ahead of unrelated imports.
+// +link=component://docs/scheduler.md#反向查找调用者
+func TestCallerMissingImport(t *testing.T) {
+	files := map[string]string{
+		"z.ts": "export function save(){}",
+		"a.ts": "import './b'; import './c'; import {save} from './y'; export function run(){save()}",
+		"b.ts": "export const x=0", "c.ts": "export const y=1",
+		"d.ts": "export function unused(){}",
+		"y.ts": "export {save} from './z'",
+	}
+	s, src := dependencySession(t, files, nil, Options{MaxDocuments: 4})
+	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("z.ts", strings.Index(files["z.ts"], "save"))}}
+	g, r, err := s.Analyze(t.Context(), req)
+	if !errors.Is(err, ErrBuildBudget) || r.Status != analysis.Partial || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 1 || !slices.Equal(src.reads, []string{"z.ts", "a.ts", "b.ts", "y.ts"}) {
+		t.Fatalf("reads=%v documents=%v pending=%v calls=%v err=%v", src.reads, r.Documents, r.Pending, g.RelationsTo(r.SubjectID, pkg.Calls), err)
 	}
 }

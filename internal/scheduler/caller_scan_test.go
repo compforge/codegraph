@@ -46,3 +46,18 @@ func TestCallerScan(t *testing.T) {
 		t.Fatalf("unvisited documents %v", left)
 	}
 }
+
+// +case=The declaration's sibling directories share priority. Directory
+// boundaries matter, and explicit entries precede this locality hint.
+// +link=component://docs/scheduler.md#反向查找调用者
+func TestCallerDirectoryOrder(t *testing.T) {
+	paths := []string{"a.ts", "pkg/a.ts", "pkg/src/api/a.ts", "pkg/src/lib/z.ts", "pkg/src-old/b.ts", "start.ts"}
+	scan, err := NewCallerScan(t.Context(), paths, []string{"start.ts"}, "pkg/src/lib/z.ts", "save", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"start.ts", "pkg/src/api/a.ts", "pkg/src/lib/z.ts", "pkg/a.ts", "pkg/src-old/b.ts", "a.ts"}
+	if got := scan.Pending(); !slices.Equal(got, want) {
+		t.Fatalf("order=%v", got)
+	}
+}

@@ -82,7 +82,7 @@ func (s *Schedule) CompetingImports(slots int) bool {
 		c := s.candidates[path]
 		known := c.manifest
 		for site := range c.imports {
-			known = known || s.calleeImports[site]
+			known = known || s.callImports[site]
 			if first.Path == "" {
 				first = site
 			} else if first != site {

@@ -64,9 +64,12 @@ func TestScanUsesCommittedImportSites(t *testing.T) {
 	s.Observe(ImportGaps{Modules: slices.Values([]ir.ImportID{z.Import})})
 	s.Commit()
 	s.Propose(z)
+	// An incoming path outranks ordinary imports. Among the latter, the
+	// module gap still puts z ahead of the otherwise identical b.
+	s.Propose(Proposal{Path: "b", Import: ir.ImportID{Path: "entry", Ordinal: 8}})
 	s.Propose(Proposal{Path: "a", ReverseDepth: 2, Local: true})
 	s.Scanned()
-	if got := s.Pending(); !slices.Equal(got, []string{"z", "a"}) {
+	if got := s.Pending(); !slices.Equal(got, []string{"a", "z", "b"}) {
 		t.Fatalf("rank after scan = %v", got)
 	}
 }
@@ -91,7 +94,7 @@ func TestScheduleObserveBeforeCommit(t *testing.T) {
 	if s.CompetingImports(1) || !s.CompetingImports(2) {
 		t.Fatal("manifest must keep precedence")
 	}
-	s.Observe(ImportGaps{Callees: slices.Values([]ir.ImportID{{Path: "main", Ordinal: 2}})})
+	s.Observe(ImportGaps{Calls: slices.Values([]ir.ImportID{{Path: "main", Ordinal: 2}})})
 	if s.CompetingImports(2) {
 		t.Fatal("known callee fills the remaining slot")
 	}
@@ -103,5 +106,28 @@ func TestScheduleObserveBeforeCommit(t *testing.T) {
 	}
 	if n := s.Commit(); n != 3 {
 		t.Fatalf("committed=%d", n)
+	}
+}
+
+// +case=An unread forward dependency must not discard work already
+// charged to the reverse scan. Explicit roots keep their position.
+// +link=component://docs/scheduler.md#反向查找调用者
+func TestCallerBatchBudget(t *testing.T) {
+	s := New(Input{Goal: analysis.Callers, Roots: []string{"root"}, Allowed: func(string) bool { return true }})
+	for _, name := range []string{"a", "b", "c", "d"} {
+		s.Propose(Proposal{Path: name})
+	}
+	scanned := map[string]bool{"b": true, "d": true}
+	if n := s.CallerBatchSize(5, 2, scanned); n != 3 {
+		t.Fatalf("affordable prefix=%d", n)
+	}
+	if n := s.CallerBatchSize(5, 0, scanned); n != 1 || s.Pending()[0] != "root" {
+		t.Fatalf("root bypassed with size=%d pending=%v", n, s.Pending())
+	}
+	s.Next(1)
+	s.Commit()
+	n := s.CallerBatchSize(4, 0, scanned)
+	if got := s.Next(n); !slices.Equal(got, []string{"b", "d"}) {
+		t.Fatalf("already charged %v", got)
 	}
 }

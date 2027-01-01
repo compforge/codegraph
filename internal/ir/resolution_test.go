@@ -121,7 +121,7 @@ func TestModuleProgress(t *testing.T) {
 // call and the static module are missing. Resolving either clears the signal.
 // +link=component://docs/scheduler.md#按声明查找直接调用
 func TestMissingCalleeImports(t *testing.T) {
-	f := Facts{Path: "main.ts", Imports: []Import{{
+	f := Facts{Path: "main.ts", Calls: []Call{{Name: "save"}}, Imports: []Import{{
 		Path: "./store", Span: Span{Start: 10, End: 42},
 		Bindings: []ImportBinding{{Name: "save", ItemSpan: Span{Start: 18, End: 22}}},
 	}}}
@@ -149,6 +149,12 @@ func TestMissingCalleeImports(t *testing.T) {
 	check(u, 0)
 	x.ResolveModule(f, 0, ModuleMatch{})
 	check(u, 1)
+	if sites := slices.Collect(x.CallerQuery("save").MissingImports(r)); !slices.Equal(sites, []ImportID{{Path: f.Path, Ordinal: 0}}) {
+		t.Fatalf("matching caller sites %v", sites)
+	}
+	if sites := slices.Collect(x.CallerQuery("load").MissingImports(r)); len(sites) != 0 {
+		t.Fatalf("unrelated caller sites %v", sites)
+	}
 	for _, alter := range []func(*Use){
 		func(v *Use) { v.Owner = 0 },
 		func(v *Use) { v.Form = pkg.Reads },

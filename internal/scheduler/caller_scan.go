@@ -31,6 +31,11 @@ func NewCallerScan(ctx context.Context, paths, entrypoints []string, root, symbo
 	if len(entrypoints) > 0 {
 		s.fallbackSize -= OrderDocuments(s.paths, entrypoints)
 	}
+	dir := path.Dir(root)
+	fallback := s.paths[len(paths)-s.fallbackSize:]
+	slices.SortStableFunc(fallback, func(a, b string) int {
+		return sharedDirectory(dir, b) - sharedDirectory(dir, a)
+	})
 	if len(imports) == 0 {
 		return s, nil
 	}
@@ -43,7 +48,6 @@ func NewCallerScan(ctx context.Context, paths, entrypoints []string, root, symbo
 	}
 	s.importers = make(map[string][]string)
 	var entries, matches []string
-	dir := path.Dir(root)
 	for key, resolution := range imports {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -71,6 +75,17 @@ func NewCallerScan(ctx context.Context, paths, entrypoints []string, root, symbo
 	s.Follow(root)
 	s.prefer(entries)
 	return s, nil
+}
+
+// sharedDirectory returns the byte length of the common directory prefix.
+func sharedDirectory(root, name string) int {
+	n := 0
+	for i := 0; i < min(len(root), len(name)) && root[i] == name[i]; i++ {
+		if root[i] == '/' {
+			n = i + 1
+		}
+	}
+	return n
 }
 
 // Follow promotes importers once, even when later evidence shortens the
@@ -135,4 +150,58 @@ func (s *CallerScan) Pending() []string {
 		}
 	}
 	return paths
+}
+
+// CallerScanSize lets ordinary imports fill spare slots without closing
+// the reverse scan. A missing module on a matching call path already
+// supplies work for this goal.
+// +link=component://docs/scheduler.md#反向查找调用者
+func (s *Schedule) CallerScanSize(size, remaining int) int {
+	slots := size - s.roots
+	for _, name := range s.pending[s.roots:] {
+		if slots <= 0 {
+			break
+		}
+		c := s.candidates[name]
+		if c.hasCallImport(s.callImports) {
+			if remaining <= size {
+				return 0
+			}
+			slots--
+		} else if c.manifest || c.caller() {
+			slots--
+		}
+	}
+	return max(0, slots)
+}
+
+// CallerBatchSize preserves the affordable prefix. Once every read is
+// spent, queued documents already charged to the scan can still advance
+// the graph. Keep explicit roots and the relative order within both groups.
+// +link=component://docs/scheduler.md#反向查找调用者
+func (s *Schedule) CallerBatchSize(size, remaining int, scanned map[string]bool) int {
+	if remaining >= size {
+		return size
+	}
+	if remaining == 0 {
+		slices.SortStableFunc(s.pending[s.roots:], func(a, b string) int {
+			if scanned[a] == scanned[b] {
+				return 0
+			}
+			if scanned[a] {
+				return -1
+			}
+			return 1
+		})
+	}
+	for i, name := range s.pending[:min(size, s.Len())] {
+		if !scanned[name] {
+			if remaining == 0 {
+				// Let the normal read report the first blocked path.
+				return max(1, i)
+			}
+			remaining--
+		}
+	}
+	return min(size, s.Len()+remaining)
 }

@@ -81,7 +81,7 @@ func TestCalleeImportPriority(t *testing.T) {
 	q.Propose(Proposal{Path: "z.js", Import: site})
 	gaps := ImportGaps{
 		Modules: slices.Values([]ir.ImportID{site, site, {Path: "root", Ordinal: 5}}),
-		Callees: slices.Values([]ir.ImportID{site}),
+		Calls:   slices.Values([]ir.ImportID{site}),
 	}
 	q.scoreImports(gaps)
 	q.commit()
@@ -92,7 +92,7 @@ func TestCalleeImportPriority(t *testing.T) {
 		t.Fatalf("repeated import score = %d, want 6", got)
 	}
 	q.reserve(1)
-	gaps.Callees = nil
+	gaps.Calls = nil
 	q.scoreImports(gaps)
 	q.commit()
 	if got := q.Pending(); !slices.Equal(got, []string{"config", "local", "z.js", "z.ts"}) {
@@ -108,7 +108,7 @@ func TestCalleeAfterManifest(t *testing.T) {
 	q.reserve(1)
 	q.Propose(Proposal{Path: "go.mod", Manifest: true})
 	site := ir.ImportID{Path: "main.go", Ordinal: 10}
-	q.scoreImports(ImportGaps{Callees: slices.Values([]ir.ImportID{site})})
+	q.scoreImports(ImportGaps{Calls: slices.Values([]ir.ImportID{site})})
 	q.commit()
 	q.reserve(2)
 	q.Propose(Proposal{Path: "init.go", Import: ir.ImportID{Path: "main.go", Ordinal: 5}})
