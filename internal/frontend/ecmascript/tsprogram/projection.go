@@ -873,6 +873,7 @@ type Queries struct {
 	ReceiverSlots   map[string]map[int]bool
 	summaries       summaryImports
 	Charge          func(int) error
+	InlineReturns   func(pkg.Location) ([]ir.Span, error)
 }
 
 var _ resource.Resource = (*Queries)(nil)

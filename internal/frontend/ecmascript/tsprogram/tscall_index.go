@@ -33,6 +33,16 @@ func (b *Batch) recordProperty(c *checker.Checker, site pkg.MemberSite, result p
 		}
 		proof = IndexRead
 	case result.Member.Path != "":
+		if b.PropertyUses[site] == pkg.Reads && b.Queries.InlineReturns != nil {
+			field, err := b.returnedUpdate(c, site, recv, result.Member)
+			if err != nil {
+				return err
+			}
+			if field.Path != "" {
+				b.Evidence[site] = MemberEvidence{Declaration: field}
+				return nil
+			}
+		}
 		var err error
 		proof, err = b.directProperty(c, site, recv, name, result.Member)
 		if err != nil || proof == 0 {

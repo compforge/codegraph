@@ -2,9 +2,12 @@ package tsprogram
 
 import (
 	"context"
+	"slices"
 
 	"github.com/buke/typescript-go-internal/v7/pkg/ast"
+	"github.com/buke/typescript-go-internal/v7/pkg/astnav"
 	"github.com/buke/typescript-go-internal/v7/pkg/checker"
+	"github.com/buke/typescript-go-internal/v7/pkg/scanner"
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
@@ -103,4 +106,94 @@ func (b *Batch) returnedField(ctx context.Context, c *checker.Checker, origins r
 	}
 	b.Expressions[at] = expr
 	return true, nil
+}
+
+// +spec=The checker can reduce structurally equivalent returns to the
+// spread literal. A reachable return of the same input also witnesses
+// its declared field. Keep the literal as the value selection.
+// +link=component://docs/frontend/typescript.md#局部值的来源
+func (b *Batch) returnedUpdate(c *checker.Checker, site pkg.MemberSite, recv *ast.Node, member pkg.Location) (pkg.Location, error) {
+	t := c.GetTypeAtLocation(recv)
+	prop := c.GetPropertyOfType(t, site.Name)
+	if prop == nil || len(prop.Declarations()) != 1 {
+		return pkg.Location{}, nil
+	}
+	key := prop.Declarations()[0]
+	if !ast.IsPropertyAssignment(key) && !ast.IsShorthandPropertyAssignment(key) || sourceName(key) != member {
+		return pkg.Location{}, nil
+	}
+	obj := key.Parent
+	props := obj.Properties()
+	if !ast.IsReturnStatement(obj.Parent) || !ast.IsSpreadAssignment(props[0]) || slices.ContainsFunc(props[1:], ast.IsSpreadAssignment) {
+		return pkg.Location{}, nil
+	}
+	fn := ast.GetContainingFunction(obj)
+	base := ast.SkipParentheses(props[0].Expression())
+	if fn == nil || !ast.IsFunctionExpressionOrArrowFunction(fn) || !ast.IsCallExpression(fn.Parent) || !ast.IsIdentifier(base) {
+		return pkg.Location{}, nil
+	}
+	param := c.GetSymbolAtLocation(base)
+	if len(fn.Parameters()) == 0 || uniqueValueDeclaration(param) != fn.Parameters()[0] {
+		return pkg.Location{}, nil
+	}
+	original := c.GetTypeAtLocation(base)
+	field := ownDataProperty(c, original, site.Name)
+	if field == nil || !c.IsTypeAssignableTo(t, original) || !c.IsTypeAssignableTo(original, t) {
+		return pkg.Location{}, nil
+	}
+	value := c.GetTypeOfPropertyOfType(t, site.Name)
+	if value == nil || value.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 {
+		return pkg.Location{}, nil
+	}
+	loc := sourceToken(fn)
+	if loc.Path == "" {
+		return pkg.Location{}, nil
+	}
+	exits, err := b.Queries.InlineReturns(loc)
+	if err != nil || len(exits) < 2 {
+		return pkg.Location{}, err
+	}
+	file := ast.GetSourceFileOfNode(fn)
+	update := expressionKey(loc.Path, obj, ir.ExpressionType).Span
+	var updated, unchanged bool
+	for _, exit := range exits {
+		if err := b.charge(); err != nil {
+			return pkg.Location{}, err
+		}
+		if exit == update {
+			updated = true
+			continue
+		}
+		// Match only exits that survived control flow, including finally.
+		// A different return with the same key can supply a competing origin.
+		expr := returnedExpression(file, exit)
+		if expr == nil {
+			return pkg.Location{}, nil
+		}
+		for _, part := range c.GetTypeAtLocation(expr).Distributed() {
+			if err := b.charge(); err != nil {
+				return pkg.Location{}, err
+			}
+			if part == original && ast.IsIdentifier(expr) && c.GetSymbolAtLocation(expr) == param {
+				unchanged = true
+			} else if part.Flags()&checker.TypeFlagsAnyOrUnknown != 0 || c.GetPropertyOfType(part, site.Name) != nil {
+				return pkg.Location{}, nil
+			}
+		}
+	}
+	if updated && unchanged {
+		return sourceName(field), nil
+	}
+	return pkg.Location{}, nil
+}
+
+// Function summaries refer to the extracted tree by byte range. Only
+// use a node from this checker when it covers the same expression.
+func returnedExpression(file *ast.SourceFile, exit ir.Span) *ast.Node {
+	for n := astnav.GetTokenAtPosition(file, exit.Start); n != nil && n.End() <= exit.End; n = n.Parent {
+		if n.End() == exit.End && ast.IsExpression(n) && scanner.GetTokenPosOfNode(n, file, false) == exit.Start {
+			return ast.SkipParentheses(n)
+		}
+	}
+	return nil
 }

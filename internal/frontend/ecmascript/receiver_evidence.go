@@ -74,6 +74,12 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 				}
 			}
 		}
+		batch.Queries.InlineReturns = func(at pkg.Location) ([]ir.Span, error) {
+			if err := ensureReaching(ctx, g, []string{at.Path}, limit); err != nil {
+				return nil, err
+			}
+			return g.Preparation.InlineSummaries[sourceLocation(at)].SynchronousReturns(), nil
+		}
 		batch.PropertyUses = query.PropertyUses
 		batch.Expressions = make(map[pkg.Location]tsprogram.Expression)
 		batch.Projections, err = receiverProjections(ctx, g, sites, limit)

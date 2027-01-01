@@ -655,6 +655,12 @@ Frontend 通过 `PropertyReferences` 提供读取证据。如果有条件赋值�
 原值和新对象都可能到达 `entry.labels`。checker 核对每次更新的赋值上下文、新对象的可赋值性和访问位置的类型。
 展开和赋值指向同一个局部变量时，显式写入的可选字段 `note` 也能绑定到 `Entry.note`。
 
+[回调中的展开更新](../../tests/cases/testdata/typescript/properties/mapped-update/)也可能保留原字段。
+当回调返回 `row` 或 `{ ...row, id: value }`，两者结构等价时，checker 约简联合类型可能只保留字面量的键。
+Frontend 按需读取 Semantic Graph 的[函数返回摘要](../ir/README.md#函数返回摘要)，检查更新和原参数是否都能从同一类型分支返回。
+两种类型必须能相互赋值，且没有其他返回值提供同名字段。此时读取指向原字段，字面量键仍是值来源。
+若只有不含 `id` 的分支返回原参数，或 `finally` 覆盖了原返回，则保留 checker 给出的目标。
+
 若 `entry` 的类型是 `Entry | undefined`，空值分支可以用 `entry = { labels: [] }` 初始化它。
 此时只有新对象可达，`entry.labels` 仍引用 `Entry.labels`，字面量的 `labels` 提供当前值。
 分支汇合后，必选字段仍可沿用该声明。写入还需核对字段可写且右值可赋给它。

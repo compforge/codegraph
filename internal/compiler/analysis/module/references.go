@@ -26,7 +26,7 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 				if declaration, ok := g.Preparation.PropertyReferences[at]; ok {
 					// Keep demanded literal keys as declarations even when
 					// only the shared field is a reference target.
-					if selected.ProjectedOperand {
+					if selected.ProjectedOperand || selected.Property != nil {
 						values := binding.SelectUse(g.Scope.Files, selected, ref.UseKind())
 						materializeProperties(g, values, ref.Name, nil)
 					}

@@ -261,3 +261,54 @@ export function use(id:string, x:unknown) { ` + statement + ` x.save() }`
 		checkSourceMember(t, c, "use.ts", strings.LastIndex(src, "save"), "model.ts", "Row", "save")
 	})
 }
+
+// +case=Conditional spread updates retain their value site. Only a
+// reachable return of the same input supports the original declaration.
+// +link=component://docs/frontend/typescript.md#局部值的来源
+func TestReturnedUpdateOrigins(t *testing.T) {
+	const model = `export type Row = {kind:"item"; id:string} | {kind:"empty"}
+export { read } from "./main"`
+	const update = `return {...row, id:"new"}`
+	for _, tc := range []struct {
+		name, branch string
+		shared       bool
+	}{
+		{"original", "if (keep) return row; " + update, true},
+		{"other input", "if (keep) return other; " + update, false},
+		{"overridden", "try { return row } finally { " + update + " }", false},
+		{"competing input", "if (keep) return row; if (skip) return other; " + update, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := `import type {Row} from "./data"
+export function read(rows:Row[], other:Row, keep:boolean, skip:boolean) {
+  const values = rows.map(row => {
+    if(row.kind==="empty") return row
+    ` + tc.branch + `
+  })
+  const value = values[0]
+  if (value.kind==="item") return value.id
+}`
+			c := startProgram(t, map[string]string{"main.ts": src, "data.ts": model})
+			at := strings.LastIndex(src, "id")
+			site := ir.SourceLocation{Path: "main.ts", Span: ir.Span{Start: at, End: at + 2}}
+			for _, step := range c.passes() {
+				if err := step.run(t.Context()); err != nil {
+					t.Fatalf("%s: %v", step.name, err)
+				}
+				if step.name != "inference" {
+					continue
+				}
+				selection := c.Selections[site]
+				if selection.Property == nil || selection.Property.Key.Start != strings.Index(src, "id:") {
+					t.Fatalf("value source: %+v", selection)
+				}
+				decl, ok := c.Preparation.PropertyReferences[site]
+				if ok != tc.shared || ok && (len(decl.Members) != 1 || decl.Members[0].Path != "data.ts") {
+					t.Fatalf("shared field: %+v", decl)
+				}
+				return
+			}
+			t.Fatal("missing inference pass")
+		})
+	}
+}
