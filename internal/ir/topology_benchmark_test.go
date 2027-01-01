@@ -3,7 +3,7 @@ package ir
 import (
 	"testing"
 
-	"github.com/FlavioCFOliveira/GoGraph/graph/adjlist"
+	"github.com/qiankunli/GoGraph/graph/adjlist"
 )
 
 // Each direction must return the edge ID at every site, including parallel

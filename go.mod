@@ -3,10 +3,10 @@ module github.com/compforge/codegraph
 go 1.27
 
 require (
-	github.com/FlavioCFOliveira/GoGraph v0.19.0
 	github.com/alitto/pond/v2 v2.7.1
 	github.com/buke/typescript-go-internal/v7 v7.1.2
 	github.com/pelletier/go-toml/v2 v2.4.3
+	github.com/qiankunli/GoGraph v0.0.0-20270101091515-c6565fc11fe3
 	github.com/tamnd/gopy v0.12.4-0.20260629130131-9a4bf6029a50
 	github.com/yackey-labs/gripgrep v0.17.0
 	golang.org/x/mod v0.43.0
@@ -28,5 +28,3 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
-
-replace github.com/FlavioCFOliveira/GoGraph => github.com/qiankunli/GoGraph v0.0.0-20270101085513-b9c728451ad5

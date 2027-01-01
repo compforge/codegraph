@@ -16,11 +16,9 @@ Each batch publishes a read-only graph. The [three views](docs/backend/graph.md)
 
 ## Find the callers of a function
 
-Use [Go 1.27](go.mod) or later. CodeGraph uses the [GoGraph fork](https://github.com/qiankunli/GoGraph/tree/release) for graph algorithms and Cypher. The fork retains the upstream module path.
-Go only applies replacements from the main module, so pin the fork in your own module before installing CodeGraph. Save the example as `main.go`.
+Use [Go 1.27](go.mod) or later. Install CodeGraph and save the example as `main.go`.
 
 ```sh
-go mod edit -replace=github.com/FlavioCFOliveira/GoGraph=github.com/qiankunli/GoGraph@v0.0.0-20270101085513-b9c728451ad5
 go get github.com/compforge/codegraph@main
 ```
 

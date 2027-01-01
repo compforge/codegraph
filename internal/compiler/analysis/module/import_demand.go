@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/FlavioCFOliveira/GoGraph/ds"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/qiankunli/GoGraph/ds"
 )
 
 // ImportDemand retains prerequisites and imports connected to a callable.

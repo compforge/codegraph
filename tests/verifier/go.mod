@@ -10,7 +10,6 @@ require (
 )
 
 require (
-	github.com/FlavioCFOliveira/GoGraph v0.19.0 // indirect
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/RoaringBitmap/roaring/v2 v2.26.0 // indirect
 	github.com/alitto/pond/v2 v2.7.1 // indirect
@@ -22,6 +21,7 @@ require (
 	github.com/klauspost/cpuid/v2 v2.2.10 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
 	github.com/petar-dambovaliev/aho-corasick v0.0.0-20250424160509-463d218d4745 // indirect
+	github.com/qiankunli/GoGraph v0.0.0-20270101091515-c6565fc11fe3 // indirect
 	github.com/tamnd/gopy v0.12.4-0.20260629130131-9a4bf6029a50 // indirect
 	github.com/yackey-labs/gripgrep v0.17.0 // indirect
 	github.com/zeebo/xxh3 v1.1.0 // indirect
@@ -32,5 +32,3 @@ require (
 )
 
 replace github.com/compforge/codegraph => ../..
-
-replace github.com/FlavioCFOliveira/GoGraph => github.com/qiankunli/GoGraph v0.0.0-20270101085513-b9c728451ad5
