@@ -3,6 +3,7 @@ package scheduler
 import (
 	"cmp"
 	"iter"
+	"math"
 	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -18,7 +19,8 @@ type ImportGaps struct {
 type candidate struct {
 	imports                    map[ir.ImportID]struct{}
 	missingVotes               int // Extra votes from the latest solve.
-	manifest, local, dependent bool
+	manifest, local, callMatch bool
+	reverseDepth               int
 	score                      int
 }
 
@@ -84,7 +86,19 @@ func (q *queue) rank() {
 			}
 			return 1
 		}
-		return cmp.Or(cmp.Compare(y.score, x.score), cmp.Compare(a, b))
+		if x.score != y.score {
+			return cmp.Compare(y.score, x.score)
+		}
+		// A matching call is a stronger hint than a plain mention.
+		// Keep aliases eligible even with no matching spelling.
+		if x.callMatch != y.callMatch {
+			if x.callMatch {
+				return -1
+			}
+			return 1
+		}
+		dx, dy := cmp.Or(x.reverseDepth, math.MaxInt), cmp.Or(y.reverseDepth, math.MaxInt)
+		return cmp.Or(cmp.Compare(dx, dy), cmp.Compare(a, b))
 	})
 }
 
@@ -99,7 +113,7 @@ func (c *candidate) priority(callees map[ir.ImportID]bool) int {
 			}
 		}
 	}
-	if c.dependent {
+	if c.reverseDepth != 0 {
 		votes++
 	}
 	score := 2 * votes

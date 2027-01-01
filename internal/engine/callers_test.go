@@ -360,3 +360,42 @@ func TestCallerScanOrder(t *testing.T) {
 		t.Fatalf("scan reads=%v compiled=%v status=%v err=%v", src.reads, r.Documents, r.Status, err)
 	}
 }
+
+// +case=A late re-export connects several previously scanned importers at
+// once. The next two slots can confirm both the direct and the aliased call.
+// +link=component://docs/scheduler.md#反向查找调用者
+func TestCallerDistance(t *testing.T) {
+	files := map[string]string{
+		"lib.ts": "export function save(){}",
+		"a.ts":   "import {write} from './c'; export function far(){write()}",
+		"b.ts":   "import {write} from './y'; export function near(){write()}",
+		"c.ts":   "export {write} from './y'",
+		"y.ts":   "import {save} from './lib'; export {save as write} from './lib'; export function direct(){save()}",
+		"x.ts":   "export const unused=1",
+		"z.ts":   "export function unrelated(){}",
+	}
+	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("lib.ts", strings.Index(files["lib.ts"], "save"))}}
+	limited, _ := dependencySession(t, files, nil, Options{MaxDocuments: 6})
+	g, r, err := limited.Analyze(t.Context(), req)
+	if !errors.Is(err, ErrBuildBudget) || r.Status != analysis.Partial || !slices.Equal(r.Unindexed, []string{"z.ts"}) {
+		t.Fatalf("status=%s unindexed=%v err=%v", r.Status, r.Unindexed, err)
+	}
+	if calls := g.RelationsTo(r.SubjectID, pkg.Calls); len(calls) != 2 || !slices.Equal(r.Documents, []string{"b.ts", "lib.ts", "y.ts"}) {
+		t.Fatalf("documents=%v pending=%v calls=%d", r.Documents, r.Pending, len(calls))
+	}
+	s, _ := dependencySession(t, files, nil, Options{})
+	all, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.All})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := all.RelationsTo(r.SubjectID, pkg.Calls)
+	if len(want) != 3 {
+		t.Fatalf("exhaustive callers=%v", want)
+	}
+	for _, mode := range []string{"cold", "cached"} {
+		g, r, err := s.Analyze(t.Context(), req)
+		if err != nil || r.Status != analysis.Complete || !reflect.DeepEqual(g.RelationsTo(r.SubjectID, pkg.Calls), want) {
+			t.Fatalf("%s documents=%v status=%s err=%v", mode, r.Documents, r.Status, err)
+		}
+	}
+}

@@ -27,40 +27,53 @@ func ReferenceInput(language, name string) bool {
 // ReferenceIndex holds candidate paths, without retaining source, syntax
 // trees or compiler bindings. Import keys are files, or directories for Go.
 type ReferenceIndex struct {
-	incoming  map[string][]string
-	mentions  map[string][]string
+	documents []string // Both reverse edges and name occurrences use document ordinals.
+	incoming  map[string][]int
+	mentions  map[string][]mention
 	manifests []string
 	packages  bool
 }
 
 func NewReferenceIndex(language string) *ReferenceIndex {
-	return &ReferenceIndex{incoming: map[string][]string{}, mentions: map[string][]string{}, packages: language == "go"}
+	return &ReferenceIndex{incoming: map[string][]int{}, mentions: map[string][]mention{}, packages: language == "go"}
 }
 
-// ReferenceSearch tracks the reverse closure for a single declaration.
-// Only the index survives the request. New edges can reach importers that
-// were scanned earlier, including aliases and forwarding modules.
+type mention struct {
+	document int
+	call     bool
+}
+
+// ReferenceCandidate contributes independent hints. A later proposal can
+// shorten the path or add a call with the requested spelling.
+type ReferenceCandidate struct {
+	Path         string
+	CallMatch    bool
+	ReverseDepth int // One plus the import distance. Zero means no known path.
+}
+
+// ReferenceSearch tracks shortest paths for one declaration. Only the
+// name and import index survives the request.
 type ReferenceSearch struct {
 	index   *ReferenceIndex
 	name    string
-	reached map[string]bool
-	propose func(path string, dependent bool)
+	depth   map[string]int
+	propose func(ReferenceCandidate)
 }
 
 // Search starts with the edges already known to the index. The same walk
 // works for a completed session index and an initially empty cold scan.
-func (x *ReferenceIndex) Search(ctx context.Context, document, name string, propose func(path string, dependent bool)) (*ReferenceSearch, error) {
-	s := &ReferenceSearch{index: x, name: name, reached: make(map[string]bool), propose: propose}
+func (x *ReferenceIndex) Search(ctx context.Context, document, name string, propose func(ReferenceCandidate)) (*ReferenceSearch, error) {
+	s := &ReferenceSearch{index: x, name: name, depth: make(map[string]int), propose: propose}
 	for _, p := range x.manifests {
-		propose(p, false)
+		propose(ReferenceCandidate{Path: p})
 	}
-	for _, p := range x.mentions[name] {
+	for _, m := range x.mentions[name] {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		propose(p, false)
+		propose(ReferenceCandidate{Path: x.documents[m.document], CallMatch: m.call})
 	}
-	return s, s.follow(ctx, document)
+	return s, s.follow(ctx, s.key(document), 1)
 }
 
 func (s *ReferenceSearch) key(document string) string {
@@ -70,27 +83,41 @@ func (s *ReferenceSearch) key(document string) string {
 	return document
 }
 
-// +spec=Follow each reachable module once. Only the compiler can confirm
-// whether a proposed file contains a call to the declaration.
+func (s *ReferenceSearch) shorten(key string, depth int) bool {
+	if old := s.depth[key]; old != 0 && old <= depth {
+		return false
+	}
+	s.depth[key] = depth
+	return true
+}
+
+// +spec=Only a strictly shorter path reopens a module. New imports may
+// shorten paths through previously indexed re-exports, including cycles.
+// Membership in the same Go package costs no import hop.
 // +link=component://docs/scheduler.md#反向查找调用者
-func (s *ReferenceSearch) follow(ctx context.Context, document string) error {
-	key := s.key(document)
-	if s.reached[key] {
+func (s *ReferenceSearch) follow(ctx context.Context, key string, initial int) error {
+	if !s.shorten(key, initial) {
 		return ctx.Err()
 	}
-	s.reached[key] = true
 	work := []string{key}
 	for i := 0; i < len(work); i++ {
-		for _, p := range s.index.incoming[work[i]] {
+		from := work[i]
+		depth := s.depth[from]
+		for _, document := range s.index.incoming[from] {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			s.propose(p, true)
-			k := s.key(p)
-			if !s.reached[k] {
-				s.reached[k] = true
-				work = append(work, k)
+			p := s.index.documents[document]
+			to := s.key(p)
+			next := depth
+			if to != from {
+				next++
+				if !s.shorten(to, next) {
+					continue
+				}
+				work = append(work, to)
 			}
+			s.propose(ReferenceCandidate{Path: p, ReverseDepth: next})
 		}
 	}
 	return ctx.Err()
@@ -102,49 +129,63 @@ func (s *ReferenceSearch) Add(ctx context.Context, d *Dependencies, f ir.Facts) 
 	x := s.index
 	if IsManifest(f.Path) {
 		x.manifests = append(x.manifests, f.Path)
-		s.propose(f.Path, false)
+		s.propose(ReferenceCandidate{Path: f.Path})
 		return nil
 	}
-	// A single spelling may occur many times in a file. Detach the retained
-	// key because an SDK can supply a substring of the complete input.
-	mention := func(name string) {
+	document := len(x.documents)
+	x.documents = append(x.documents, f.Path)
+	// Record calls first so one entry per spelling and file preserves
+	// the call hint even when the same token also appears as a reference.
+	record := func(name string, call bool) {
 		if name == "" {
 			return
 		}
-		paths := x.mentions[name]
-		if len(paths) > 0 && paths[len(paths)-1] == f.Path {
+		uses := x.mentions[name]
+		if len(uses) > 0 && uses[len(uses)-1].document == document {
 			return
 		}
-		x.mentions[strings.Clone(name)] = append(paths, f.Path)
+		// Detach names that an SDK may slice from the full source.
+		x.mentions[strings.Clone(name)] = append(uses, mention{document: document, call: call})
 		if name == s.name {
-			s.propose(f.Path, false)
+			s.propose(ReferenceCandidate{Path: f.Path, CallMatch: call})
 		}
-	}
-	for _, r := range f.References {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		mention(r.Name)
 	}
 	for _, c := range f.Calls {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		mention(c.Name)
+		record(c.Name, true)
 	}
-	dependent := false
+	for _, r := range f.References {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		record(r.Name, false)
+	}
+	module := s.key(f.Path)
+	depth := 0
 	add := func(key string) {
-		dependent = dependent || s.reached[key]
-		paths := x.incoming[key]
-		if len(paths) == 0 || paths[len(paths)-1] != f.Path {
-			x.incoming[key] = append(paths, f.Path)
+		if d := s.depth[key]; d != 0 {
+			if key != module {
+				d++
+			}
+			if depth == 0 || d < depth {
+				depth = d
+			}
+		}
+		importers := x.incoming[key]
+		if len(importers) == 0 || importers[len(importers)-1] != document {
+			x.incoming[key] = append(importers, document)
 		}
 	}
 	if x.packages {
 		// Package imports must contribute every importer. The forward
 		// resolver enumerates each package once, which loses fan-in here.
-		add(path.Dir(f.Path))
+		add(module)
 		for _, imp := range f.Imports {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if dir, ok := d.scope.Resolution.GoImportDir(imp.Path); ok {
 				add(dir)
 			}
@@ -156,9 +197,9 @@ func (s *ReferenceSearch) Add(ctx context.Context, d *Dependencies, f ir.Facts) 
 	}); err != nil {
 		return err
 	}
-	if dependent {
-		s.propose(f.Path, true)
-		return s.follow(ctx, f.Path)
+	if depth != 0 {
+		s.propose(ReferenceCandidate{Path: f.Path, ReverseDepth: depth})
+		return s.follow(ctx, module, depth)
 	}
 	return ctx.Err()
 }
