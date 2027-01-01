@@ -8,6 +8,7 @@ targets = ["store.ts#save"]
 
 [[callees]]
 source = "main.ts#run"
+gaps = []
 reads = ["main.ts"]
 deferredImports = ["./store"]
 missingImports = ["./absent"]

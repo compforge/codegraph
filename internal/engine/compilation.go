@@ -134,9 +134,7 @@ func (e *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 	stats.Duration = time.Since(started)
 	stats.TypeSteps, stats.FlowSteps = g.Values.Steps, g.FlowSteps
 	stats.OmittedMemberReads = g.OmittedReadCount
-	for _, i := range issues {
-		report.RecordGap(emission.FindingDiagnostic(scope.Files[i.Path], i))
-	}
+	g.RecordFindings(issues...)
 	input := e.opts.publicationInput(report)
 	input.Failures, input.DocumentTags = failures, scope.DocumentTags
 	return &pendingAnalysis{graph: g, limits: config.Limits, input: input}, nil
@@ -155,7 +153,7 @@ func (a *pendingAnalysis) snapshot(ctx context.Context) (*SemanticIR, error) {
 }
 
 // finish consumes the pending graph. The caller chooses which completed
-// tables to keep after all diagnostics and resolution counts are recorded.
+// tables to keep. Semantic findings acquire public owners during emission.
 func (a *pendingAnalysis) finish(ctx context.Context) (ir.Result, error) {
 	g, report := a.graph, &a.input.Report
 	a.graph = nil
@@ -177,9 +175,6 @@ func (a *pendingAnalysis) finish(ctx context.Context) (ir.Result, error) {
 			}
 		}
 		stats.Duration += time.Since(started)
-		for finding := range g.Findings() {
-			report.RecordGap(emission.FindingDiagnostic(g.Files[finding.Path], finding))
-		}
 	}
 	if err := ctx.Err(); err != nil {
 		return ir.Result{}, err
@@ -244,7 +239,9 @@ func (p *publicationInput) publish(ctx context.Context, view ir.EmitIndex, polic
 		return publication{}, err
 	}
 	pipeline.ObserveStage(ctx, "emission")
-	report.Diagnostics = append(report.Diagnostics, out.Diagnostics...)
+	for _, d := range out.Diagnostics {
+		report.RecordGap(d)
+	}
 	report.Publication.References = out.References
 	report.SortFindings()
 	report.Nodes, report.Relations = len(out.Nodes), out.RelationCount()

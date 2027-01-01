@@ -19,11 +19,13 @@ expression = "audit.Check()"
 targets = ["audit/check.go#Check"]
 
 [[callees]]
+gaps = []
 source = "run.go#Run"
 deferredImports = ["example.org/app/audit"]
 reads = ["run.go", "go.mod", "client.go", "factory.go", "store/client.go"]
 
 [[callees]]
+gaps = []
 source = "client.go#Save"
 deferredImports = ["example.org/app/store"]
 reads = ["client.go", "go.mod", "factory.go", "audit/check.go", "run.go"]

@@ -85,6 +85,7 @@ type Edge struct {
 // +link=component://docs/ir/README.md#语义完整性
 type Finding struct {
 	pkg.Resolution
+	Owner                                                  Ref          // Source of the semantic use or edge, when known.
 	Module                                                 ModuleStatus // Only module specifier findings carry this state.
 	Path, Code, Reference, Relation, Reason, ImportFailure string
 	DeferredImport                                         string

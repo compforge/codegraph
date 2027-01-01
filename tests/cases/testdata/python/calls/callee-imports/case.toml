@@ -14,11 +14,13 @@ expression = "send()"
 targets = ["network.py#send"]
 
 [[callees]]
+gaps = []
 source = "main.py#create"
 deferredImports = ["network.send"]
 reads = ["main.py", "storage.py"]
 
 [[callees]]
+gaps = []
 source = "main.py#notify"
 deferredImports = ["storage.save"]
 reads = ["main.py", "network.py"]

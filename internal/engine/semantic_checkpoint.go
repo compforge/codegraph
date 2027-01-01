@@ -10,7 +10,7 @@ import (
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
-const checkpointMagic = "CodeGraph Before Call Resolution\x00\x0a"
+const checkpointMagic = "CodeGraph Before Call Resolution\x00\x0b"
 
 type checkpointHeader struct {
 	Metadata artifactHeader

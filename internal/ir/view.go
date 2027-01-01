@@ -12,13 +12,11 @@ import (
 // receive detached pointers and slices.
 // +link=component://docs/ir/README.md#共享索引
 type View struct {
-	imports map[string][]ModuleResolution
 	EmitIndex
 	groups            map[Ref]*Symbol
 	declarationGroups map[string][][]int
 	bindings          []ReferenceBinding
 	uses              map[string][]Use
-	recordedFindings  []Finding
 }
 
 func (g *Result) View(ctx context.Context) (View, error) {
@@ -26,7 +24,7 @@ func (g *Result) View(ctx context.Context) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	v := View{imports: g.imports, EmitIndex: index, groups: g.groups, bindings: g.Bindings, uses: g.Uses, recordedFindings: g.recordedFindings}
+	v := View{EmitIndex: index, groups: g.groups, bindings: g.Bindings, uses: g.Uses}
 	if len(v.groups) == 0 {
 		return v, nil
 	}
@@ -49,8 +47,6 @@ func detached[T any](p *T) *T {
 	v := *p
 	return &v
 }
-
-func (v View) Findings() iter.Seq[Finding] { return findings(v.recordedFindings, v.imports) }
 
 func (u Use) detached() Use {
 	u.Direct = detached(u.Direct)

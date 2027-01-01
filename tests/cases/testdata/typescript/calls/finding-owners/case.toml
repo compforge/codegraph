@@ -1,0 +1,12 @@
+description = "Only the direct unresolved call belongs to run. Its nested function and sibling own separate calls."
+missed = ["unresolved_call", "unresolved_call", "unresolved_call"]
+
+[[callees]]
+source = "main.ts#run"
+reads = ["main.ts"]
+gaps = ["unresolved_call"]
+
+[[callees]]
+source = "main.ts#ready"
+reads = ["main.ts"]
+gaps = []

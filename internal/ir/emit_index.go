@@ -11,14 +11,16 @@ import (
 )
 
 // EmitIndex is the read-only input to graph selection and emission.
-// +spec=Share the completed entity, edge and occurrence tables. Copy syntax
+// +spec=Share entity, edge, occurrence and finding tables. Copy syntax
 // by ordinal so no slice retains frontend extensions or analysis inputs.
 // +link=component://docs/resource.md#关系存储
 type EmitIndex struct {
-	files       map[string]emitFile
-	nodes       map[Ref]Node
-	edges       []Edge
-	occurrences map[string][]Occurrence
+	imports          map[string][]ModuleResolution
+	recordedFindings []Finding
+	files            map[string]emitFile
+	nodes            map[Ref]Node
+	edges            []Edge
+	occurrences      map[string][]Occurrence
 }
 
 type emitFile struct {
@@ -41,7 +43,10 @@ type syntaxRecord struct {
 }
 
 func (g *Result) EmitIndex(ctx context.Context) (EmitIndex, error) {
-	index := EmitIndex{files: make(map[string]emitFile, len(g.Files)), nodes: g.Nodes, edges: g.Edges, occurrences: g.Occurrences}
+	index := EmitIndex{
+		files: make(map[string]emitFile, len(g.Files)), nodes: g.Nodes, edges: g.Edges,
+		occurrences: g.Occurrences, imports: g.imports, recordedFindings: g.recordedFindings,
+	}
 	for path, f := range g.Files {
 		if err := ctx.Err(); err != nil {
 			return EmitIndex{}, err
@@ -279,4 +284,5 @@ func (v EmitIndex) Occurrences(path string) iter.Seq[Site] {
 }
 
 func (v EmitIndex) Paths() iter.Seq[string]     { return maps.Keys(v.files) }
+func (v EmitIndex) Findings() iter.Seq[Finding] { return findings(v.recordedFindings, v.imports) }
 func (v EmitIndex) File(path string) SourceFile { return v.files[path].SourceFile }

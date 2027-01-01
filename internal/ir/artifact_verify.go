@@ -54,7 +54,7 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 			if u.FindingID != 0 {
 				finding := g.recordedFindings[u.FindingID-1]
 				_, _, span := u.Syntax(f)
-				if finding.Path != path || finding.Span != span {
+				if finding.Path != path || finding.Span != span || finding.Owner != SourceRef(path, u.Owner) {
 					return fmt.Errorf("%s: finding %d does not belong to use %d", path, u.FindingID, u.Ordinal)
 				}
 			}
@@ -142,6 +142,9 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 		}
 	}
 	for i, finding := range g.recordedFindings {
+		if _, ok := g.Nodes[finding.Owner]; finding.Owner != (Ref{}) && !ok {
+			return fmt.Errorf("invalid owner for finding %d at %s", i+1, finding.Path)
+		}
 		if !g.validLocation(&SourceLocation{finding.Path, finding.Span}) {
 			return fmt.Errorf("invalid finding %d at %s", i+1, finding.Path)
 		}

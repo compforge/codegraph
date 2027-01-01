@@ -182,7 +182,7 @@ func (x *Result) Conflicts() []Finding {
 		}
 		k := site{e.Source, e.RelationKind, e.Path, e.Span}
 		if target, ok := seen[k]; ok && !reported[k] && !x.sameTarget(target, e.Target) {
-			findings = append(findings, Finding{Resolution: pkg.Resolution{Origin: pkg.OriginRepository, Status: pkg.StatusAmbiguous}, Path: e.Path, Span: e.Span, Code: "conflicting_binding", Reference: "multiple exact targets for one occurrence", Relation: string(e.RelationKind)})
+			findings = append(findings, Finding{Owner: e.Source, Resolution: pkg.Resolution{Origin: pkg.OriginRepository, Status: pkg.StatusAmbiguous}, Path: e.Path, Span: e.Span, Code: "conflicting_binding", Reference: "multiple exact targets for one occurrence", Relation: string(e.RelationKind)})
 			reported[k] = true
 		}
 		seen[k] = e.Target

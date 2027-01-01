@@ -217,6 +217,8 @@ const (
 // Location covers the whole document when the producer cannot localize the gap.
 type Diagnostic struct {
 	Resolution
+	// OwnerID is the published declaration responsible for this site, if any.
+	OwnerID string `json:"ownerID,omitempty"`
 	// Reason records a more specific gap, including the failed lookup behind a call.
 	Reason string `json:"reason,omitempty"`
 	// DeferredImport names the visible import skipped for this analysis goal.

@@ -11,7 +11,7 @@ import (
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
-func (c goalCase) checkCalls(ctx context.Context, t *testing.T, goal analysis.Goal, subject string, reads, documents, deferred, missing []string) {
+func (c goalCase) checkCalls(ctx context.Context, t *testing.T, goal analysis.Goal, subject string, reads []string, checkReport func(*testing.T, analysis.Report)) {
 	direction, edges := "Callees", (*cg.Graph).RelationsFrom
 	if goal == analysis.Callers {
 		direction, edges = "Callers", (*cg.Graph).RelationsTo
@@ -30,30 +30,42 @@ func (c goalCase) checkCalls(ctx context.Context, t *testing.T, goal analysis.Go
 			if size == 1 && !slices.Equal(gotReads, reads) {
 				t.Errorf("read %v, want %v", gotReads, reads)
 			}
-			if goal == analysis.Callers && !slices.Equal(r.Documents, documents) {
-				t.Errorf("compiled %v, want %v", r.Documents, documents)
-			}
-			if deferred != nil || missing != nil {
-				var skipped, absent []string
-				for _, d := range r.Remarks.Analysis {
-					if d.Code == "unresolved_import" && d.DeferredImport != "" {
-						skipped = append(skipped, d.DeferredImport)
-					}
-				}
-				for _, d := range r.Diagnostics {
-					if d.Code == "unresolved_import" {
-						absent = append(absent, d.Message)
-					}
-				}
-				if !slices.Equal(skipped, deferred) || !slices.Equal(absent, missing) {
-					t.Errorf("deferred imports %v, want %v; missing imports %v, want %v", skipped, deferred, absent, missing)
-				}
-			}
+			checkReport(t, r)
 			g := history[len(history)-1]
 			got, expected := edges(g, r.SubjectID, cg.Calls), edges(c.full, n.ID, cg.Calls)
 			if !reflect.DeepEqual(got, expected) {
 				t.Errorf("calls=%+v, full=%+v", got, expected)
 			}
 		})
+	}
+}
+
+func (want calleeSpec) checkReport(t *testing.T, r analysis.Report) {
+	t.Helper()
+	if want.Gaps != nil {
+		var got []string
+		for _, d := range r.GapsFor(r.SubjectID) {
+			got = append(got, d.Code)
+		}
+		if !slices.Equal(got, want.Gaps) {
+			t.Errorf("gaps for %s: %v, want %v", want.Source, got, want.Gaps)
+		}
+	}
+	deferred, missing := want.DeferredImports, want.MissingImports
+	if deferred != nil || missing != nil {
+		var skipped, absent []string
+		for _, d := range r.Remarks.Analysis {
+			if d.Code == "unresolved_import" && d.DeferredImport != "" {
+				skipped = append(skipped, d.DeferredImport)
+			}
+		}
+		for _, d := range r.Diagnostics {
+			if d.Code == "unresolved_import" {
+				absent = append(absent, d.Message)
+			}
+		}
+		if !slices.Equal(skipped, deferred) || !slices.Equal(absent, missing) {
+			t.Errorf("deferred imports %v, want %v; missing imports %v, want %v", skipped, deferred, absent, missing)
+		}
 	}
 }

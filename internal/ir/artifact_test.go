@@ -21,8 +21,8 @@ func TestArtifactIdentity(t *testing.T) {
 	g.Bindings = []ReferenceBinding{{Path: path, Targets: []BindingTarget{{DeclarationRef(path, 0), Constrained}, {prop, Speculative}}}}
 	g.Uses[path][0].Direct = &prop
 	f := g.Files[path]
-	for _, code := range []string{"missing", "unsupported"} {
-		u := Use{UseSite: UseSite{Form: pkg.Calls, Ordinal: len(f.Calls), Owner: -1}}
+	for owner, code := range []string{"missing", "unsupported"} {
+		u := Use{UseSite: UseSite{Form: pkg.Calls, Ordinal: len(f.Calls), Owner: owner}}
 		u.Resolve(g, pkg.OriginUnknown, pkg.StatusUnresolved)
 		f.Calls = append(f.Calls, Call{Name: code})
 		g.RecordUseFinding(&u, Finding{Path: path, Code: code})
@@ -47,6 +47,9 @@ func TestArtifactIdentity(t *testing.T) {
 	for i := range g.Uses[path] {
 		use, finding := got.Use(path, i)
 		original, originalFinding := want.Use(path, i)
+		if finding != nil && finding.Owner != DeclarationRef(path, use.Owner) {
+			t.Fatalf("use %d lost owner: %+v", i, finding)
+		}
 		if !reflect.DeepEqual(use, original) || !reflect.DeepEqual(finding, originalFinding) {
 			t.Fatalf("use %d: %+v, %+v", i, use, finding)
 		}
@@ -97,11 +100,16 @@ func TestArtifactInvalidReferences(t *testing.T) {
 		"duplicate proof": func(d *graphRecord) { d.Edges[0].Evidence = append(d.Edges[0].Evidence, d.Edges[0].Evidence[0]) },
 		"syntax":          func(d *graphRecord) { d.Files[0].References[0].Span.End = 1 },
 		"finding":         func(d *graphRecord) { d.Files[0].Uses[0].FindingID = 1 },
-		"target":          func(d *graphRecord) { d.Edges[0].Target = Ref{} },
-		"proof":           func(d *graphRecord) { d.Edges[0].Evidence[0].Location = &SourceLocation{Path: "missing"} },
-		"ordinal":         func(d *graphRecord) { d.Files[0].Occurrences[0].Ordinal = -1 },
-		"edge":            func(d *graphRecord) { d.Files[0].Occurrences[0].Edges = []int{len(d.Edges)} },
-		"direct":          func(d *graphRecord) { d.Files[0].Occurrences[0].Direct = &Ref{} },
+		"finding owner": func(d *graphRecord) {
+			f := &d.Files[0]
+			f.Uses[0].FindingID = 1
+			d.RecordedFindings = []Finding{{Path: f.Path, Owner: DeclarationRef(f.Path, len(f.Declarations))}}
+		},
+		"target":  func(d *graphRecord) { d.Edges[0].Target = Ref{} },
+		"proof":   func(d *graphRecord) { d.Edges[0].Evidence[0].Location = &SourceLocation{Path: "missing"} },
+		"ordinal": func(d *graphRecord) { d.Files[0].Occurrences[0].Ordinal = -1 },
+		"edge":    func(d *graphRecord) { d.Files[0].Occurrences[0].Edges = []int{len(d.Edges)} },
+		"direct":  func(d *graphRecord) { d.Files[0].Occurrences[0].Direct = &Ref{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := mergedGraph(t)
