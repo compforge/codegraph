@@ -7,6 +7,7 @@ import "github.com/compforge/codegraph/pkg/analysis"
 type batchPlan struct {
 	size, remaining, growth int
 	fixed                   bool
+	reverse                 bool
 }
 
 func newBatchPlan(goal analysis.Goal, total, initial, limit int) batchPlan {
@@ -14,6 +15,7 @@ func newBatchPlan(goal analysis.Goal, total, initial, limit int) batchPlan {
 		size:      min(limit, max(1, initial)),
 		remaining: limit,
 		growth:    2,
+		reverse:   goal == analysis.Callers,
 		fixed:     goal == analysis.RootsOnly || goal == analysis.All,
 	}
 	// Compare only complete schedules. Prefer more frequent publications on ties.
@@ -34,7 +36,13 @@ func (p batchPlan) multiple(total int) bool {
 // +link=component://docs/resource.md#文档顺序与资源开销
 func (p *batchPlan) advance(added, pending int) {
 	p.remaining -= added
-	p.size = min(p.remaining, p.growth*added)
+	// A sparse reverse scan may fill only one slot. Shrinking the
+	// next scan to two paths would repeatedly solve the whole prefix.
+	base := added
+	if p.reverse {
+		base = p.size
+	}
+	p.size = min(p.remaining, p.growth*base)
 	if p.fixed && pending <= p.remaining {
 		p.size = fixedBatchSize(pending, p.size)
 	}

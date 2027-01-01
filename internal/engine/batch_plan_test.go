@@ -65,7 +65,7 @@ func TestCallerPublicationBatches(t *testing.T) {
 			t.Fatalf("unfinished scan with status %s", r.Status)
 		}
 	})
-	if err != nil || report.Status != analysis.Complete || !slices.Equal(prefixes, []int{1, 2, 4, 8, 9}) {
+	if err != nil || report.Status != analysis.Complete || !slices.Equal(prefixes, []int{1, 2, 6, 9}) {
 		t.Fatalf("prefixes=%v status=%s err=%v", prefixes, report.Status, err)
 	}
 }

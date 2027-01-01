@@ -480,11 +480,11 @@ func TestCallerImportHints(t *testing.T) {
 // +link=component://docs/scheduler.md#反向查找调用者
 func TestCallerSearchWindow(t *testing.T) {
 	files := map[string]string{
-		"a.ts": "import {other} from './z'; export function unrelated(){other()}",
-		"b.ts": "import {other} from './z'; export function unrelated2(){other()}",
+		"a.ts": "import {other} from './z'; export function first(){other()}",
+		"b.ts": "import {other} from './z'; export function second(){other()}",
 		"c.ts": "import {save} from './z'; export function run(){save()}",
 		"d.ts": "export function later(){}",
-		"z.ts": "export function save(){} export function other(){}",
+		"z.ts": "export function save(){} export {save as other}",
 	}
 	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("z.ts", strings.Index(files["z.ts"], "save"))}}
 	s, src := dependencySession(t, files, nil, Options{MaxDocuments: 4})
@@ -495,7 +495,7 @@ func TestCallerSearchWindow(t *testing.T) {
 			cancel()
 		}
 	})
-	if !errors.Is(err, context.Canceled) || r.Status != analysis.Partial || s.references != nil || !slices.Equal(src.reads, []string{"z.ts", "a.ts", "b.ts", "c.ts"}) || !slices.Equal(r.Documents, []string{"a.ts", "c.ts", "z.ts"}) || !slices.Contains(r.Unindexed, "b.ts") || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 1 {
+	if !errors.Is(err, context.Canceled) || r.Status != analysis.Partial || s.references != nil || !slices.Equal(src.reads, []string{"z.ts", "a.ts", "b.ts", "c.ts"}) || !slices.Equal(r.Documents, []string{"a.ts", "c.ts", "z.ts"}) || !slices.Contains(r.Unindexed, "b.ts") || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 2 {
 		t.Fatalf("reads=%v documents=%v unindexed=%v status=%v error=%v", src.reads, r.Documents, r.Unindexed, r.Status, err)
 	}
 	// A failed lookahead must not erase the earlier candidate, and the
@@ -553,8 +553,8 @@ func TestCallerMissingImport(t *testing.T) {
 // +link=component://docs/resource.md#单文档事实的存储
 func TestCallerLateAdmission(t *testing.T) {
 	files := map[string]string{
-		"agent.ts":  "import {run} from './app'; export function start(){run()}",
-		"app.ts":    "import {persist as write} from './bridge'; export function run(){write()}",
+		"agent.ts":  "import {send} from './app'; export function start(){send()}",
+		"app.ts":    "import {persist as write} from './bridge'; export {write as send}; export function run(){write()}",
 		"bridge.ts": "export {save as persist} from './lib'",
 		"lib.ts":    "export function save(){}",
 		"unused.ts": "export function unused(){}",
@@ -574,7 +574,7 @@ func TestCallerLateAdmission(t *testing.T) {
 			parseObserver = func(path string) { parsed[path]++ }
 			defer func() { parseObserver = nil }()
 			g, r, err := s.Analyze(t.Context(), req)
-			if err != nil || r.Status != analysis.Complete || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 1 || !slices.Contains(r.Documents, "agent.ts") || slices.Contains(r.Documents, "unused.ts") {
+			if err != nil || r.Status != analysis.Complete || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 2 || !slices.Contains(r.Documents, "agent.ts") || slices.Contains(r.Documents, "unused.ts") {
 				t.Fatalf("documents=%v status=%v err=%v", r.Documents, r.Status, err)
 			}
 			reads := 0
@@ -629,5 +629,34 @@ func TestCallerScanReleaseOnCancel(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) || scan.Len() != 0 || s.references != nil || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 1 {
 		t.Fatalf("remaining=%d status=%v err=%v", scan.Len(), r.Status, err)
+	}
+}
+
+// +case=Replaying a complete index for another export must change both
+// the selected documents and the callers, including callback dependencies.
+// +link=component://docs/scheduler.md#反向查找调用者
+func TestCallerDemandPerSubject(t *testing.T) {
+	files := map[string]string{
+		"lib.ts":      "export function save() {} export function load() {}",
+		"api.ts":      "export {save as write, load as read} from './lib'",
+		"run.ts":      "import {write} from './api'; export function run(){write()}",
+		"app.ts":      "import {read} from './api'; import {invoke} from './callback'; export function main(){invoke(read)}",
+		"callback.ts": "export function invoke(fn:()=>void){fn()}",
+	}
+	s, _ := dependencySession(t, files, nil, Options{})
+	all, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.All})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"save", "load", "save"} {
+		req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("lib.ts", strings.Index(files["lib.ts"], name))}}
+		g, r, err := s.Analyze(t.Context(), req)
+		if err != nil || r.Status != analysis.Complete {
+			t.Fatalf("%s: %v, %v", name, r.Status, err)
+		}
+		want := all.RelationsTo(r.SubjectID, pkg.Calls)
+		if len(want) != 1 || !reflect.DeepEqual(g.RelationsTo(r.SubjectID, pkg.Calls), want) || slices.Contains(r.Documents, "callback.ts") != (name == "load") {
+			t.Fatalf("%s: documents=%v calls=%v want=%v", name, r.Documents, g.RelationsTo(r.SubjectID, pkg.Calls), want)
+		}
 	}
 }

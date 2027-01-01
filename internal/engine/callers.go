@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/compforge/codegraph/internal/frontend"
@@ -149,8 +150,7 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 	}
 	root := e.subject.Path
 	owner := b.resolution.Owner(root).Root
-	target := b.sources.Nodes[e.subject]
-	search, err := c.index.Search(ctx, root, target.Name, func(candidate frontend.ReferenceCandidate) {
+	search, err := c.index.Search(ctx, root, e.callerDemand, func(candidate frontend.ReferenceCandidate) {
 		if c.scan != nil && candidate.ReverseDepth != 0 {
 			c.scan.Follow(candidate.Path)
 		}
@@ -189,7 +189,7 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c.scan, err = scheduler.NewCallerScan(ctx, c.paths[c.manifests:], entries, root, target.Name, b.resolution.Imports)
+	c.scan, err = scheduler.NewCallerScan(ctx, c.paths[c.manifests:], entries, root, e.callerDemand.Name, b.resolution.Imports)
 	return err
 }
 
@@ -252,6 +252,14 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	// A callback can be invoked by an otherwise unrelated dependency.
+	// Reopen earlier imports once, even on a warm index or a late bridge.
+	if len(e.callerDemand.Exports) > 0 && c.search.Escaped {
+		e.callerDemand.Exports = nil
+		if err := e.discoverImports(ctx, slices.Sorted(maps.Keys(e.batch.sources.Files))); err != nil {
+			return err
+		}
 	}
 	e.schedule.Scanned()
 	if c.indexed == len(c.paths) {

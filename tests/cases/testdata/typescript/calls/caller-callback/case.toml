@@ -1,0 +1,13 @@
+description = "Follow an imported callback to the helper that invokes it"
+
+[[relations]]
+source = "helper.ts#invoke"
+kind = "calls"
+expression = "fn()"
+targets = ["lib.ts#save"]
+basis = "callable_argument"
+
+[[callers]]
+target = "lib.ts#save"
+reads = ["lib.ts", "helper.ts", "run.ts"]
+documents = ["helper.ts", "lib.ts", "run.ts"]

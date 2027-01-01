@@ -225,7 +225,7 @@ Go 适配器与参照侧共用标准库编译器组件，评分衡量的是图�
 
 [Scheduler](../scheduler.md) 选择的文档能多快支撑目标调用关系？用固定的
 [Doctor](../../tests/corpus/projects/typescript/doctor/scheduler.json) 和
-[Pi](../../tests/corpus/projects/typescript/pi/scheduler.json) 查询比较策略，见[首次测量](../../tests/corpus/history/typescript/scheduler.md)。
+[Pi](../../tests/corpus/projects/typescript/pi/scheduler.json) 查询比较策略，见[首次测量](../../tests/corpus/history/typescript/scheduler.md)和[按导出名筛选后的取舍](../../tests/corpus/history/typescript/scheduler.md#按导出名缩小调用者的编译范围)。
 
 ```sh
 make setup-typescript-corpus
@@ -250,7 +250,9 @@ workspace 映射和分析级别执行单批 `All`，从唯一声明取得字节�
 |---|---|
 | Documents Read | `reads` 统计本次请求对 `DocumentSource` 的调用次数，`distinct` 按路径去重。反向扫描和随后编译可能重复读取同一文件，缓存命中无需读取 |
 | Documents Compiled | `compiled` 取最终发布的 `Report.Documents` 长度。只为索引读取的文件、未发布的批次和重复求解次数均不计入 |
-| First Edge | `firstEdge` 记录首次发布任一参照边时的三项文档计数。未命中为 `null`，重复查询可能读 0 次就命中 |
+| Publication work | `publications` 为回调次数，`publishedDocuments` 为每次发布的累计文档数之和。例如依次发布 1、3、7 份，最终范围为 7，累计为 11。增量复用会减少实际求解，这个和只反映发布规模 |
+| Elapsed time | `elapsedNs` 从调用 `Stream` 起计至返回，单位纳秒。含读取内存中的源码、调度、构图和回调检查，不含创建 Session 和准备参照 |
+| First Edge | `firstEdge` 记录首次发布任一参照边时的三项文档计数及从调用开始到该次回调的 `elapsedNs`。未命中为 `null`，重复查询可能读 0 次就命中 |
 | Coverage@Budget 与 Final Coverage | 每档用最后一次发布中与参照重合的 Relation ID 数 `matched` 除以 `expected`。完整预算给出最终覆盖率。额外边单列为 `extra`，中间已撤回的边不计入 |
 
 `status` 描述请求进度。文档预算耗尽且已有发布时保留 `partial`，即使恰好命中全部参照边也保留该状态。

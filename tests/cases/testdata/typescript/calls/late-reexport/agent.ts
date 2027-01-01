@@ -1,3 +1,3 @@
-import { run } from "./app";
+import { send } from "./app";
 
-export function start() { run(); }
+export function start() { send(); }

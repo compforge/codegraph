@@ -42,7 +42,7 @@ func TestReferenceShortcut(t *testing.T) {
 			matches++
 		}
 	}
-	s, err := index.Search(t.Context(), "lib.ts", "save", propose)
+	s, err := index.Search(t.Context(), "lib.ts", ir.CallerDemand{Name: "save"}, propose)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,13 +63,13 @@ func TestReferenceShortcut(t *testing.T) {
 	}
 	clear(got)
 	matches = 0
-	if _, err := index.Search(t.Context(), "lib.ts", "save", propose); err != nil || !maps.Equal(got, want) || matches != 1 {
+	if _, err := index.Search(t.Context(), "lib.ts", ir.CallerDemand{Name: "save"}, propose); err != nil || !maps.Equal(got, want) || matches != 1 {
 		t.Fatal(got, matches, err)
 	}
 	// The index is shared across subjects, but distance and call spelling are not.
 	clear(got)
 	matches = 0
-	if _, err := index.Search(t.Context(), "bridge.ts", "load", propose); err != nil || got["app.ts"] != 2 || matches != 0 {
+	if _, err := index.Search(t.Context(), "bridge.ts", ir.CallerDemand{Name: "load"}, propose); err != nil || got["app.ts"] != 2 || matches != 0 {
 		t.Fatal(got, matches, err)
 	}
 }
@@ -84,7 +84,7 @@ func TestReferencePackageDepth(t *testing.T) {
 	index := NewReferenceIndex("go")
 	got := map[string]int{}
 	propose := func(c ReferenceCandidate) { got[c.Path] = c.ReverseDepth }
-	s, err := index.Search(t.Context(), "lib/api.go", "Save", propose)
+	s, err := index.Search(t.Context(), "lib/api.go", ir.CallerDemand{Name: "Save"}, propose)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,32 @@ func TestReferencePackageDepth(t *testing.T) {
 		t.Fatal(got)
 	}
 	clear(got)
-	if _, err := index.Search(t.Context(), "lib/api.go", "Save", propose); err != nil || !maps.Equal(got, want) {
+	if _, err := index.Search(t.Context(), "lib/api.go", ir.CallerDemand{Name: "Save"}, propose); err != nil || !maps.Equal(got, want) {
 		t.Fatal(got, err)
+	}
+}
+
+// +case=A second public name opens a distinct path through the same
+// barrel. A forwarding cycle must not hide it or replay it indefinitely.
+// +link=component://docs/scheduler.md#按导出名追踪
+func TestReferenceExportRoutes(t *testing.T) {
+	x := NewReferenceIndex("typescript")
+	x.documents = []string{"barrel.ts", "one.ts", "two.ts", "other.ts", "loop.ts"}
+	x.incoming["lib.ts"] = []importer{
+		{document: 0, imported: "save", exported: "a", use: forwardedName},
+		{document: 0, imported: "save", exported: "b", use: forwardedName},
+		{document: 0, imported: "load", exported: "c", use: forwardedName},
+	}
+	x.incoming["barrel.ts"] = []importer{
+		{document: 1, imported: "a", use: localUse},
+		{document: 2, imported: "b", use: localUse},
+		{document: 3, imported: "c", use: localUse},
+		{document: 4, use: forwardedWildcard},
+	}
+	x.incoming["loop.ts"] = []importer{{document: 0, use: forwardedWildcard}}
+	got := map[string]int{}
+	_, err := x.Search(t.Context(), "lib.ts", ir.CallerDemand{Name: "save", Exports: []string{"save"}}, func(c ReferenceCandidate) { got[c.Path] = c.ReverseDepth })
+	if err != nil || !maps.Equal(got, map[string]int{"barrel.ts": 2, "one.ts": 3, "two.ts": 3, "loop.ts": 3}) {
+		t.Fatalf("depths=%v err=%v", got, err)
 	}
 }
