@@ -32,8 +32,8 @@ github.com/peter-evans/patience v0.3.0 h1:rX0JdJeepqdQl1Sk9c9uvorjYYzL2TfgLX1adq
 github.com/peter-evans/patience v0.3.0/go.mod h1:Kmxu5sY1NmBLFSStvXjX1wS9mIv7wMcP/ubucyMOAu0=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/qiankunli/GoGraph v0.0.0-20261231154609-08f32f4b7776 h1:5L8F0UJPXmzeM89oBH1/NuAo7JF08bowT5k5G9xzPmc=
-github.com/qiankunli/GoGraph v0.0.0-20261231154609-08f32f4b7776/go.mod h1:jQD9uRpGXjiDVcXoKmLiQwz15oD89vEnWAH0Cb1VqKI=
+github.com/qiankunli/GoGraph v0.0.0-20270101085513-b9c728451ad5 h1:RlaePKWP1KYAvsY+Ed9blQR2YCy7Ghu+we4EO7hq7Zk=
+github.com/qiankunli/GoGraph v0.0.0-20270101085513-b9c728451ad5/go.mod h1:jQD9uRpGXjiDVcXoKmLiQwz15oD89vEnWAH0Cb1VqKI=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
 github.com/tamnd/gopy v0.12.4-0.20260629130131-9a4bf6029a50 h1:n6Mzh6+TEHeacKxAjvW+S8ijDIQW1vb/++MX+JGsFB4=

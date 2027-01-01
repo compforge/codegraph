@@ -33,4 +33,4 @@ require (
 
 replace github.com/compforge/codegraph => ../..
 
-replace github.com/FlavioCFOliveira/GoGraph => github.com/qiankunli/GoGraph v0.0.0-20261231154609-08f32f4b7776
+replace github.com/FlavioCFOliveira/GoGraph => github.com/qiankunli/GoGraph v0.0.0-20270101085513-b9c728451ad5

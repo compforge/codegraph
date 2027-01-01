@@ -410,7 +410,7 @@ link := codegraph.CommunityLink{
 strength := link.EffectiveWeight()
 ```
 
-默认使用 [GoGraph Leiden](https://pkg.go.dev/github.com/FlavioCFOliveira/GoGraph/search/community#Leiden) 对无向图做无权划分。
+默认使用 [GoGraph Leiden](https://github.com/qiankunli/GoGraph/tree/release/search/community) 对无向图做无权划分。
 每对相邻节点贡献一条无向边。节点和邻居按 ID 排序，同一输入换序后得到相同划分。
 只改变有效权重时，初始成员划分保持不变。权重仍参与代表节点选择、社区统计、社区收缩以及可选的超边细化。
 只有计算边相似度和执行超边细化时才需要将有效权重除以最大值。若归一化使正权重下溢为零，调用返回错误。

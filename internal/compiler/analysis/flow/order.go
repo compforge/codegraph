@@ -2,10 +2,9 @@ package flow
 
 import (
 	"context"
+	"iter"
 	"slices"
 
-	"github.com/FlavioCFOliveira/GoGraph/graph"
-	"github.com/FlavioCFOliveira/GoGraph/graph/csr"
 	"github.com/FlavioCFOliveira/GoGraph/search"
 	"github.com/compforge/codegraph/internal/compiler/analysis/fixpoint"
 	"github.com/compforge/codegraph/internal/ir"
@@ -64,97 +63,106 @@ func hasSpanningCycle(blocks []ir.BasicBlock, first int) bool {
 // of this region is in the region or its suffix.
 func solveRegion(ctx context.Context, blocks []ir.BasicBlock, first int, visit blockVisit) error {
 	tasks := make([]fixpoint.Task[int], len(blocks))
-	started := make([]bool, len(blocks))
+	active := make([]bool, len(blocks))
 	var work fixpoint.Worklist[int]
 	start := func(i int) {
-		started[i] = true
 		tasks[i].State = first + i
 		work.Schedule(&tasks[i])
 	}
 	schedule := func(at int) {
-		// An earlier component cannot be a successor in topological order.
-		// Later components will read the merged inputs on their first visit.
-		if i := at - first; i < len(blocks) && started[i] {
+		if i := at - first; i >= 0 && i < len(blocks) && active[i] {
 			work.Schedule(&tasks[i])
 		}
 	}
 	run := func(t *fixpoint.Task[int]) error { return visit(t.State, schedule) }
 	if hasSpanningCycle(blocks, first) {
 		for i := range blocks {
+			active[i] = true
 			start(i)
 		}
 		return work.Solve(ctx, run)
 	}
-	groups, err := flowComponents(ctx, blocks, first)
+	region := blockRegion{blocks: blocks, first: first}
+	groups, err := search.TopologicalComponents(ctx, region, nil)
 	if err != nil {
 		return err
 	}
+	region.active = active
 	for _, group := range groups {
-		for _, n := range group {
-			start(int(n))
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !group.Cyclic {
+			if err := visit(first+group.Nodes[0], nil); err != nil {
+				return err
+			}
+			continue
+		}
+		for _, i := range group.Nodes {
+			active[i] = true
+		}
+		order := group.Nodes
+		// +spec=Restrict reverse postorder and rescheduling to the current SCC.
+		// +link=component://docs/compiler/analysis.md#数据流求解
+		// Tarjan pops the DFS root last. With at most two blocks the root
+		// determines the entire reverse postorder.
+		if len(order) <= 2 {
+			slices.Reverse(order)
+		} else {
+			order, err = search.ReversePostorderFrom(ctx, region, order[len(order)-1])
+			if err != nil {
+				return err
+			}
+		}
+		for _, i := range order {
+			start(i)
 		}
 		if err := work.Solve(ctx, run); err != nil {
 			return err
 		}
-	}
-	// Tarjan omits isolated vertices. They may still receive prefix inputs
-	// or feed the suffix through edges outside the projection.
-	for i := range blocks {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !started[i] {
-			if err := visit(first+i, nil); err != nil {
-				return err
-			}
+		for _, i := range group.Nodes {
+			active[i] = false
 		}
 	}
 	return ctx.Err()
 }
 
-func flowComponents(ctx context.Context, blocks []ir.BasicBlock, first int) ([][]graph.NodeID, error) {
-	offsets := make([]uint64, len(blocks)+1, len(blocks)+2)
-	edges := make([]graph.NodeID, 0, len(blocks))
-	for i := range blocks {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		for _, e := range blocks[i].Successors {
-			if to := e.To - first; to < len(blocks) {
-				edges = append(edges, graph.NodeID(to))
+// blockRegion reads the original CFG with region-local indices. An optional
+// membership mask restricts the view to one component during traversal.
+type blockRegion struct {
+	blocks []ir.BasicBlock
+	first  int
+	active []bool
+}
+
+func (g blockRegion) contains(i int) bool {
+	return i >= 0 && i < len(g.blocks) && (g.active == nil || g.active[i])
+}
+
+func (g blockRegion) Nodes() iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for i := range g.blocks {
+			if g.contains(i) && !yield(i) {
+				return
 			}
 		}
-		offsets[i+1] = uint64(len(edges))
 	}
-	cfg := csr.FromArrays[struct{}](offsets, edges, nil, uint64(len(blocks)), uint64(len(edges)))
-	groups, err := search.TarjanSCCCtx(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	if !slices.ContainsFunc(groups, func(g []graph.NodeID) bool { return len(g) > 1 }) {
-		slices.Reverse(groups)
-		return groups, nil
-	}
+}
 
-	// +spec=Visit SCC roots sink-first. Every edge leaving the current SCC
-	// then reaches a finished vertex, so its members stay contiguous in RPO.
-	// +link=component://docs/compiler/analysis.md#数据流求解
-	root := graph.NodeID(len(blocks))
-	for _, group := range groups {
-		// GoGraph emits each Tarjan root last in its component.
-		edges = append(edges, group[len(group)-1])
+type blockEdge struct{ from, to int }
+
+func (e blockEdge) Source() int { return e.from }
+func (e blockEdge) Target() int { return e.to }
+
+func (g blockRegion) Outgoing(i int) iter.Seq[blockEdge] {
+	return func(yield func(blockEdge) bool) {
+		if !g.contains(i) {
+			return
+		}
+		for _, edge := range g.blocks[i].Successors {
+			if to := edge.To - g.first; g.contains(to) && !yield(blockEdge{i, to}) {
+				return
+			}
+		}
 	}
-	offsets = append(offsets, uint64(len(edges)))
-	rooted := csr.FromArrays[struct{}](offsets, edges, nil, uint64(len(blocks)+1), uint64(len(edges)))
-	order, err := search.ReversePostorderCtx(ctx, rooted, root)
-	if err != nil {
-		return nil, err
-	}
-	order = order[1:] // Skip the synthetic root.
-	slices.Reverse(groups)
-	for i, group := range groups {
-		n := len(group)
-		groups[i], order = order[:n:n], order[n:]
-	}
-	return groups, nil
 }
