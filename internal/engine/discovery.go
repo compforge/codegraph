@@ -55,7 +55,8 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 }
 
 func (e *evaluator) discoverImports(ctx context.Context, paths []string) error {
-	files := e.batch.sources.Files
+	g := e.batch.sources
+	files := g.Files
 	for len(paths) > 0 {
 		name := paths[0]
 		paths = paths[1:]
@@ -69,10 +70,10 @@ func (e *evaluator) discoverImports(ctx context.Context, paths []string) error {
 		owner := e.batch.resolution.Owner(name).Root
 		var demand ir.ImportDemand
 		if e.schedule.NeedsIndex() {
-			demand = pipeline.CallerImports(f, e.callerDemand)
+			demand = pipeline.CallerImports(g, name, e.callerDemand)
 		} else if e.calleeDemand != nil {
 			var err error
-			demand, err = e.calleeDemand.Imports(ctx, e.batch.sources, e.subject, name)
+			demand, err = e.calleeDemand.Imports(ctx, g, e.subject, name)
 			if err != nil {
 				return err
 			}
@@ -84,7 +85,7 @@ func (e *evaluator) discoverImports(ctx context.Context, paths []string) error {
 				Path: dep.Path, Import: dep.Import, Manifest: frontend.IsManifest(dep.Path),
 				Local: owner != "" && owner == e.batch.resolution.Owner(dep.Path).Root,
 			}
-			if e.calleeDemand != nil && dep.Import.Path != "" && e.calleeDemand.Follow(e.batch.sources, dep.Import, dep.Path, demand) {
+			if e.subject.IsDeclaration() && dep.Import.Path != "" && pipeline.FollowImport(g, e.calleeDemand, dep.Import, dep.Path, demand) {
 				if _, admitted := files[dep.Path]; admitted {
 					paths = append(paths, dep.Path)
 				}

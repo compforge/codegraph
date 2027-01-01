@@ -48,7 +48,8 @@ type mention struct {
 type ReferenceCandidate struct {
 	Path         string
 	CallMatch    bool
-	ReverseDepth int // One plus the import distance. Zero means no known path.
+	ValueUse     bool // The matched import may pass the function as a value.
+	ReverseDepth int  // One plus the import distance. Zero means no known path.
 }
 
 // ReferenceSearch tracks shortest paths for one declaration. Only the
@@ -58,10 +59,6 @@ type ReferenceSearch struct {
 	name    string
 	depth   map[string]map[string]int
 	propose func(ReferenceCandidate)
-
-	// Escaped also covers an opaque binding that could carry the value
-	// into another module, for example through a callback argument.
-	Escaped bool
 }
 
 // Search starts with the edges already known to the index. The same walk
@@ -136,7 +133,9 @@ func (s *ReferenceSearch) cross(from route, edge importer, work []route) []route
 	name := ""
 	switch edge.use {
 	case valueUse:
-		s.Escaped = true
+		// Report the use independently of distance. A shorter route
+		// to this module may have been recorded before the value use.
+		s.propose(ReferenceCandidate{Path: p, ValueUse: true})
 	case forwardedWildcard:
 		name = from.name
 	case forwardedName:

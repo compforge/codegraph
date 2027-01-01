@@ -133,3 +133,26 @@ func TestReferenceExportRoutes(t *testing.T) {
 		t.Fatalf("depths=%v err=%v", got, err)
 	}
 }
+
+// +case=A shorter module route already reached app when a longer alias
+// reveals a callback there. Only matching bindings carry that evidence.
+// +link=component://docs/scheduler.md#按导出名追踪
+func TestReferenceValueUse(t *testing.T) {
+	x := NewReferenceIndex("typescript")
+	x.documents = []string{"app.ts", "bridge.ts", "other.ts"}
+	x.incoming["lib.ts"] = []importer{
+		{document: 0},
+		{document: 1, imported: "save", exported: "write", use: forwardedName},
+		{document: 2, imported: "load", use: valueUse},
+	}
+	x.incoming["bridge.ts"] = []importer{{document: 0, imported: "write", use: valueUse}}
+	uses := map[string]bool{}
+	_, err := x.Search(t.Context(), "lib.ts", ir.CallerDemand{Name: "save", Exports: []string{"save"}}, func(c ReferenceCandidate) {
+		if c.ValueUse {
+			uses[c.Path] = true
+		}
+	})
+	if err != nil || len(uses) != 1 || !uses["app.ts"] {
+		t.Fatalf("value uses=%v err=%v", uses, err)
+	}
+}

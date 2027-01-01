@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 
+	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/scheduler"
@@ -31,6 +31,7 @@ type callerSearch struct {
 	manifests int
 	indexed   int
 	scan      *scheduler.CallerScan
+	revisit   []string
 	preview   map[string]scanRead
 	cached    bool
 	index     *frontend.ReferenceIndex
@@ -152,6 +153,11 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 	root := e.subject.Path
 	owner := b.resolution.Owner(root).Root
 	search, err := c.index.Search(ctx, root, e.callerDemand, func(candidate frontend.ReferenceCandidate) {
+		if candidate.ValueUse && pipeline.RequireCallback(b.sources, e.callerDemand, candidate.Path) {
+			if _, admitted := b.sources.Files[candidate.Path]; admitted {
+				c.revisit = append(c.revisit, candidate.Path)
+			}
+		}
 		if c.scan != nil && candidate.ReverseDepth != 0 {
 			c.scan.Follow(candidate.Path)
 		}
@@ -254,13 +260,13 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// A callback can be invoked by an otherwise unrelated dependency.
-	// Reopen earlier imports once, even on a warm index or a late bridge.
-	if len(e.callerDemand.Exports) > 0 && c.search.Escaped {
-		e.callerDemand.Exports = nil
-		if err := e.discoverImports(ctx, slices.Sorted(maps.Keys(e.batch.sources.Files))); err != nil {
+	// Late re-exports can reveal a value use after its importer was admitted.
+	if len(c.revisit) > 0 {
+		slices.Sort(c.revisit)
+		if err := e.discoverImports(ctx, c.revisit); err != nil {
 			return err
 		}
+		c.revisit = nil
 	}
 	e.schedule.Scanned()
 	if c.indexed == len(c.paths) {

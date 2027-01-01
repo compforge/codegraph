@@ -210,6 +210,11 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
   同一导出的更短路径可以重开搜索，另一个别名也可以独立传播。[晚到的转导出](../tests/cases/testdata/typescript/calls/late-reexport/)能接通已经扫描的调用者。
 - 正向探索用 `ImportDemand` 筛选需要立即补入的静态导入，保留清单、无绑定的导入和无法排除的形式。
   反向扫描仍检查所有导入，不依赖正向筛选结果。命中名称只产生候选，确认调用始终需要绑定证据。
-- 无法确定公开名时沿用模块搜索。遇到可能传递函数值的绑定时，Engine 解除正向筛选，重新检查已加入的文档。
-  例如[导入的回调](../tests/cases/testdata/typescript/calls/caller-callback/)在 `invoke(write)` 的函数体内被调用，必须补入定义 `invoke` 的模块。
-  这些判断只对当前请求生效，Session 缓存中保留完整反向索引，切换目标可重新选择候选。
+- 无法确定公开名时沿用模块搜索。按导出名追踪时，Frontend 对可能传递函数值的导入报告使用它的文档路径。
+  即使同一文档已有更短的反向路径，晚到的别名仍可提供新的函数值使用证据。Compiler 将该文档的需求扩大到
+  [`DependencyClosure`](ir/README.md#导入完整性)，沿静态导入补齐可能执行回调的依赖。其他分支继续按公开名筛选。
+  对于已接纳的文档，Engine 只在需求增加时重新检查导入。Session 缓存保留反向索引，每次查询独立计算需求。
+
+例如[导入的回调](../tests/cases/testdata/typescript/calls/caller-callback/)中，`run.ts` 把 `save` 作为实参传给 `invoke`，
+必须补入定义 `invoke` 的 `helper.ts` 才能确认 `fn()` 的目标。另一份 `direct.ts` 直接调用 `save()`，
+它导入的 `audit.ts` 只参与冷扫描。两条调用边都进入结果，`./audit` 保留为延后处理的导入。

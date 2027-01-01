@@ -87,12 +87,17 @@ func (d *CalleeDemand) Imports(ctx context.Context, g *ir.Graph, caller ir.Ref, 
 	return module.ForwardImports(ctx, f, demand)
 }
 
+// FollowImport propagates closure in both directions of call analysis.
+// Ordinary caller candidates use the reverse index for reachability.
 // +spec=A cycle can use a different declaration in the entry document.
 // Widen to at least AllExports without losing a transitive closure.
 // +link=component://docs/scheduler.md#按声明查找直接调用
-func (d *CalleeDemand) Follow(g *ir.Graph, site ir.ImportID, path string, imports ir.ImportDemand) bool {
+func FollowImport(g *ir.Graph, callees *CalleeDemand, site ir.ImportID, path string, imports ir.ImportDemand) bool {
 	demand := imports[site.Ordinal]
-	if path == d.root || site.Path == path {
+	if callees == nil {
+		return demand.Kind == ir.DependencyClosure && g.Require(path, demand)
+	}
+	if path == callees.root || site.Path == path {
 		demand.Merge(ir.Demand{Kind: ir.AllExports})
 	}
 	return g.Require(path, demand)

@@ -23,10 +23,21 @@ func CallerDemand(g *ir.Graph, subject ir.Ref) ir.CallerDemand {
 	return demand
 }
 
+// RequireCallback retains the dependencies that may invoke an imported
+// function value. Module-wide searches already follow every import.
+// +link=component://docs/scheduler.md#按导出名追踪
+func RequireCallback(g *ir.Graph, target ir.CallerDemand, path string) bool {
+	return len(target.Exports) > 0 && g.Require(path, ir.Demand{Kind: ir.DependencyClosure})
+}
+
 // CallerImports only drives eager forward discovery. The reverse index
 // independently visits every import, including renamed re-export chains.
 // +link=component://docs/scheduler.md#反向查找调用者
-func CallerImports(f ir.Facts, target ir.CallerDemand) ir.ImportDemand {
+func CallerImports(g *ir.Graph, path string, target ir.CallerDemand) ir.ImportDemand {
+	f := g.Files[path]
+	if g.Demand(path).Kind == ir.DependencyClosure {
+		return f.DemandImports(ir.DependencyClosure)
+	}
 	if len(target.Exports) == 0 || len(f.Imports) == 0 || !f.HasStaticBindings() {
 		return f.DemandImports(ir.AllExports)
 	}
