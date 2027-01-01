@@ -9,5 +9,6 @@ basis = "callable_argument"
 
 [[callers]]
 target = "lib.ts#save"
+deferredImports = []
 reads = ["lib.ts", "helper.ts", "run.ts"]
 documents = ["helper.ts", "lib.ts", "run.ts"]

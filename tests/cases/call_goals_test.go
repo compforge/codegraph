@@ -51,7 +51,19 @@ func (want calleeSpec) checkReport(t *testing.T, r analysis.Report) {
 			t.Errorf("gaps for %s: %v, want %v", want.Source, got, want.Gaps)
 		}
 	}
-	deferred, missing := want.DeferredImports, want.MissingImports
+	checkImports(t, r, want.DeferredImports, want.MissingImports)
+}
+
+func (want callerSpec) checkReport(t *testing.T, r analysis.Report) {
+	t.Helper()
+	if !slices.Equal(r.Documents, want.Documents) {
+		t.Errorf("compiled %v, want %v", r.Documents, want.Documents)
+	}
+	checkImports(t, r, want.DeferredImports, want.MissingImports)
+}
+
+func checkImports(t *testing.T, r analysis.Report, deferred, missing []string) {
+	t.Helper()
 	if deferred != nil || missing != nil {
 		var skipped, absent []string
 		for _, d := range r.Remarks.Analysis {
