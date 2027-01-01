@@ -21,7 +21,8 @@ type evaluator struct {
 	schedule     *scheduler.Schedule
 	batches      batchPlan
 	callers      *callerSearch
-	demand       ir.ImportDemand
+	calleeDemand ir.ImportDemand
+	callerDemand ir.CallerDemand
 	root         analysis.Root
 	subject      ir.Ref
 	dependencies *frontend.Dependencies
@@ -219,8 +220,10 @@ func (e *evaluator) stage(ctx context.Context, names []string) error {
 			return err
 		}
 		e.subject = subject
-		if e.schedule.PrioritizeCallees() {
-			e.demand, err = pipeline.CalleeImports(ctx, b.sources, subject)
+		if e.schedule.NeedsIndex() {
+			e.callerDemand = pipeline.CallerDemand(b.sources, subject)
+		} else if e.schedule.PrioritizeCallees() {
+			e.calleeDemand, err = pipeline.CalleeImports(ctx, b.sources, subject)
 			if err != nil {
 				return err
 			}

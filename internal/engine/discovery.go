@@ -4,6 +4,7 @@ import (
 	"context"
 	"path"
 
+	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/scheduler"
@@ -42,8 +43,11 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 	if e.dependencies == nil {
 		return nil
 	}
+	return e.discoverImports(ctx, e.dependencies.Revisit(added))
+}
+
+func (e *evaluator) discoverImports(ctx context.Context, paths []string) error {
 	files := e.batch.sources.Files
-	paths := e.dependencies.Revisit(added)
 	for len(paths) > 0 {
 		name := paths[0]
 		paths = paths[1:]
@@ -56,8 +60,10 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 		}
 		owner := e.batch.resolution.Owner(name).Root
 		var demand ir.ImportDemand
-		if name == e.subject.Path {
-			demand = e.demand
+		if e.schedule.NeedsIndex() {
+			demand = pipeline.CallerImports(f, e.callerDemand)
+		} else if name == e.subject.Path {
+			demand = e.calleeDemand
 		}
 		if err := e.dependencies.Visit(ctx, f, demand, func(dep frontend.Dependency) {
 			p := scheduler.Proposal{
@@ -66,8 +72,8 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 			}
 			// A back edge can consume a different export of the root.
 			// Revisit its facts once with all imports enabled.
-			if dep.Import.Path != "" && e.demand != nil && dep.Path == e.subject.Path {
-				e.demand = nil
+			if dep.Import.Path != "" && e.calleeDemand != nil && dep.Path == e.subject.Path {
+				e.calleeDemand = nil
 				paths = append(paths, dep.Path)
 			}
 			e.schedule.Propose(p)

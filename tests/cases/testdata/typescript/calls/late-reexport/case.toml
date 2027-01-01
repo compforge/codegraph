@@ -9,11 +9,11 @@ targets = ["lib.ts#save"]
 [[relations]]
 source = "agent.ts#start"
 kind = "calls"
-expression = "run()"
-targets = ["app.ts#run"]
+expression = "send()"
+targets = ["lib.ts#save"]
 
 [[callers]]
 target = "lib.ts#save"
-# The bridge connects app to save. The scan retains agent until app reveals its caller.
+# The bridge connects app to save. The scan retains agent until app exposes the same binding as send.
 reads = ["lib.ts", "agent.ts", "app.ts", "bridge.ts", "unused.ts"]
 documents = ["agent.ts", "app.ts", "bridge.ts", "lib.ts"]
