@@ -22,7 +22,6 @@ func TestEvidenceDetachedAcrossAccessAndQuery(t *testing.T) {
 	nodes := map[string]pkg.Node{"a": {ID: "a", Kind: pkg.Function, Name: "entry", Location: &loc}, "b": {ID: "b", Kind: pkg.Function, Name: "target", Location: &loc}}
 	relations := map[string]pkg.Relation{"r": {ID: "r", Source: "a", Target: "b", Kind: pkg.Calls, Confidence: pkg.Exact, Evidence: []pkg.Evidence{{Basis: "call", Confidence: pkg.Exact}}, Location: loc}}
 	g := newGraphFixture(nodes, relations, analysis.GraphReport{Snapshot: "proofs"}, graphstore.Limits{Rows: 100, Bytes: 1 << 20, Hops: 8}, time.Second)
-	var err error
 	var original pkg.Relation
 	for _, r := range g.Relations() {
 		if r.Kind == pkg.Calls {
@@ -34,10 +33,6 @@ func TestEvidenceDetachedAcrossAccessAndQuery(t *testing.T) {
 	proofLocation := original.Location
 	original.Evidence[0].Location = &proofLocation
 	g.relations[original.ID] = fixtureEdge(original)
-	g.store, err = g.materialize(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
 	mutate := func(r pkg.Relation) { r.Evidence[0].Basis = "mutated"; r.Evidence[0].Location.Path = "mutated" }
 	for _, get := range []func() []pkg.Relation{g.Relations, func() []pkg.Relation { return g.RelationsFrom(original.Source) }, func() []pkg.Relation { return g.RelationsTo(original.Target) }} {
 		for _, r := range get() {
@@ -89,12 +84,12 @@ func TestSnapshotLazyQueryIndex(t *testing.T) {
 	g.SymbolIDs()
 	g.DocumentDependencies()
 	g.DirectoryDependencies()
-	if len(g.Nodes()) != 1 || len(g.Find("a.go", pkg.Function, "A")) != 1 || g.store != nil {
-		t.Fatal("typed navigation allocated query storage")
+	if len(g.Nodes()) != 1 || len(g.Find("a.go", pkg.Function, "A")) != 1 || g.cypherIndex != nil {
+		t.Fatal("typed navigation built the query index")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := g.Query(ctx, "MATCH (n) RETURN n", nil); !errors.Is(err, context.Canceled) || g.store != nil {
+	if _, err := g.Query(ctx, "MATCH (n) RETURN n", nil); !errors.Is(err, context.Canceled) || g.cypherIndex != nil {
 		t.Fatal("canceled query published an index", err)
 	}
 	var wg sync.WaitGroup
@@ -107,7 +102,7 @@ func TestSnapshotLazyQueryIndex(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if g.store == nil {
+	if g.cypherIndex == nil {
 		t.Fatal("successful query did not retain its index")
 	}
 }
@@ -168,7 +163,7 @@ func TestPublicationStorage(t *testing.T) {
 	if g.relations["call"] != out.Relations["call"] || len(g.relations) != 1 || len(g.Relations()) != 3 {
 		t.Fatal("expected one stored edge and two derived placements")
 	}
-	if g.levels.relationLevel(g.relations["call"].Relation("call")) != "symbol" || len(g.SymbolIDs()) != 2 || len(g.DocumentDependencies()) != 0 || len(g.DirectoryDependencies()) != 0 || g.store != nil {
-		t.Fatal("native views must classify calls without building Cypher storage")
+	if g.levels.relationLevel(g.relations["call"].Relation("call")) != "symbol" || len(g.SymbolIDs()) != 2 || len(g.DocumentDependencies()) != 0 || len(g.DirectoryDependencies()) != 0 || g.cypherIndex != nil {
+		t.Fatal("native views must classify calls without building a Cypher index")
 	}
 }

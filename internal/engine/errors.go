@@ -16,6 +16,8 @@ var (
 	ErrBuildBudget = pkg.ErrBuildBudget
 	// ErrQueryBudget indicates an exhausted query limit.
 	ErrQueryBudget = graphstore.ErrBudget
+	// ErrUnsupportedQuery indicates a plan outside the supported read-only subset.
+	ErrUnsupportedQuery = graphstore.ErrUnsupportedQuery
 	// ErrReadOnly indicates a query that attempts a disallowed operation.
 	ErrReadOnly = graphstore.ErrReadOnly
 )

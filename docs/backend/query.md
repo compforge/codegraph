@@ -16,7 +16,7 @@
 它们直接遍历发布索引，按 ID 排序并返回独立副本，和 `Nodes()`、`Relations()` 一样受构图规模约束。
 依赖关系的 `SourceRelationIDs` 可用于回查证据。只需要这些结果时无需创建 Cypher 索引。
 
-过滤、路径和属性查询使用 `g.Query(ctx, cypher, params)`。首次调用时构建 Cypher 索引，
+过滤、路径和属性查询使用 `g.Query(ctx, cypher, params)`。首次调用时按发布图建立双向邻接索引，
 结果行数、字节数和超时由查询预算控制。调用方按以下顺序把业务问题映射到查询。
 
 1. **选层级**。需要连续调用链时选 Symbol，关注文件或目录之间是否可达时选 Document 或 Directory。
@@ -296,9 +296,15 @@ RETURN s, f
 
 ## 查询关系与证据
 
-Query 首次调用时建立索引，接受参数化、只读 Cypher，返回 Node、Relation、Path 或普通 Go 值。
-索引建立失败或取消可重试，已经发布的类型化图仍可用。
-不允许写操作和过程调用；变长路径必须有明确上限。例如查询两跳以内、每条边都有 exact 证据的调用路径：
+Query 接受参数化的只读 Cypher，返回 Node、Relation、Path 或普通 Go 值。
+[只读图接口](../../internal/backend/graph/reader.go) 直接读取 Semantic Graph 的公开投影。
+索引只保存快照内的编号、关系引用和邻接信息，属性按查询需求从发布数据读取。
+索引建立失败或取消后可以重试，原生查询仍然可用。
+
+支持单条 MATCH 路径、关联的 OPTIONAL MATCH、WHERE、WITH、分组聚合、排序和分页。
+路径可以包含多个定长跳，或一个有明确上限的变长段。每条路径可以重复经过节点，同一条关系最多经过一次。
+混合定长和变长段、子查询等未支持的执行计划返回 `ErrUnsupportedQuery`，写操作和过程调用返回 `ErrReadOnly`。
+下面的查询只保留两跳以内、每条边都有 exact 证据的调用路径。
 
 ```cypher
 MATCH p = (a {id: $nodeID})-[:calls*1..2]->(target)
@@ -310,7 +316,7 @@ RETURN target, p, [r IN relationships(p) | r.line] AS lines
 Path 的节点顺序表示遍历方向，关系保留存储方向。返回值与底层图隔离，可以由调用方独立使用。
 普通值包括 string、int64、float64、bool、null、list 和 map，其他 Cypher 专有值返回错误。
 
-图存储采用有向多重图，按独立 edge handle 保存每次关系发生；公开查询只读，
+每条关系都有独立的快照内编号，端点相同的关系也能区分。
 节点、关系与路径还原为 CodeGraph 领域值并返回独立副本。Documentation、Marker 与 Evidence
 同时提供可过滤属性和完整结构投影，由往返契约验证一致性。
 查询预算限制时间、路径深度和结果规模，LIMIT 不能独自限制遍历工作量；预算失败返回 error，

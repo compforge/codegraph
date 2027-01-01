@@ -21,7 +21,7 @@ require (
 	github.com/klauspost/cpuid/v2 v2.2.10 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
 	github.com/petar-dambovaliev/aho-corasick v0.0.0-20250424160509-463d218d4745 // indirect
-	github.com/qiankunli/GoGraph v0.0.0-20270101091515-c6565fc11fe3 // indirect
+	github.com/qiankunli/GoGraph v0.0.0-20270101094228-13c082d3ca29 // indirect
 	github.com/tamnd/gopy v0.12.4-0.20260629130131-9a4bf6029a50 // indirect
 	github.com/yackey-labs/gripgrep v0.17.0 // indirect
 	github.com/zeebo/xxh3 v1.1.0 // indirect
