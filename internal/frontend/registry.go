@@ -19,7 +19,7 @@ type registration struct {
 
 // Only immutable definitions are shared across snapshots.
 var registrations = []registration{
-	{"go", adapters.Adapter{Extractor: golang.Extract, Organizer: golang.Organize, Prepare: golang.Prepare, Describe: golang.Describe, Pipeline: golang.Pipeline}},
+	{"go", adapters.Adapter{Extractor: golang.Extract, Organizer: golang.Organize, PackageImports: golang.PackageImports, Prepare: golang.Prepare, Describe: golang.Describe, Pipeline: golang.Pipeline}},
 	{"python", adapters.Adapter{Extractor: python.Extract, Organizer: python.Organize, Prepare: python.Prepare, Describe: python.Describe, Pipeline: sync.OnceValue(python.Pipeline)}},
 	{"javascript", adapters.Adapter{Extractor: ecmascript.Extract, Describe: ecmascript.Describe, CompileAs: "typescript"}},
 	{"typescript", adapters.Adapter{Extractor: ecmascript.Extract, Prepare: ecmascript.Prepare, Describe: ecmascript.Describe, Pipeline: sync.OnceValue(ecmascript.Pipeline)}},

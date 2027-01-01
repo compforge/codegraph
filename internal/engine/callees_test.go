@@ -451,3 +451,45 @@ func TestCalleeDemandJoin(t *testing.T) {
 		})
 	}
 }
+
+// +case=The callback provider and initialization imports survive package
+// filtering. A second explicit root restores ordinary dependency discovery.
+// +link=component://docs/frontend/go.md#声明与组织
+func TestSessionGoCalleePackage(t *testing.T) {
+	const root = "package app\nfunc invoke(fn func()) { fn() }"
+	files := map[string]string{
+		"go.mod":    "module example.org/app\n",
+		"invoke.go": root,
+		"provide.go": `package app
+import (
+    cb "example.org/app/callback"
+    setup "example.org/app/setup"
+    side "example.org/app/side"
+    extra "example.org/app/extra"
+)
+var value = setup.New()
+func init() { side.Start() }
+func Provide() { invoke(cb.Save) }
+func Other() { extra.Notify() }
+`,
+		"callback/cb.go":  "package callback\nfunc Save(){}",
+		"setup/new.go":    "package setup\nfunc New() int {return 1}",
+		"side/start.go":   "package side\nfunc Start(){}",
+		"extra/notify.go": "package extra\nfunc Notify(){}",
+	}
+	s, src := dependencySession(t, files, nil, Options{Level: analysis.O2})
+	req := analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("invoke.go", strings.Index(root, "invoke"))}}
+	g, r, err := s.Analyze(t.Context(), req)
+	if err != nil || r.Status != analysis.Complete || !slices.Equal(r.Documents, []string{"callback/cb.go", "go.mod", "invoke.go", "provide.go", "setup/new.go", "side/start.go"}) || slices.Contains(src.reads, "extra/notify.go") {
+		t.Fatalf("reads=%v docs=%v err=%v", src.reads, r.Documents, err)
+	}
+	calls := g.RelationsFrom(r.SubjectID, pkg.Calls)
+	if len(calls) != 1 {
+		t.Fatalf("callback not resolved: %+v", calls)
+	}
+	req.Roots = append(req.Roots, analysis.DocumentRoot("provide.go"))
+	full, report, err := s.Analyze(t.Context(), req)
+	if err != nil || !slices.Contains(report.Documents, "extra/notify.go") || !reflect.DeepEqual(calls, full.RelationsFrom(report.SubjectID, pkg.Calls)) {
+		t.Fatalf("calls=%v docs=%v err=%v", calls, report.Documents, err)
+	}
+}
