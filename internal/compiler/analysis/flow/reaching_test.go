@@ -254,9 +254,9 @@ func TestDefinitionLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	var visited []string
-	pass := DefinitionPass{Refine: func(_ context.Context, g *ir.Graph, path string, blocks []ir.BasicBlock) error {
+	pass := DefinitionPass{Refine: func(_ context.Context, g *ir.Graph, path string, cfg ir.ControlFlow) error {
 		visited = append(visited, path)
-		if len(blocks) != 2 || len(g.Preparation.GuardFlows) != 0 {
+		if len(cfg.Blocks) != 2 || len(g.Preparation.GuardFlows) != 0 {
 			t.Fatal("expected only this document's blocks")
 		}
 		if len(visited) == 1 {

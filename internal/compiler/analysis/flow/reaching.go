@@ -14,9 +14,10 @@ type definitionState map[ir.FlowVariable]ir.DefinitionSet
 // call effects and refine the resulting accesses before solving.
 type DefinitionPass struct {
 	Effect CallEffect
-	// Refinement must depend only on this document and the lowered blocks.
+	// Refinement may filter accesses within each independent CFG body.
+	// It must depend only on this document and the lowered graph.
 	// Cross-document effects enter through Effect.
-	Refine func(context.Context, *ir.Graph, string, []ir.BasicBlock) error
+	Refine func(context.Context, *ir.Graph, string, ir.ControlFlow) error
 }
 
 func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
@@ -97,7 +98,7 @@ func (f *documentFlow) Analyze(ctx context.Context) error {
 		return err
 	}
 	if refine := f.pass.Refine; refine != nil {
-		if err := refine(ctx, f.graph, f.path, cfg.Blocks); err != nil {
+		if err := refine(ctx, f.graph, f.path, cfg); err != nil {
 			return err
 		}
 	}

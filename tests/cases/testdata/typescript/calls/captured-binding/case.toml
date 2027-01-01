@@ -11,3 +11,21 @@ source = "app/main.ts#reassigned.later"
 kind = "calls"
 expression = "item.save()"
 targets = []
+
+[[relations]]
+source = "app/main.ts#shared.first"
+kind = "calls"
+expression = "item.save()"
+targets = []
+
+[[relations]]
+source = "app/main.ts#shared.second"
+kind = "calls"
+expression = "item.save()"
+targets = []
+
+[[relations]]
+source = "app/main.ts#shared.final"
+kind = "calls"
+expression = "item.save()"
+targets = ["model/item.ts#Item.save", "model/item.ts#Other.save"]

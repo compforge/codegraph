@@ -13,6 +13,7 @@ import (
 // control flow, including when the file has several independent entries.
 type FlowGraph struct {
 	blocks    []BasicBlock
+	first     int
 	offsets   []int
 	positions []flowPosition
 }
@@ -37,10 +38,16 @@ var (
 
 func NewFlowGraph(blocks []BasicBlock) *FlowGraph { return &FlowGraph{blocks: blocks} }
 
+// BodyGraph restricts traversal and index construction to one independent
+// entry while preserving the original block numbers on both ends of an edge.
+func (f *ControlFlow) BodyGraph(i int) *FlowGraph {
+	return &FlowGraph{blocks: f.Body(i), first: f.Entries[i]}
+}
+
 func (g *FlowGraph) Nodes() iter.Seq[int] {
 	return func(yield func(int) bool) {
 		for i := range g.blocks {
-			if !yield(i) {
+			if !yield(g.first + i) {
 				return
 			}
 		}
@@ -49,10 +56,10 @@ func (g *FlowGraph) Nodes() iter.Seq[int] {
 
 func (g *FlowGraph) Outgoing(from int) iter.Seq[ControlEdge] {
 	return func(yield func(ControlEdge) bool) {
-		if from < 0 || from >= len(g.blocks) {
+		if from < g.first || from-g.first >= len(g.blocks) {
 			return
 		}
-		for _, edge := range g.blocks[from].Successors {
+		for _, edge := range g.blocks[from-g.first].Successors {
 			if !yield(ControlEdge{from, edge}) {
 				return
 			}
@@ -64,12 +71,13 @@ func (g *FlowGraph) Outgoing(from int) iter.Seq[ControlEdge] {
 // prepare the index once with Analyze.
 func (g *FlowGraph) Incoming(to int) iter.Seq[ControlEdge] {
 	return func(yield func(ControlEdge) bool) {
-		if to < 0 || to >= len(g.blocks) {
+		if to < g.first || to-g.first >= len(g.blocks) {
 			return
 		}
 		if g.offsets != nil {
-			for _, p := range g.positions[g.offsets[to]:g.offsets[to+1]] {
-				if !yield(ControlEdge{p.from, g.blocks[p.from].Successors[p.slot]}) {
+			row := to - g.first
+			for _, p := range g.positions[g.offsets[row]:g.offsets[row+1]] {
+				if !yield(ControlEdge{g.first + p.from, g.blocks[p.from].Successors[p.slot]}) {
 					return
 				}
 			}
@@ -77,7 +85,7 @@ func (g *FlowGraph) Incoming(to int) iter.Seq[ControlEdge] {
 		}
 		for from := range g.blocks {
 			for _, edge := range g.blocks[from].Successors {
-				if edge.To == to && !yield(ControlEdge{from, edge}) {
+				if edge.To == to && !yield(ControlEdge{g.first + from, edge}) {
 					return
 				}
 			}
@@ -99,10 +107,10 @@ func (g *FlowGraph) Analyze(ctx context.Context) error {
 			return err
 		}
 		for _, edge := range g.blocks[i].Successors {
-			if edge.To < 0 || edge.To >= len(g.blocks) {
-				return fmt.Errorf("control flow from block %d references unknown block %d", i, edge.To)
+			if edge.To < g.first || edge.To-g.first >= len(g.blocks) {
+				return fmt.Errorf("control flow from block %d references unknown block %d", g.first+i, edge.To)
 			}
-			offsets[edge.To]++
+			offsets[edge.To-g.first]++
 		}
 	}
 	for i := 1; i < len(offsets); i++ {
@@ -117,7 +125,7 @@ func (g *FlowGraph) Analyze(ctx context.Context) error {
 		}
 		row := g.blocks[from].Successors
 		for slot := len(row) - 1; slot >= 0; slot-- {
-			to := row[slot].To
+			to := row[slot].To - g.first
 			offsets[to]--
 			positions[offsets[to]] = flowPosition{from, slot}
 		}

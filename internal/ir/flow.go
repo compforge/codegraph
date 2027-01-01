@@ -52,16 +52,21 @@ type Guard struct {
 	InstanceTest
 }
 
+// Body borrows the blocks of entry i. Successors retain document-wide numbers.
+func (f *ControlFlow) Body(i int) []BasicBlock {
+	end := len(f.Blocks)
+	if i+1 < len(f.Entries) {
+		end = f.Entries[i+1]
+	}
+	return f.Blocks[f.Entries[i]:end:end]
+}
+
 // GuardedEntries selects whole bodies after demand pruning. An unguarded
 // predecessor inside a selected body must still participate in the join.
 func (f *ControlFlow) GuardedEntries() []int {
 	var entries []int
 	for i, start := range f.Entries {
-		end := len(f.Blocks)
-		if i+1 < len(f.Entries) {
-			end = f.Entries[i+1]
-		}
-		if hasGuards(f.Blocks[start:end]) {
+		if hasGuards(f.Body(i)) {
 			entries = append(entries, start)
 		}
 	}
