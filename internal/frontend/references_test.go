@@ -1,0 +1,110 @@
+package frontend
+
+import (
+	"maps"
+	"testing"
+
+	"github.com/compforge/codegraph/internal/ir"
+)
+
+// +case=A shorter route discovered after a cycle is already reachable
+// updates its importers. Replaying a completed index yields the same depths.
+// +link=component://docs/scheduler.md#反向查找调用者
+func TestReferenceShortcut(t *testing.T) {
+	files := map[string]ir.Facts{}
+	add := func(name string, imports ...string) {
+		f := ir.Facts{Path: name + ".ts", Language: "typescript"}
+		for _, dep := range imports {
+			f.Imports = append(f.Imports, ir.Import{Path: "./" + dep})
+		}
+		files[f.Path] = f
+	}
+	add("lib")
+	add("a", "lib")
+	add("b", "a")
+	add("bridge", "b", "short", "app")
+	add("app", "bridge")
+	add("short", "lib")
+	app := files["app.ts"]
+	app.Calls = []ir.Call{{Name: "save"}, {Name: "save"}}
+	app.References = []ir.Reference{{Name: "save"}, {Name: "load"}}
+	files[app.Path] = app
+	scope := ir.NewAnalysisScope(files)
+	d := NewDependencies(&scope, ir.AdmittedModules(files), nil)
+	index := NewReferenceIndex("typescript")
+	got := map[string]int{}
+	matches := 0
+	propose := func(c ReferenceCandidate) {
+		if c.ReverseDepth > 0 {
+			got[c.Path] = c.ReverseDepth
+		}
+		if c.CallMatch {
+			matches++
+		}
+	}
+	s, err := index.Search(t.Context(), "lib.ts", "save", propose)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"app.ts", "bridge.ts", "b.ts", "a.ts"} {
+		if err := s.Add(t.Context(), d, files[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got["app.ts"] != 5 || got["bridge.ts"] != 4 {
+		t.Fatal(got)
+	}
+	if err := s.Add(t.Context(), d, files["short.ts"]); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"a.ts": 2, "b.ts": 3, "short.ts": 2, "bridge.ts": 3, "app.ts": 4}
+	if !maps.Equal(got, want) || matches != 1 {
+		t.Fatal(got, matches)
+	}
+	clear(got)
+	matches = 0
+	if _, err := index.Search(t.Context(), "lib.ts", "save", propose); err != nil || !maps.Equal(got, want) || matches != 1 {
+		t.Fatal(got, matches, err)
+	}
+	// The index is shared across subjects, but distance and call spelling are not.
+	clear(got)
+	matches = 0
+	if _, err := index.Search(t.Context(), "bridge.ts", "load", propose); err != nil || got["app.ts"] != 2 || matches != 0 {
+		t.Fatal(got, matches, err)
+	}
+}
+
+// +case=Go siblings share the package distance even when scanned before
+// the file that imports the target. Every importer remains a candidate.
+// +link=component://docs/scheduler.md#反向查找调用者
+func TestReferencePackageDepth(t *testing.T) {
+	scope := ir.NewAnalysisScope(nil)
+	scope.Resolution = scope.Resolution.WithGoModule("example.org/demo")
+	d := NewDependencies(&scope, nil, nil)
+	index := NewReferenceIndex("go")
+	got := map[string]int{}
+	propose := func(c ReferenceCandidate) { got[c.Path] = c.ReverseDepth }
+	s, err := index.Search(t.Context(), "lib/api.go", "Save", propose)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []ir.Facts{
+		{Path: "lib/other.go"},
+		{Path: "app/run.go", Imports: []ir.Import{{Path: "example.org/demo/service"}}},
+		{Path: "service/sibling.go"},
+		{Path: "service/user.go", Imports: []ir.Import{{Path: "example.org/demo/lib"}}},
+		{Path: "service/more.go", Imports: []ir.Import{{Path: "example.org/demo/lib"}}},
+	} {
+		if err := s.Add(t.Context(), d, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]int{"lib/other.go": 1, "service/sibling.go": 2, "service/user.go": 2, "service/more.go": 2, "app/run.go": 3}
+	if !maps.Equal(got, want) {
+		t.Fatal(got)
+	}
+	clear(got)
+	if _, err := index.Search(t.Context(), "lib/api.go", "Save", propose); err != nil || !maps.Equal(got, want) {
+		t.Fatal(got, err)
+	}
+}

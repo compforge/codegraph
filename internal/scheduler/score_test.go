@@ -60,7 +60,7 @@ func TestRankReverseImports(t *testing.T) {
 	q := newQueue(nil, func(string) bool { return true })
 	q.Propose(Proposal{Path: "a", Local: true})
 	q.Propose(Proposal{Path: "z"})
-	q.Propose(Proposal{Path: "z", Dependent: true})
+	q.Propose(Proposal{Path: "z", ReverseDepth: 2})
 	q.Propose(Proposal{Path: "config", Manifest: true})
 	q.rank()
 	if got := q.Pending(); !slices.Equal(got, []string{"config", "z", "a"}) {
@@ -115,6 +115,34 @@ func TestCalleeAfterManifest(t *testing.T) {
 	q.Propose(Proposal{Path: "store/save.go", Import: site})
 	q.Propose(Proposal{Path: "store/types.go", Import: site})
 	if got := q.reserve(3); !slices.Equal(got, []string{"store/save.go", "store/types.go"}) {
+		t.Fatal(got)
+	}
+}
+
+// +case=Only tied candidates use call spelling and then shortest import
+// distance. Later shortcuts never move a reserved path or erase a match.
+// +link=component://docs/scheduler.md#反向查找调用者
+func TestCallerTieBreaks(t *testing.T) {
+	q := newQueue([]string{"root"}, func(string) bool { return true })
+	q.Propose(Proposal{Path: "a", ReverseDepth: 3})
+	q.Propose(Proposal{Path: "b", ReverseDepth: 2})
+	q.Propose(Proposal{Path: "c", ReverseDepth: 4, CallMatch: true})
+	q.Propose(Proposal{Path: "d", ReverseDepth: 5, Local: true})
+	q.Propose(Proposal{Path: "e", CallMatch: true})
+	q.Propose(Proposal{Path: "e", ReverseDepth: 5})
+	q.rank()
+	if got := q.Pending(); !slices.Equal(got, []string{"root", "d", "c", "e", "b", "a"}) {
+		t.Fatal(got)
+	}
+	q.reserve(3)
+	q.Propose(Proposal{Path: "e", ReverseDepth: 2})
+	q.Propose(Proposal{Path: "e", ReverseDepth: 6})
+	q.Propose(Proposal{Path: "a", ReverseDepth: 1, CallMatch: true})
+	q.rank()
+	if got := q.Pending(); !slices.Equal(got, []string{"root", "d", "c", "a", "e", "b"}) {
+		t.Fatal(got)
+	}
+	if got := q.candidates["e"].reverseDepth; got != 2 {
 		t.Fatal(got)
 	}
 }

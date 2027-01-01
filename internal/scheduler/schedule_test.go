@@ -64,7 +64,7 @@ func TestScanUsesCommittedImportSites(t *testing.T) {
 	s.Observe(ImportGaps{Modules: slices.Values([]ir.ImportID{z.Import})})
 	s.Commit()
 	s.Propose(z)
-	s.Propose(Proposal{Path: "a", Dependent: true, Local: true})
+	s.Propose(Proposal{Path: "a", ReverseDepth: 2, Local: true})
 	s.Scanned()
 	if got := s.Pending(); !slices.Equal(got, []string{"z", "a"}) {
 		t.Fatalf("rank after scan = %v", got)

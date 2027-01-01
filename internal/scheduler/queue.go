@@ -98,7 +98,8 @@ func (q *queue) reserve(limit int) []string {
 type Proposal struct {
 	Path            string
 	Manifest, Local bool
-	Dependent       bool // Reached by following reverse imports or package membership.
+	ReverseDepth    int  // One plus the import distance, zero when unknown.
+	CallMatch       bool // A call uses the requested name.
 	Import          ir.ImportID
 }
 
@@ -120,7 +121,10 @@ func (q *queue) Propose(p Proposal) {
 	}
 	c.manifest = c.manifest || p.Manifest
 	c.local = c.local || p.Local
-	c.dependent = c.dependent || p.Dependent
+	c.callMatch = c.callMatch || p.CallMatch
+	if p.ReverseDepth != 0 && (c.reverseDepth == 0 || p.ReverseDepth < c.reverseDepth) {
+		c.reverseDepth = p.ReverseDepth
+	}
 	if p.Import.Path != "" {
 		if c.imports == nil {
 			c.imports = make(map[ir.ImportID]struct{})

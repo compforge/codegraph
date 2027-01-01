@@ -140,10 +140,11 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 	root := e.subject.Path
 	owner := b.resolution.Owner(root).Root
 	target := b.sources.Nodes[e.subject]
-	search, err := c.index.Search(ctx, root, target.Name, func(name string, dependent bool) {
+	search, err := c.index.Search(ctx, root, target.Name, func(candidate frontend.ReferenceCandidate) {
 		e.schedule.Propose(scheduler.Proposal{
-			Path: name, Manifest: frontend.IsManifest(name), Dependent: dependent,
-			Local: owner != "" && owner == b.resolution.Owner(name).Root,
+			Path: candidate.Path, Manifest: frontend.IsManifest(candidate.Path),
+			ReverseDepth: candidate.ReverseDepth, CallMatch: candidate.CallMatch,
+			Local: owner != "" && owner == b.resolution.Owner(candidate.Path).Root,
 		})
 	})
 	if err != nil {

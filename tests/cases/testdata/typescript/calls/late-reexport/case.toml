@@ -6,7 +6,14 @@ kind = "calls"
 expression = "write()"
 targets = ["lib.ts#save"]
 
+[[relations]]
+source = "agent.ts#start"
+kind = "calls"
+expression = "run()"
+targets = ["app.ts#run"]
+
 [[callers]]
 target = "lib.ts#save"
-reads = ["lib.ts", "app.ts", "bridge.ts", "app.ts", "unused.ts"]
-documents = ["app.ts", "bridge.ts", "lib.ts"]
+# The bridge connects both earlier files. Compile the nearer app before agent.
+reads = ["lib.ts", "agent.ts", "app.ts", "bridge.ts", "app.ts", "unused.ts", "agent.ts"]
+documents = ["agent.ts", "app.ts", "bridge.ts", "lib.ts"]
