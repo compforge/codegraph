@@ -42,7 +42,7 @@ func (e *evaluator) report() analysis.Report {
 	r := analysis.Report{Status: analysis.Failed, Pending: e.schedule.Pending()}
 	r.Snapshot = e.batch.snapshot
 	if c := e.callers; c != nil {
-		r.Unindexed = slices.Clone(c.paths[c.next:])
+		r.Unindexed = c.unindexed()
 	}
 	if e.published.graph != nil {
 		r.GraphReport = e.published.graph.Report()
