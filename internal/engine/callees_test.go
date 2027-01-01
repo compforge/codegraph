@@ -237,6 +237,8 @@ func TestCalleeReexportPriority(t *testing.T) {
 	}{
 		{"named", named, reexport, true},
 		{"namespace", namespace, reexport, true},
+		// The hierarchy pass prepares outgoing rows before discovery.
+		{"namespace with hierarchy", namespace + "; class Base {} class Child extends Base {}", reexport, true},
 		{"local alias", named, "import {persist} from './store'; export {persist as save}", true},
 		{"other name", namespace, "export {persist as commit} from './store'", false},
 		{"cycle", named, "export {save} from './api'; export {persist} from './store'", false},

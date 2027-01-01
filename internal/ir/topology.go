@@ -33,7 +33,7 @@ func (t Topology) incident(ref Ref, incoming bool) iter.Seq[int] {
 	return func(yield func(int) bool) {
 		x := t.index.topology
 		if x != nil && (!incoming || x.in != nil) {
-			walk := traversal{x.nodes, x.out}
+			walk := t.preparedForward()
 			if incoming {
 				walk.rows = x.in
 			}
@@ -123,8 +123,15 @@ func (t Topology) forward(ctx context.Context) (traversal, error) {
 	if err := t.prepare(ctx, false); err != nil {
 		return traversal{}, err
 	}
-	x := t.index.topology
-	return traversal{x.nodes, x.out}, nil
+	return t.preparedForward(), nil
+}
+
+// preparedForward borrows the existing rows without requesting an index.
+func (t Topology) preparedForward() traversal {
+	if x := t.index.topology; x != nil {
+		return traversal{x.nodes, x.out}
+	}
+	return traversal{}
 }
 
 // +spec=Borrow shared incoming rows when available. Otherwise the reverse
