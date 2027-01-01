@@ -25,3 +25,5 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
+
+replace github.com/FlavioCFOliveira/GoGraph => github.com/qiankunli/GoGraph v0.0.0-20261231154609-08f32f4b7776
