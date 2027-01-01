@@ -44,6 +44,7 @@ type Oracle struct {
 	Calls           *int
 	References      *int
 	PropertyTargets *int
+	SymbolPairs     *int
 	CheckShadowing  bool
 }
 
@@ -96,6 +97,9 @@ func Select(root fs.FS, language, prefix string) ([]Case, error) {
 			}
 			if o.References != nil && *o.References < 0 {
 				return nil, fmt.Errorf("%s: invalid oracle references", name)
+			}
+			if o.SymbolPairs != nil && *o.SymbolPairs < 0 {
+				return nil, fmt.Errorf("%s: invalid oracle symbolPairs", name)
 			}
 			if o.PropertyTargets != nil && *o.PropertyTargets < 0 {
 				return nil, fmt.Errorf("%s: invalid oracle propertyTargets", name)

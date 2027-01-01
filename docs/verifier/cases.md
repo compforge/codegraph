@@ -133,6 +133,7 @@ calls = 1
 | `calls` | 必填。独立参照确定的仓内静态调用位置数，可为零。分母变化、错误候选或未审定的遗漏会使对照失败 |
 | `references` | 可选。固定独立参照可评估的仓内引用数，要求每个位置命中目标，且没有错误候选 |
 | `propertyTargets` | 可选。检查属性目标总数、命中数和多余目标，见 [TypeScript 案例](../../tests/cases/testdata/typescript/imports/alias-shadowing/case.toml) |
+| `symbolPairs` | 可选。固定[跨文件符号对](corpus.md#依赖覆盖)的期望数量，每对都须达到 constrained 或更高置信度。见[重载签名归属](../../tests/cases/testdata/typescript/types/signature-owners/case.toml) |
 | `checkShadowing` | 可选。打开后注入另一个 namespace 的同名错误目标，确认评分器能识别误连。案例须有这样的声明对 |
 
 ### 各语言的参照输入
