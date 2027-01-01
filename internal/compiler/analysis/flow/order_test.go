@@ -164,3 +164,30 @@ func TestLoopReversePostorder(t *testing.T) {
 		t.Fatalf("visits %v, want %v, err %v", visits, want, err)
 	}
 }
+
+// +case=A region keeps isolated blocks and parallel edges, excluding exits to the suffix.
+// +link=component://docs/compiler/analysis.md#数据流求解
+func TestBlockRegionReader(t *testing.T) {
+	blocks := []ir.BasicBlock{
+		{Successors: []ir.FlowEdge{{To: 3}, {To: 3}, {To: 5}}},
+		{Successors: []ir.FlowEdge{{To: 2}, {To: 3}}},
+		{Successors: []ir.FlowEdge{{To: 5}}},
+	}
+	region := blockRegion{first: 2, blocks: blocks}
+	if got := slices.Collect(region.Nodes()); !slices.Equal(got, []int{0, 1, 2}) {
+		t.Fatal(got)
+	}
+	if got := slices.Collect(region.Outgoing(0)); !slices.Equal(got, []blockEdge{{0, 1}, {0, 1}}) {
+		t.Fatal(got)
+	}
+	if got := slices.Collect(region.Outgoing(2)); len(got) != 0 {
+		t.Fatal(got)
+	}
+	region.active = []bool{false, true, false}
+	if got := slices.Collect(region.Nodes()); !slices.Equal(got, []int{1}) {
+		t.Fatal(got)
+	}
+	if got := slices.Collect(region.Outgoing(1)); !slices.Equal(got, []blockEdge{{1, 1}}) {
+		t.Fatal(got)
+	}
+}
