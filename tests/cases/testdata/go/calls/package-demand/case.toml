@@ -1,0 +1,27 @@
+description = "A sibling factory supplies the receiver while an unrelated function needs a different import"
+
+[[relations]]
+source = "run.go#Run"
+kind = "calls"
+expression = "factory()"
+targets = ["factory.go#factory"]
+
+[[relations]]
+source = "run.go#Run"
+kind = "calls"
+expression = "factory().Save()"
+targets = ["store/client.go#Client.Save"]
+
+[[relations]]
+source = "client.go#Save"
+kind = "calls"
+expression = "audit.Check()"
+targets = ["audit/check.go#Check"]
+
+[[callees]]
+source = "run.go#Run"
+reads = ["run.go", "go.mod", "client.go", "factory.go", "store/client.go"]
+
+[[callees]]
+source = "client.go#Save"
+reads = ["client.go", "go.mod", "factory.go", "audit/check.go", "run.go"]

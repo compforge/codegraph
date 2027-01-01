@@ -20,8 +20,9 @@ type Capability struct {
 	Organizations, Declarations, SourceItems, References, Relations, Markers, Limitations []string
 }
 type Adapter struct {
-	Extractor Extractor
-	Organizer extension.Organizer
+	Extractor      Extractor
+	Organizer      extension.Organizer
+	PackageImports extension.PackageImports
 	// Configure contributes project metadata even at O0. Prepare runs once
 	// per active unit with the complete snapshot and its owned paths in lexical order.
 	Configure func(*ir.AnalysisScope, []string) []ir.Finding

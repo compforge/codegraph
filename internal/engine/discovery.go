@@ -43,7 +43,15 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 	if e.dependencies == nil {
 		return nil
 	}
-	return e.discoverImports(ctx, e.dependencies.Revisit(added))
+	paths := e.dependencies.Revisit(added)
+	if e.calleeDemand != nil {
+		var err error
+		paths, err = e.calleeDemand.Revisit(ctx, e.batch.sources, e.subject, paths)
+		if err != nil {
+			return err
+		}
+	}
+	return e.discoverImports(ctx, paths)
 }
 
 func (e *evaluator) discoverImports(ctx context.Context, paths []string) error {

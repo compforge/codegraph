@@ -29,6 +29,10 @@ type Unit struct {
 // that require context beyond the individual document.
 type Organizer func(context.Context, *ir.Graph, []string) error
 
+// PackageImports selects imports by original ordinal for a callable in
+// a shared namespace. A missing entry keeps all imports of that file.
+type PackageImports func(context.Context, []ir.Facts, ir.Ref) (map[string]ir.ImportDemand, error)
+
 // Pipeline declares the passes and discovery rules contributed by one language adapter.
 // +spec=The adapter owns local order. Only the shared operations synchronize units.
 // +link=component://docs/compiler/pipeline.md#编译顺序

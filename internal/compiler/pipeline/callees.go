@@ -3,28 +3,82 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"path"
+	"slices"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/module"
+	"github.com/compforge/codegraph/internal/extension"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
 // CalleeDemand is the forward reachability state of one call query.
-// The graph owns source facts. Keep only reached export names here, with
-// nil denoting all exports and an absent path denoting an unseen module.
+// The graph owns source facts. Export demand and package import decisions
+// belong to this request. A nil export set means all exports.
 type CalleeDemand struct {
-	exports map[string]map[string]bool
-	root    string
+	exports        map[string]map[string]bool
+	root           string
+	packageImports map[string]ir.ImportDemand
+	resolvePackage extension.PackageImports
 }
 
-func NewCalleeDemand(roots []string) *CalleeDemand {
+func NewCalleeDemand(roots []string, resolve extension.PackageImports) *CalleeDemand {
 	d := &CalleeDemand{exports: make(map[string]map[string]bool), root: roots[0]}
+	if len(roots) == 1 {
+		d.resolvePackage = resolve
+	}
 	for _, p := range roots[1:] {
 		d.exports[p] = nil
 	}
 	return d
 }
 
+// Revisit rechecks earlier imports when a sibling completes a reference
+// chain. Additional roots require the full dependency closure.
+// +link=component://docs/scheduler.md#按声明查找直接调用
+func (d *CalleeDemand) Revisit(ctx context.Context, g *ir.Graph, caller ir.Ref, paths []string) ([]string, error) {
+	root := g.Files[caller.Path].Namespace
+	if d.resolvePackage == nil || root == nil {
+		return paths, nil
+	}
+	samePackage := func(p string) bool {
+		ns := g.Files[p].Namespace
+		return ns != nil && ns.Root == root.Root
+	}
+	if !slices.ContainsFunc(paths, samePackage) {
+		return paths, nil
+	}
+	var files []ir.Facts
+	for p := range g.Scope.DocumentsIn(path.Dir(caller.Path)) {
+		if samePackage(p) {
+			files = append(files, g.Files[p])
+		}
+	}
+	demands, err := d.resolvePackage(ctx, files, caller)
+	if err != nil {
+		return nil, err
+	}
+	var retry []string
+	for p, previous := range d.packageImports {
+		for i, imp := range previous {
+			if !imp.Required && demands[p].Includes(i) {
+				retry = append(retry, p)
+				break
+			}
+		}
+	}
+	d.packageImports = demands
+	if len(retry) == 0 {
+		return paths, nil
+	}
+	retry = append(retry, paths...)
+	slices.Sort(retry)
+	return slices.Compact(retry), nil
+}
+
 func (d *CalleeDemand) Imports(ctx context.Context, g *ir.Graph, caller ir.Ref, path string) (ir.ImportDemand, error) {
+	if demand, ok := d.packageImports[path]; ok {
+		return demand, nil
+	}
 	f := g.Files[path]
 	names, reached := d.exports[path]
 	if path == d.root && !reached {

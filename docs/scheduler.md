@@ -99,6 +99,16 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
    每个模块只因新名称或首次扩大到全部导出而重新展开，因此循环依赖也能停止。回到入口文件时保留它的全部导入。
    额外的文档根与组件入口同样保留全部导入。需求只在一次请求内有效。
 
+一个包的声明可以分布在多份文档中。单个 `SymbolRoot` 的 `Callees` 查询可以由语言适配器提供
+[`PackageImports`](../internal/extension/pipeline.go) 规则。Compiler 通过 Semantic Graph 的目录和命名空间找到
+已经接纳的同包文档，按原始导入序号记录本次请求的需求。新文档接通之前的引用链时，Compiler 重新检查
+新增依赖的导入方。Scheduler 仍按原有规则选择候选，已读文档无需重新解析。
+
+例如[Go 包示例](../tests/cases/testdata/go/calls/package-demand/)中，`Run` 调用 `factory().Save()`。
+先读到 `client.go` 时，尚无证据要求展开 `store`。读到 `factory.go` 后，`factory` 通过 `open` 返回
+`store.Client`，此时补读 `store/client.go`。同名的包级函数 `Save` 依赖 `audit`，查询它时才需要
+`audit/check.go`。两个查询都保留同包文件。其他声明的依赖可能未加载，详见[调用查询的覆盖范围](analysis.md#按声明查找直接调用)。
+
 [多级别名案例](../tests/cases/testdata/typescript/calls/callee-demand/)的 `submit` 和 `inspect` 共用 `import { write, read }`。
 从 `submit` 出发，`write` 在 `api.ts` 中转发为对 `bridge.ts` 的 `persist` 需求，再到达 `store.ts` 的 `save`。
 `read` 对应的 `query.ts` 不必进入候选。到达有唯一局部可调用声明的模块后，复用入口的连通性分析，
