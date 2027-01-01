@@ -86,6 +86,7 @@ type Analysis struct {
 	// Scan belongs to the source graph only. Forks and checkpoints see
 	// exclusively the documents admitted through AddDocument.
 	Scan                *DocumentScan
+	demands             map[string]Demand
 	source              *Graph // retained until the declaration pass commits
 	pendingDeclarations []string
 	limits              Limits

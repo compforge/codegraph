@@ -11,19 +11,24 @@ import (
 // ImportDemand retains prerequisites and imports connected to a callable.
 func ImportDemand(ctx context.Context, f ir.Facts, target int) (ir.ImportDemand, error) {
 	if f.Lexical == nil || len(f.Imports) == 0 || len(f.Issues) > 0 {
-		return nil, nil
+		return f.DemandImports(ir.AllExports), nil
 	}
-	return selectImports(ctx, f, []int{target}, nil)
+	return selectImports(ctx, f, []int{target}, ir.Demand{Kind: ir.AllExports})
 }
 
 // ForwardImports follows named forwarding items and reuses the caller's
 // local connectivity analysis for explicitly exported functions. Uncertain
 // local identity retains ordinary imports, including callback providers.
 // +link=component://docs/scheduler.md#按声明查找直接调用
-func ForwardImports(ctx context.Context, f ir.Facts, names map[string]bool) (ir.ImportDemand, error) {
-	if len(f.Imports) == 0 || !f.HasStaticBindings() {
-		return nil, nil
+func ForwardImports(ctx context.Context, f ir.Facts, demand ir.Demand) (ir.ImportDemand, error) {
+	switch demand.Kind {
+	case ir.NoDemand, ir.DependencyClosure:
+		return f.DemandImports(demand.Kind), nil
 	}
+	if len(f.Imports) == 0 || !f.HasStaticBindings() {
+		return f.DemandImports(ir.AllExports), nil
+	}
+	names := demand.Names
 	var targets []int
 	matched := map[string]bool{}
 	for _, item := range f.ExportItems {
@@ -34,7 +39,7 @@ func ForwardImports(ctx context.Context, f ir.Facts, names map[string]bool) (ir.
 			continue
 		}
 		if item.TypeOnly || item.Local == "" || matched[item.Name] {
-			return nil, nil
+			return f.DemandImports(ir.AllExports), nil
 		}
 		matched[item.Name] = true
 		local := f.Lexical.Declared(0, item.Local, ir.ValueSpace)
@@ -55,29 +60,32 @@ func ForwardImports(ctx context.Context, f ir.Facts, names map[string]bool) (ir.
 				continue
 			}
 			if b.Form != ir.FormNamed || b.Local == "" || b.Name == "" {
-				return nil, nil
+				return f.DemandImports(ir.AllExports), nil
 			}
 			if names[b.Local] {
 				if b.TypeOnly || matched[b.Local] {
-					return nil, nil
+					return f.DemandImports(ir.AllExports), nil
 				}
 				matched[b.Local] = true
 			}
 		}
 	}
 	if len(matched) != len(names) {
-		return nil, nil
+		return f.DemandImports(ir.AllExports), nil
 	}
-	return selectImports(ctx, f, targets, names)
+	return selectImports(ctx, f, targets, demand)
 }
 
-func selectImports(ctx context.Context, f ir.Facts, targets []int, names map[string]bool) (ir.ImportDemand, error) {
+func selectImports(ctx context.Context, f ir.Facts, targets []int, exports ir.Demand) (ir.ImportDemand, error) {
 	var used map[ir.ImportSite]bool
 	if len(targets) > 0 {
 		var err error
 		used, err = importUses(ctx, f, targets)
-		if err != nil || used == nil {
+		if err != nil {
 			return nil, err
+		}
+		if used == nil {
+			return f.DemandImports(ir.AllExports), nil
 		}
 	}
 	demand := make(ir.ImportDemand, len(f.Imports))
@@ -85,21 +93,25 @@ func selectImports(ctx context.Context, f ir.Facts, targets []int, names map[str
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		demand[i].Required = len(imp.Bindings) == 0
+		if len(imp.Bindings) == 0 {
+			demand[i].Kind = ir.AllExports
+		}
 		for j, b := range imp.Bindings {
 			if b.ReExport {
-				if len(names) > 0 && !b.TypeOnly && !names[b.Local] {
+				if exports.Kind == ir.NamedExports && !b.TypeOnly && !exports.Names[b.Local] {
 					continue
 				}
 			} else if needed, seen := used[ir.ImportSite{Import: i, Binding: j}]; seen && !needed && b.Form != ir.FormWildcard {
 				continue
 			}
-			demand[i].Required = true
 			if b.Form != ir.FormNamed || b.TypeOnly || b.Name == "" || b.Local == "" {
-				demand[i].Names = nil
+				demand[i] = ir.Demand{Kind: ir.AllExports}
 				break
 			}
-			demand[i].Names = append(demand[i].Names, b.Name)
+			if demand[i].Kind == ir.NoDemand {
+				demand[i] = ir.Demand{Kind: ir.NamedExports, Names: make(map[string]bool)}
+			}
+			demand[i].Names[b.Name] = true
 		}
 	}
 	return demand, nil

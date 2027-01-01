@@ -11,7 +11,7 @@ import (
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
-func (c goalCase) checkCalls(ctx context.Context, t *testing.T, goal analysis.Goal, subject string, reads []string, checkReport func(*testing.T, analysis.Report)) {
+func (c goalCase) checkCalls(ctx context.Context, t *testing.T, goal analysis.Goal, subject string, extraRoots, reads []string, checkReport func(*testing.T, analysis.Report)) {
 	direction, edges := "Callees", (*cg.Graph).RelationsFrom
 	if goal == analysis.Callers {
 		direction, edges = "Callers", (*cg.Graph).RelationsTo
@@ -23,7 +23,11 @@ func (c goalCase) checkCalls(ctx context.Context, t *testing.T, goal analysis.Go
 				t.Fatal("expected a declaration name and explicit reads")
 			}
 			root := analysis.SymbolRoot(n.NameLocation.Path, n.NameLocation.StartByte)
-			history, r, gotReads := c.stream(ctx, t, analysis.Request{Goal: goal, Roots: []analysis.Root{root}, InitialBatchSize: size}, n.ID)
+			roots := []analysis.Root{root}
+			for _, path := range extraRoots {
+				roots = append(roots, analysis.DocumentRoot(path))
+			}
+			history, r, gotReads := c.stream(ctx, t, analysis.Request{Goal: goal, Roots: roots, InitialBatchSize: size}, n.ID)
 			if r.SubjectID != n.ID {
 				t.Fatalf("subject=%s want=%s", r.SubjectID, n.ID)
 			}

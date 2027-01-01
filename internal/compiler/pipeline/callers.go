@@ -28,14 +28,16 @@ func CallerDemand(g *ir.Graph, subject ir.Ref) ir.CallerDemand {
 // +link=component://docs/scheduler.md#反向查找调用者
 func CallerImports(f ir.Facts, target ir.CallerDemand) ir.ImportDemand {
 	if len(target.Exports) == 0 || len(f.Imports) == 0 || !f.HasStaticBindings() {
-		return nil
+		return f.DemandImports(ir.AllExports)
 	}
 	demand := make(ir.ImportDemand, len(f.Imports))
 	for i, imp := range f.Imports {
-		demand[i].Required = len(imp.Bindings) == 0
+		if len(imp.Bindings) == 0 {
+			demand[i].Kind = ir.AllExports
+		}
 		for _, b := range imp.Bindings {
 			if b.Form != ir.FormNamed || b.Name == "" || b.Local == target.Name || slices.Contains(target.Exports, b.Name) {
-				demand[i].Required = true
+				demand[i].Kind = ir.AllExports
 				break
 			}
 		}

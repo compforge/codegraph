@@ -157,6 +157,9 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 	if e.schedule.PrioritizeCallees() {
 		adapter := frontend.Lookup(frontend.Detect(e.root.Path()))
 		e.calleeDemand = pipeline.NewCalleeDemand(roots, adapter.PackageImports)
+		for _, path := range roots[1:] {
+			b.sources.Require(path, ir.Demand{Kind: ir.DependencyClosure})
+		}
 	}
 	if e.schedule.NeedsIndex() {
 		search, err := scope.callerSearch(ctx, e.root.Path())

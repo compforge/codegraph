@@ -11,23 +11,18 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// CalleeDemand is the forward reachability state of one call query.
-// The graph owns source facts. Export demand and package import decisions
-// belong to this request. A nil export set means all exports.
+// CalleeDemand derives import requirements from the source graph and
+// retains package-local decisions until the next sibling is admitted.
 type CalleeDemand struct {
-	exports        map[string]map[string]bool
 	root           string
 	packageImports map[string]ir.ImportDemand
 	resolvePackage extension.PackageImports
 }
 
 func NewCalleeDemand(roots []string, resolve extension.PackageImports) *CalleeDemand {
-	d := &CalleeDemand{exports: make(map[string]map[string]bool), root: roots[0]}
+	d := &CalleeDemand{root: roots[0]}
 	if len(roots) == 1 {
 		d.resolvePackage = resolve
-	}
-	for _, p := range roots[1:] {
-		d.exports[p] = nil
 	}
 	return d
 }
@@ -59,8 +54,9 @@ func (d *CalleeDemand) Revisit(ctx context.Context, g *ir.Graph, caller ir.Ref, 
 	}
 	var retry []string
 	for p, previous := range d.packageImports {
-		for i, imp := range previous {
-			if !imp.Required && demands[p].Includes(i) {
+		next, known := demands[p]
+		for i := range previous {
+			if !previous.Includes(i) && (!known || next.Includes(i)) {
 				retry = append(retry, p)
 				break
 			}
@@ -76,39 +72,30 @@ func (d *CalleeDemand) Revisit(ctx context.Context, g *ir.Graph, caller ir.Ref, 
 }
 
 func (d *CalleeDemand) Imports(ctx context.Context, g *ir.Graph, caller ir.Ref, path string) (ir.ImportDemand, error) {
-	if demand, ok := d.packageImports[path]; ok {
-		return demand, nil
-	}
 	f := g.Files[path]
-	names, reached := d.exports[path]
-	if path == d.root && !reached {
-		return module.ImportDemand(ctx, f, caller.Declaration)
+	demand := g.Demand(path)
+	if demand.Kind == ir.NoDemand {
+		if imports, ok := d.packageImports[path]; ok {
+			return imports, nil
+		}
+		if path == d.root {
+			return module.ImportDemand(ctx, f, caller.Declaration)
+		}
+		// Language prerequisites such as package initializers have no import site.
+		demand.Kind = ir.AllExports
 	}
-	return module.ForwardImports(ctx, f, names)
+	return module.ForwardImports(ctx, f, demand)
 }
 
-// Follow joins evidence from every incoming path. A back edge into the
-// original file may consume a different declaration than the selected one.
-// +spec=Reopen a reached document only for new names or a widening to all.
+// +spec=A cycle can use a different declaration in the entry document.
+// Widen to at least AllExports without losing a transitive closure.
 // +link=component://docs/scheduler.md#按声明查找直接调用
-func (d *CalleeDemand) Follow(site ir.ImportID, path string, imports ir.ImportDemand) bool {
-	reached, known := d.exports[path]
-	if known && reached == nil {
-		return false
+func (d *CalleeDemand) Follow(g *ir.Graph, site ir.ImportID, path string, imports ir.ImportDemand) bool {
+	demand := imports[site.Ordinal]
+	if path == d.root || site.Path == path {
+		demand.Merge(ir.Demand{Kind: ir.AllExports})
 	}
-	if path == d.root || site.Path == path || imports == nil || len(imports[site.Ordinal].Names) == 0 {
-		d.exports[path] = nil
-		return known || path == d.root
-	}
-	if !known {
-		reached = map[string]bool{}
-		d.exports[path] = reached
-	}
-	before := len(reached)
-	for _, name := range imports[site.Ordinal].Names {
-		reached[name] = true
-	}
-	return known && before != len(reached)
+	return g.Require(path, demand)
 }
 
 // CallableAt locates a unique declaration before choosing a search direction.

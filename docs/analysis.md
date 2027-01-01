@@ -150,6 +150,7 @@ calls := graph.RelationsFrom(report.SubjectID, codegraph.Calls)
 ```
 
 - 使用 O1 或 O2。第一个根必须是 `SymbolRoot`，可以在它之后用 `DocumentRoot` 或 `ComponentRoot` 补充上下文。请求仍受快照、组件、路径和预算约束。
+  对 `Callees`，追加的文档和组件入口按[静态依赖闭包](scheduler.md#按声明查找直接调用)展开，查询目标仍是首个符号。
 - 查找调用者或被调用者时，若目标文档解析失败，请求返回错误，首批未发布时仍可从报告中读取该文档的诊断。
 - 偏移必须落在唯一可调用声明的名称内。位置无效或发布策略移除了目标时返回错误。
   每次成功发布的 `SubjectID` 都指向该次图上的目标。预算中断时可用最近一次发布的图和 ID 查看部分结果。

@@ -93,11 +93,13 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
    导入筛选只关心集合归属，无需保存局部引用的双向邻接表。
 2. 对每个导入项按词法作用域查找实际绑定。即使多个名称共用一条导入语句，也可以分别判断它们是否被目标声明使用。
    副作用导入、通配导入和缺少使用证据的绑定仍保留。入口缺少词法表、提取有缺口或局部绑定有歧义时，沿用完整的静态导入探索。
-3. [`ir.ImportDemand`](../internal/ir/module_items.go) 按原始导入序号标记需要探索的语句，并记录目标模块中需要的公开名。
-   Frontend 对这些语句执行原有的模块解析。Compiler 沿解析得到的文档路径传播需求，Scheduler 对候选排序。原始 Facts 和导入序号保持不变。
-4. 每条路径第一次可达时记录所需名称。另一条路到达同一模块时取并集。新增名称或扩大到整个模块时，Engine 重新检查已读事实。
-   每个模块只因新名称或首次扩大到全部导出而重新展开，因此循环依赖也能停止。回到入口文件时保留它的全部导入。
-   额外的文档根与组件入口同样保留全部导入。需求只在一次请求内有效。
+3. Compiler 按原始导入序号给出[覆盖需求](ir/README.md#导入完整性)。Frontend 解析路径，Compiler 在 Semantic Graph 上合并到达同一文档的需求，Scheduler 对候选排序。
+4. 已接纳文档的需求增加时，Engine 复用已有事实重新检查导入。循环回到入口时至少需要全部导出。
+   每个文档的公开名与覆盖档位有限，重复到达且需求不变时停止展开。
+
+`SymbolRoot` 之外的文档根和组件入口从 `DependencyClosure` 开始。以[共享模块案例](../tests/cases/testdata/typescript/calls/dependency-closure/)为例，
+单查 `run` 只要求 `lib.ts` 的 `save`，可以跳过 `other` 使用的 `audit.ts`。追加 `entry.ts` 后，即使它也只导入 `save`，
+`lib.ts` 仍要沿所有静态导入补齐依赖，因此会读到 `audit.ts`。
 
 一个包的声明可以分布在多份文档中。单个 `SymbolRoot` 的 `Callees` 查询可以由语言适配器提供
 [`PackageImports`](../internal/extension/pipeline.go) 规则。Compiler 通过 Semantic Graph 的目录和命名空间找到

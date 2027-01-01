@@ -262,7 +262,7 @@ func indexImports(ctx context.Context, d *Dependencies, f ir.Facts, add func(str
 	if len(f.Imports) > 0 && (ecmascript.Adapter{}).Compatible(f.Language) && f.HasStaticBindings() {
 		values = f.NonCallUses()
 	}
-	return d.Visit(ctx, f, nil, func(dep Dependency) {
+	return d.Visit(ctx, f, f.DemandImports(ir.AllExports), func(dep Dependency) {
 		if IsManifest(dep.Path) {
 			return
 		}
