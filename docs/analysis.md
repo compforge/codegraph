@@ -172,7 +172,7 @@ callers := graph.RelationsTo(report.SubjectID, codegraph.Calls)
 ```
 
 - 冷查询默认先发布声明文件，读齐范围内的相关清单，再检查兼容语言的源码。JavaScript 和 TypeScript 共享范围。
-  扫描优先检查可见的[组件入口](#组件入口)，其余源码按路径排序。入口只影响扫描顺序，提早命中后调用方可以取消后续扫描，完整查询仍需覆盖所有候选。
+  调度器结合导入映射、可见的[组件入口](#组件入口)和文本命中安排扫描顺序。提早命中后调用方可以取消后续扫描，完整查询仍需覆盖所有候选。
   [反向索引](scheduler.md#反向查找调用者)筛选出需要求解的候选，Compiler 在候选和依赖中确认调用。
   例如[重导出案例](../tests/cases/testdata/typescript/calls/caller-imports/)读取五个文件，四个进入求解。
   同名的局部调用指向它自己的声明，未使用的文件只参与扫描。

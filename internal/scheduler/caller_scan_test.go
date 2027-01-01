@@ -21,7 +21,7 @@ func TestCallerScan(t *testing.T) {
 		{Document: "z.ts"}:            {Targets: []string{"lib/entry.ts"}, ImportedNames: []string{"save"}},
 		{Document: "lib/entry.ts"}:    {Targets: []string{"y.ts"}},
 	}
-	scan, err := NewCallerScan(t.Context(), paths, "lib/save.ts", "save", imports)
+	scan, err := NewCallerScan(t.Context(), paths, nil, "lib/save.ts", "save", imports)
 	if err != nil {
 		t.Fatal(err)
 	}

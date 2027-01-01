@@ -467,3 +467,36 @@ func TestCallerImportHints(t *testing.T) {
 		t.Fatalf("calls=%v documents=%v", calls, r.Documents)
 	}
 }
+
+// +case=Read ahead only through the first text hit. Unparsed misses stay
+// unindexed even when their bytes have already counted against the budget.
+// +link=component://docs/scheduler.md#反向查找调用者
+func TestCallerSearchWindow(t *testing.T) {
+	files := map[string]string{
+		"a.ts": "import {other} from './z'; export function unrelated(){other()}",
+		"b.ts": "import {other} from './z'; export function unrelated2(){other()}",
+		"c.ts": "import {save} from './z'; export function run(){save()}",
+		"d.ts": "export function later(){}",
+		"z.ts": "export function save(){} export function other(){}",
+	}
+	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("z.ts", strings.Index(files["z.ts"], "save"))}}
+	s, src := dependencySession(t, files, nil, Options{MaxDocuments: 4})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	g, r, err := s.Stream(ctx, req, func(_ *graph.Graph, r analysis.Report) {
+		if len(r.Documents) > 1 {
+			cancel()
+		}
+	})
+	if !errors.Is(err, context.Canceled) || r.Status != analysis.Partial || s.references != nil || !slices.Equal(src.reads, []string{"z.ts", "a.ts", "b.ts", "c.ts"}) || !slices.Equal(r.Documents, []string{"a.ts", "c.ts", "z.ts"}) || !slices.Contains(r.Unindexed, "b.ts") || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 1 {
+		t.Fatalf("reads=%v documents=%v unindexed=%v status=%v error=%v", src.reads, r.Documents, r.Unindexed, r.Status, err)
+	}
+	// A failed lookahead must not erase the earlier candidate, and the
+	// failing path must not be read twice.
+	s, src = dependencySession(t, files, nil, Options{})
+	delete(src.files, "b.ts")
+	_, r, err = s.Analyze(t.Context(), req)
+	if !errors.Is(err, fs.ErrNotExist) || !slices.Equal(r.Documents, []string{"a.ts", "z.ts"}) || !slices.Equal(src.reads, []string{"z.ts", "a.ts", "b.ts"}) || !slices.Contains(r.Unindexed, "b.ts") || s.references != nil {
+		t.Fatalf("failed window reads=%v documents=%v unindexed=%v error=%v", src.reads, r.Documents, r.Unindexed, err)
+	}
+}

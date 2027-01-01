@@ -13,6 +13,6 @@ reads = ["main.go", "go.mod", "store/save.go", "init/init.go", "store/types.go"]
 
 [[callers]]
 target = "store/save.go#Save"
-# The reverse scan sees init before main's blank import makes it a dependency.
-reads = ["store/save.go", "go.mod", "init/init.go", "main.go", "store/types.go", "init/init.go"]
+# The text search buffers init. The blank import in main can reuse those bytes.
+reads = ["store/save.go", "go.mod", "init/init.go", "main.go", "store/types.go"]
 documents = ["go.mod", "init/init.go", "main.go", "store/save.go", "store/types.go"]

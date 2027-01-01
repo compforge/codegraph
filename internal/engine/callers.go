@@ -17,6 +17,11 @@ type callerIndex struct {
 	refs  *frontend.ReferenceIndex
 }
 
+type scanRead struct {
+	doc Document
+	err error
+}
+
 type callerSearch struct {
 	paths     []string
 	scope     *searchScope
@@ -24,6 +29,7 @@ type callerSearch struct {
 	manifests int
 	indexed   int
 	scan      *scheduler.CallerScan
+	preview   map[string]scanRead
 	cached    bool
 	index     *frontend.ReferenceIndex
 	search    *frontend.ReferenceSearch
@@ -100,6 +106,11 @@ func (v *searchScope) scanEntrypoints(ctx context.Context) ([]string, error) {
 // compile them, and may have extra roots outside the indexed language.
 // Charge the union once, including any explicit roots staged after the scan.
 func (e *evaluator) readDocument(ctx context.Context, name string, remaining int64) (Document, error) {
+	if c := e.callers; c != nil {
+		if read, ok := c.preview[name]; ok {
+			return read.doc, read.err
+		}
+	}
 	if e.scanned == nil || e.scanned[name] {
 		return e.session.readDocument(ctx, name, remaining)
 	}
@@ -180,22 +191,19 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	sources := c.paths[c.manifests:]
-	if len(entries) > 0 {
-		sources = slices.Clone(sources)
-		scheduler.OrderDocuments(sources, entries)
-	}
-	c.scan, err = scheduler.NewCallerScan(ctx, sources, root, target.Name, b.resolution.Imports)
+	c.scan, err = scheduler.NewCallerScan(ctx, c.paths[c.manifests:], entries, root, target.Name, b.resolution.Imports)
 	return err
 }
 
-// +spec=Yield on the first new candidate. A call-free module can share
-// its batch with a prioritized importer. Later scans fill the next batch.
+// +spec=After the first new candidate, fill spare slots from buffered
+// sources or follow a prioritized importer of a call-free module.
+// Later scans fill the next batch.
 // +link=component://docs/scheduler.md#反向查找调用者
 func (e *evaluator) indexCallers(ctx context.Context) error {
 	c := e.callers
 	target := max(1, e.batches.size)
-	if c.search == nil {
+	first := c.search == nil
+	if first {
 		target = e.schedule.Len() + 1
 		if err := e.startSearch(ctx); err != nil {
 			return err
@@ -204,6 +212,11 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 		return nil
 	}
 	for c.indexed < len(c.paths) && e.schedule.Len() < target {
+		if first && len(c.preview) == 0 {
+			if err := e.searchSources(ctx); err != nil {
+				return err
+			}
+		}
 		f, err := e.indexNextSource(ctx)
 		if err != nil {
 			return err
@@ -216,6 +229,16 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 			if _, err := e.indexNextSource(ctx); err != nil {
 				return err
 			}
+		}
+	}
+	// A buffered importer can complete a reverse path through the hit.
+	// Fill spare slots without reading ahead or crossing a deferred error.
+	for first && len(c.preview) > 0 && e.schedule.Len() < e.batches.size && !c.scan.HasPriority() {
+		if r, ok := c.preview[c.scan.Next()]; !ok || r.err != nil {
+			break
+		}
+		if _, err := e.indexNextSource(ctx); err != nil {
+			return err
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -231,12 +254,36 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 	return nil
 }
 
+// Keep only the current search window. Stage and indexing share these
+// immutable bytes and the same per-request source budget.
+func (e *evaluator) searchSources(ctx context.Context) error {
+	c := e.callers
+	return c.scan.Search(ctx, func(name string) ([]byte, error) {
+		if e.scanned[name] || len(e.scanned) >= e.batch.opts.MaxDocuments {
+			return nil, nil
+		}
+		doc, err := e.readDocument(ctx, name, e.batch.opts.MaxSourceBytes)
+		if c.preview == nil {
+			c.preview = make(map[string]scanRead)
+		}
+		// Preserve a later read failure in order. Earlier inputs may still
+		// publish an alias before the failing document becomes current.
+		c.preview[name] = scanRead{doc: doc, err: err}
+		if err != nil {
+			return nil, ctx.Err()
+		}
+		return doc.Content, nil
+	})
+}
+
 func (e *evaluator) indexNextSource(ctx context.Context) (ir.Facts, error) {
 	c := e.callers
-	f, err := e.indexDocument(ctx, c.scan.Next())
+	name := c.scan.Next()
+	f, err := e.indexDocument(ctx, name)
 	if err != nil {
 		return ir.Facts{}, err
 	}
+	delete(c.preview, name)
 	c.scan.Commit()
 	c.indexed++
 	return f, nil
