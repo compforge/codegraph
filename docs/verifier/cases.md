@@ -39,9 +39,20 @@ make test TEST_FILES="tests/cases/testdata/typescript/properties/declared-captur
 make test TEST_FILES="tests/semantics/typescript_flow_test.go"
 ```
 
-Go 测试按所属包编译。纯测试文件按顶层测试名运行，RepoCLI 还可通过 `TEST_SYMBOLS` 指定文件中的测试。
-源码、共享辅助函数或无法确认的测试名会回退到所属包。文件列表为空或有无法识别的文件类型时运行完整套件。
-`repocli validate --plan` 可查看实际选中的测试。若计划未包含改动的示例，用 `CASE` 单独验证。
+Go 测试按所属包编译，纯测试文件可以按顶层测试名运行。RepoCLI 通过 `TEST_SYMBOLS` 提供函数名时，
+[测试选择器](../../tests/testfiles/main.go)直接保留命中的 `TestXxx`。命中 helper 时才扫描同目录的
+`*_test.go`，按标识符引用反查到顶层测试。跨文件调用、间接调用和传作回调的引用都参与选择。
+多个入口取并集，使用带首尾锚点的 `-run` 表达式。相同名称可能多选测试。
+
+```sh
+make test TEST_FILES="tests/semantics/helpers_test.go" TEST_SYMBOLS="tests/semantics/helpers_test.go:query"
+```
+
+只有文件路径的混合测试文件、普通源码、失效的符号提示、解析失败、无法追溯到测试的 helper，
+以及涉及 `TestMain`、`init`、包级共享数据或方法的引用，都会保留所属包的完整测试。
+文件列表为空或有无法识别的文件类型时运行完整套件。
+`repocli validate --plan` 可查看输入文件和符号提示，实际的 `-run` 表达式见执行日志。
+若计划未包含改动的示例，用 `CASE` 单独验证。
 
 ## 添加案例
 
