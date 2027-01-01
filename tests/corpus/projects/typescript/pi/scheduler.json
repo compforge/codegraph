@@ -1,0 +1,6 @@
+[
+  {"goal":"callers","path":"packages/schema/src/builders.ts","symbol":"opt"},
+  {"goal":"callers","path":"packages/ai/src/utils/sanitize-unicode.ts","symbol":"sanitizeSurrogates"},
+  {"goal":"callees","path":"packages/telemetry/src/testing/conformance.ts","symbol":"createTelemetryAdapterConformance"},
+  {"goal":"callees","path":"packages/ai/src/providers/all.ts","symbol":"builtinProviders"}
+]

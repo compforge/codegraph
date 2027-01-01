@@ -1,4 +1,4 @@
-.PHONY: measure-resources fmt fix lint test build eval test-cases test-case-oracles test-corpus test-python-corpus setup-typescript-corpus test-typescript-corpus
+.PHONY: measure-resources fmt fix lint test build eval test-cases test-case-oracles test-corpus test-python-corpus setup-typescript-corpus test-typescript-corpus test-scheduler
 
 PYTHON ?= python3
 NODE ?= node
@@ -99,3 +99,7 @@ setup-typescript-corpus:
 
 test-typescript-corpus:
 	$(MAKE) test-corpus CORPUS=doctor,pi
+
+test-scheduler: CORPUS = doctor,pi
+test-scheduler:
+	cd tests/verifier/evaluation && go test -v -run '^TestSchedulerCorpus$$' -count=1 -timeout=20m -node='$(NODE)' -corpus='$(CORPUS)' -report-dir='$(CORPUS_REPORT_DIR)'

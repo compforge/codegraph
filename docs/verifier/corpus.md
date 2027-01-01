@@ -221,6 +221,41 @@ Go 适配器与参照侧共用标准库编译器组件，评分衡量的是图�
 为便于比较使用位置的保留率，`total` 和 `retained` 单独统计 `uses`、`calls`、`reads`、`writes` 和
 `uses_type`，按使用位置、目标声明 ID、关系种类和置信度去重。逐条检查还覆盖继承和覆写等其他直接依赖。
 
+## 按需调度评测
+
+[Scheduler](../scheduler.md) 选择的文档能多快支撑目标调用关系？用固定的
+[Doctor](../../tests/corpus/projects/typescript/doctor/scheduler.json) 和
+[Pi](../../tests/corpus/projects/typescript/pi/scheduler.json) 查询比较策略，见[首次测量](../../tests/corpus/history/typescript/scheduler.md)。
+
+```sh
+make setup-typescript-corpus
+make test-scheduler
+make test-scheduler CORPUS=pi CORPUS_REPORT_DIR=/tmp/pi-scheduler
+```
+
+每个项目的 `scheduler.json` 用路径和函数限定名固定起点。Verifier 在独立 Session 中用同一快照、
+workspace 映射和分析级别执行单批 `All`，从唯一声明取得字节偏移和参照边。
+`Callers` 取指向它的 `Calls`，`Callees` 取从它发出的 `Calls`。同一对符号间的不同调用点分别计数。
+这个对照衡量按需分析能保留多少全量结果。判断两者共同漏掉或误连的调用仍需[独立参照](#依赖覆盖)。
+
+每个查询分别在 O1、O2 下运行，`MaxDocuments` 依次取 8、32 和该项目的文档总数。
+每个预算都新建 Session 执行 `cold`，随后在同一 Session 重复原请求得到 `repeat`。
+文档上限会影响调度决策，因此每档预算都实际执行。受限请求可能只缓存部分提取结果，
+只有完成的反向索引才能复用。
+
+报告写入 `CORPUS_REPORT_DIR/<项目>/scheduler.json`，默认根目录为 `.corpus-results`。
+准备归档、加载源码、计算 workspace 映射和运行 `All` 的工作均在计数范围外。
+
+| 指标 | 口径 |
+|---|---|
+| Documents Read | `reads` 统计本次请求对 `DocumentSource` 的调用次数，`distinct` 按路径去重。反向扫描和随后编译可能重复读取同一文件，缓存命中无需读取 |
+| Documents Compiled | `compiled` 取最终发布的 `Report.Documents` 长度。只为索引读取的文件、未发布的批次和重复求解次数均不计入 |
+| First Edge | `firstEdge` 记录首次发布任一参照边时的三项文档计数。未命中为 `null`，重复查询可能读 0 次就命中 |
+| Coverage@Budget 与 Final Coverage | 每档用最后一次发布中与参照重合的 Relation ID 数 `matched` 除以 `expected`。完整预算给出最终覆盖率。额外边单列为 `extra`，中间已撤回的边不计入 |
+
+`status` 描述请求进度。文档预算耗尽且已有发布时保留 `partial`，即使恰好命中全部参照边也保留该状态。
+查询起点无效、参照为空、完整预算未完成或发生其他执行错误时，评测失败。覆盖差异保留在报告中供对照。
+
 ## 分析级别与增量补料基准
 
 [BenchmarkAnalysisLevels](../../tests/verifier/evaluation/level_benchmark_test.go) 使用固定的 TypeScript 工程。
