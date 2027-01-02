@@ -1,0 +1,28 @@
+description = "Pass a returned function to an imported helper while keeping a separate direct caller filtered"
+
+[[relations]]
+source = "helper.ts#invoke"
+kind = "calls"
+expression = "fn()"
+targets = ["lib.ts#save"]
+basis = "callable_result"
+confidence = "speculative"
+
+[[relations]]
+source = "direct.ts#direct"
+kind = "calls"
+expression = "save()"
+targets = ["lib.ts#save"]
+
+[[relations]]
+source = "direct.ts#direct"
+kind = "calls"
+expression = "audit()"
+targets = ["audit.ts#audit"]
+
+[[callers]]
+target = "lib.ts#save"
+reads = ["lib.ts", "app.ts", "audit.ts", "direct.ts", "helper.ts", "provider.ts"]
+documents = ["app.ts", "direct.ts", "helper.ts", "lib.ts", "provider.ts"]
+deferredImports = ["./audit"]
+missedCalls = 0

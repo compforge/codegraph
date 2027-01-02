@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -33,9 +34,14 @@ func RequireCallback(g *ir.Graph, target ir.CallerDemand, path string) bool {
 // CallerImports only drives eager forward discovery. The reverse index
 // independently visits every import, including renamed re-export chains.
 // +link=component://docs/scheduler.md#反向查找调用者
-func CallerImports(g *ir.Graph, path string, target ir.CallerDemand) ir.ImportDemand {
+func CallerImports(ctx context.Context, g *ir.Graph, path string, target ir.CallerDemand) (ir.ImportDemand, error) {
 	f := g.Files[path]
-	if g.Demand(path).Kind == ir.DependencyClosure {
+	demand := callerImports(f, g.Demand(path).Kind, target)
+	return demand, traceCallerImports(ctx, f, target, demand)
+}
+
+func callerImports(f ir.Facts, kind ir.DemandKind, target ir.CallerDemand) ir.ImportDemand {
+	if kind == ir.DependencyClosure {
 		return f.DemandImports(ir.DependencyClosure)
 	}
 	if len(target.Exports) == 0 || len(f.Imports) == 0 || !f.HasStaticBindings() {

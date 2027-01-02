@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -146,7 +147,8 @@ func (q callQuery) measure(t *testing.T, snapshot string, docs []cg.Document, op
 	}
 	n := nodes[0]
 	expected := map[string]bool{}
-	for _, r := range q.calls(all, n.ID) {
+	want := q.calls(all, n.ID)
+	for _, r := range want {
 		expected[r.ID] = true
 	}
 	if len(expected) == 0 {
@@ -155,11 +157,11 @@ func (q callQuery) measure(t *testing.T, snapshot string, docs []cg.Document, op
 	req := analysis.Request{Goal: goal, Level: opts.Level, Roots: []analysis.Root{analysis.SymbolRoot(q.Path, n.NameLocation.StartByte)}}
 	session, source := querySession(t, snapshot, docs, opts)
 	defer session.Release()
-	run := func() (result queryRun) {
+	run := func(mode string) (result queryRun) {
 		source.reads = 0
 		clear(source.seen)
 		start := time.Now()
-		_, report, err := session.Stream(t.Context(), req, func(g *cg.Graph, r analysis.Report) {
+		g, report, err := session.Stream(t.Context(), req, func(g *cg.Graph, r analysis.Report) {
 			if r.SubjectID != n.ID {
 				t.Fatalf("%+v: subject %q, want %q", q, r.SubjectID, n.ID)
 			}
@@ -171,11 +173,28 @@ func (q callQuery) measure(t *testing.T, snapshot string, docs []cg.Document, op
 		// A reverse scan may read more sources after its last publication.
 		result.documentWork = source.work(report, start)
 		result.Status = report.Status
+		// +spec=Complete queries must preserve All's call sites, confidence
+		// and evidence. Partial publications only contribute measurements.
+		// +link=component://docs/verifier/corpus.md#按需调度评测
+		if report.Status != analysis.Complete {
+			return result
+		}
+		got := q.calls(g, n.ID)
+		if len(got) != len(want) {
+			t.Errorf("%+v %s limit=%d %s: %d calls, All has %d", q, opts.Level, opts.MaxDocuments, mode, len(got), len(want))
+			return result
+		}
+		for i := range want {
+			if !reflect.DeepEqual(got[i], want[i]) {
+				t.Errorf("%+v %s limit=%d %s: call %d=%+v, All=%+v", q, opts.Level, opts.MaxDocuments, mode, i, got[i], want[i])
+				break
+			}
+		}
 		return result
 	}
 	row := queryResult{callQuery: q, Level: opts.Level, MaxDocuments: opts.MaxDocuments, Expected: len(expected)}
-	row.Cold = run()
-	row.Repeat = run()
+	row.Cold = run("cold")
+	row.Repeat = run("repeat")
 	return row
 }
 

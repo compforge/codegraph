@@ -42,6 +42,26 @@ func debug(ctx context.Context) pkg.CompilerDebug {
 	return opts
 }
 
+// Trace each decision at discovery time so a later revisit can explain
+// why an import that was initially deferred entered the graph.
+// +link=component://docs/scheduler.md#按导出名追踪
+func traceCallerImports(ctx context.Context, f ir.Facts, target ir.CallerDemand, demand ir.ImportDemand) error {
+	w := debug(ctx).Trace
+	if w == nil {
+		return nil
+	}
+	kinds := [...]string{
+		ir.NoDemand: "NoDemand", ir.NamedExports: "NamedExports",
+		ir.AllExports: "AllExports", ir.DependencyClosure: "DependencyClosure",
+	}
+	for i, d := range demand {
+		if _, err := fmt.Fprintf(w, "goal=callers target=%q path=%q import=%q demand=%s\n", target.Name, f.Path, f.Imports[i].Path, kinds[d.Kind]); err != nil {
+			return fmt.Errorf("trace caller imports: %w", err)
+		}
+	}
+	return nil
+}
+
 type counts struct {
 	entities, edges, bindings, selections, calls, targets, uses, findings int
 	evidence, proofs, types, flow                                         int

@@ -193,6 +193,7 @@ graph, report, err := codegraph.Analyze(debugCtx, snapshot, docs, opts)
 ```
 
 - `VerifyPhases` 在各阶段检查已交付的事实，包括声明身份、绑定与成员选择、依赖发现输入、调用与实参、使用位置和最终导航索引。错误带上阶段名称。
+- `Trace` 在 [Callers 发现依赖](../scheduler.md#按导出名追踪)时按导入记录目标名、源文件、导入路径和需求。搜索补齐回调依赖时，同一导入可以从 `NoDemand` 变为 `DependencyClosure`。
 - `Trace` 为每个 Pass 输出一行，记录阶段、单元、耗时、执行结果和工作量增量。`calls` 统计调用位置，`targets` 统计这些位置的候选目标。`discover uses` 逐文档移交调用目标，调用工作表的计数相应减少。阶段验证与快照输出耗时单独排除在 Pass 计时之外。
 - `Dump` 输出阶段结束时的文本快照。`DumpAfter` 精确匹配上表阶段名的小写形式，留空选择所有实际运行的阶段。`Path` 限定事实来源文件，跨文件目标仍保留。可先在 `binding and inference` 查找 `bind` 和 `select`，再在 `call resolution` 对照 `call` 的目标与依据，最后在 `dependency finalization` 核对 `use` 和 `edge`。
 

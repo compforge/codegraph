@@ -132,7 +132,10 @@ func (s *ReferenceSearch) cross(from route, edge importer, work []route) []route
 	}
 	name := ""
 	switch edge.use {
-	case valueUse:
+	case valueUse, localUse:
+		// +why=A direct call consumes a known export above. Once the name
+		// is lost, the call may return the target, as in invoke(get()).
+		// +link=component://docs/scheduler.md#按导出名追踪
 		// Report the use independently of distance. A shorter route
 		// to this module may have been recorded before the value use.
 		s.propose(ReferenceCandidate{Path: p, ValueUse: true})

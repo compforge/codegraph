@@ -753,14 +753,24 @@ export function run() { save(); audit() }`,
 	}
 }
 
-// +case=An importer admitted before its alias is resolved must reopen on
+// +case=An importer admitted before its callback source is resolved must reopen on
 // both a cold scan and a cached search. Only its dependency branch widens.
 // +link=component://docs/scheduler.md#按导出名追踪
 func TestCallerCallbackDemand(t *testing.T) {
+	t.Run("alias", func(t *testing.T) {
+		checkCallbackDemand(t, "export {save as write} from './lib'", "invoke(write)")
+	})
+	t.Run("returned", func(t *testing.T) {
+		checkCallbackDemand(t, "import {save} from './lib'; export function write(){return save}", "const fn=write(); invoke(fn)")
+	})
+}
+
+func checkCallbackDemand(t *testing.T, bridge, body string) {
+	t.Helper()
 	files := map[string]string{
 		"lib.ts":    "export function save() {}",
-		"app.ts":    "import {write} from './bridge'; import {invoke} from './api'; export function run(){invoke(write)}",
-		"bridge.ts": "export {save as write} from './lib'",
+		"app.ts":    "import {write} from './bridge'; import {invoke} from './api'; export function run(){" + body + "}",
+		"bridge.ts": bridge,
 		"api.ts":    "export {invoke} from './helper'",
 		"helper.ts": "export function invoke(fn:()=>void){fn()}",
 		"direct.ts": "import {save} from './lib'; import {audit} from './audit'; export function send(){save(); audit()}",
@@ -778,7 +788,9 @@ func TestCallerCallbackDemand(t *testing.T) {
 	for _, warm := range []bool{false, true} {
 		src.reads = nil
 		var first *graph.Graph
-		g, r, err := s.Stream(t.Context(), req, func(g *graph.Graph, r analysis.Report) {
+		var trace strings.Builder
+		ctx := WithCompilerDebug(t.Context(), CompilerDebug{Trace: &trace})
+		g, r, err := s.Stream(ctx, req, func(g *graph.Graph, r analysis.Report) {
 			if first == nil {
 				first = g
 			}
@@ -788,6 +800,10 @@ func TestCallerCallbackDemand(t *testing.T) {
 		}
 		if !slices.Equal(first.Report().Documents, []string{"app.ts", "lib.ts"}) || slices.Contains(src.reads, "audit.ts") == warm {
 			t.Fatalf("warm=%t first=%v reads=%v", warm, first.Report().Documents, src.reads)
+		}
+		if !strings.Contains(trace.String(), `path="app.ts" import="./api" demand=DependencyClosure`) ||
+			!strings.Contains(trace.String(), `path="direct.ts" import="./audit" demand=NoDemand`) {
+			t.Fatalf("warm=%t unexpected import decisions:\n%s", warm, trace.String())
 		}
 		calls := all.RelationsTo(r.SubjectID, pkg.Calls)
 		if len(calls) != 2 || !reflect.DeepEqual(g.RelationsTo(r.SubjectID, pkg.Calls), calls) {

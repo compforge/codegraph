@@ -218,3 +218,8 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
 例如[导入的回调](../tests/cases/testdata/typescript/calls/caller-callback/)中，`run.ts` 把 `save` 作为实参传给 `invoke`，
 必须补入定义 `invoke` 的 `helper.ts` 才能确认 `fn()` 的目标。另一份 `direct.ts` 直接调用 `save()`，
 它导入的 `audit.ts` 只参与冷扫描。两条调用边都进入结果，`./audit` 保留为延后处理的导入。
+
+[返回回调](../tests/cases/testdata/typescript/calls/returned-callback/)中，`get` 返回导入的 `save`。
+经过 `return save` 后，反向路径已无法用 `save` 这个导出名筛选。此时 `app.ts` 直接调用的是 `get`，
+它的返回值仍可能传给其他依赖。Frontend 因此也为 `app.ts` 报告函数值使用，让 `invoke(get())` 能补入
+`helper.ts`。独立路径上的 `save()` 仍能按导出名结束追踪。
