@@ -18,7 +18,7 @@
 ## 语言专题
 
 各篇从一个源码案例出发，说明 SDK 提供的事实、向 [Semantic IR](../ir/README.md) 的转换、[Compiler Pipeline](../compiler/pipeline.md) 中的使用位置和 CodeGraph 补充的分析。
-新增 case 时按[缺口定位步骤](../../AGENTS.md#如何扩展语义分析能力)核对各层证据。
+新增 case 时按[缺口定位步骤](../verifier/README.md#定位分析缺口)核对各层证据。
 
 | 入口 | SDK | 案例 |
 |---|---|---|
@@ -217,7 +217,8 @@ Engine 通过 Frontend [准备组件](../../internal/frontend/components.go)和[
 [注册项](../../internal/frontend/registry.go)声明实际能力、限制和[参与的 Pass](../compiler/pipeline.md#语言如何选择-pass)，
 不保存跨快照可变状态。适配器在[提取](#解析与提取)时借用语法树，分析时将结果写入本轮 [IR](../ir/README.md)。
 
-语言识别、清单文件名和扩展名由 CodeGraph 注册表统一选择。
+语言识别、清单文件名和扩展名由 CodeGraph 注册表统一选择。语言能力变化时同步更新注册声明和契约测试，
+分别验证语法识别、声明提取与引用绑定。
 
 ### 复用编译器库
 
@@ -232,6 +233,14 @@ Engine 通过 Frontend [准备组件](../../internal/frontend/components.go)和[
 库需要独立 AST 时，对照固定语料验证位置映射、缺失依赖时能保留的事实，以及解析时间和内存开销。
 适配器将结果转换为脱离库对象的事实，保留证据和未知项。跨文档查询只使用调用方提供的快照。
 同一类事实由一个实现负责，避免两个解析器对同一位置给出互相冲突的绑定。
+
+排查 SDK 缺口时，先用相同源码、脚本种类和配置直接调用 SDK。若 SDK 承诺提供的事实缺失，
+将问题缩成独立复现，核对锁定版本和上游主线。上游已修复时升级并删除临时逻辑，仍可复现时优先向上游提交测试与修复。
+必须临时补充时，记录版本、最小复现和删除条件。增删补充逻辑时同步更新[语言专题](#语言专题)。
+
+例如 TypeScript 的 `item.save()`，先核对 checker 选中的成员声明能否按路径和源码位置映射到本轮 IR。
+[ECMAScript 适配器](../../internal/frontend/ecmascript/receiver_evidence.go)核对导入约束、函数身份和声明位置。
+若 SDK 只提供了接收者，仍缺成员声明，再用共享的成员查找规则。跨调用值流和仓库依赖由共享分析推导。
 
 ## 设计依据
 

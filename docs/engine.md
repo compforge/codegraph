@@ -162,7 +162,8 @@ Scheduler 从 Semantic Graph 读到调用目标经由 `api.ts` 指向 `store.ts`
 
 ## 分析深度与资源
 
-调用方用 `Options.Level` 选择分析目标，用 `Options.Resources` 设置提取并发、分析工作量和发布容量。
+`Request.Goal` 定义[探索的完成条件](analysis.md#选择分析目标)。`Options.Level` 设定默认分析深度，单次请求可用 `Request.Level` 覆盖。
+`Options.Resources` 设置提取并发、分析工作量和发布容量。[提取队列](../internal/engine/batch_queue.go)复用 pond 实现有界并发。
 ResourcePolicy.Resolve() 返回填入有限默认值后的独立副本，便于调用方将实际用量与上限一起展示。
 并发只控制文档提取，默认取 GOMAXPROCS 和 4 的较小值。材料上限和查询限制分别作用于输入和查询阶段。
 预算不足时返回包含阶段、资源名、用量和上限的 BuildBudgetError，Engine 不会调低 Level 或截断后发布。
