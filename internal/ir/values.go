@@ -208,25 +208,38 @@ type Value struct {
 	Types  TypeSet
 }
 
+// expressionSite is local to one document. Synthetic shapes and slots
+// distinguish operands that share a source span and role.
+type expressionSite struct {
+	Span
+	Shape Extension
+	Role  ExpressionRole
+	Slot  int
+}
+
+func (k ExpressionKey) site() expressionSite {
+	return expressionSite{k.Span, k.Shape, k.Role, k.Slot}
+}
+
 type ValueGraph struct {
-	known map[ExpressionKey]Value
+	known map[string]map[expressionSite]Value
 	Steps int
 	limit int
 }
 
 func NewValueGraph(limit int) ValueGraph {
-	return ValueGraph{known: make(map[ExpressionKey]Value), limit: limit}
+	return ValueGraph{known: make(map[string]map[expressionSite]Value), limit: limit}
 }
 
 // Lookup distinguishes an evaluated expression with no type proof from an
 // expression outside the demand set. Slices belong to the graph.
-func (f *ValueGraph) Lookup(site ExpressionKey) (Value, bool) {
-	v, ok := f.known[site]
+func (f *ValueGraph) Lookup(key ExpressionKey) (Value, bool) {
+	v, ok := f.known[key.Path][key.site()]
 	return v, ok
 }
 
 // Read is the read-only input to member and call resolution.
-func (f *ValueGraph) Read(site ExpressionKey) TypeSet { return f.known[site].Types }
+func (f *ValueGraph) Read(key ExpressionKey) TypeSet { return f.known[key.Path][key.site()].Types }
 
 // Charge accounts for type work done by a language rule or a solver task.
 func (f *ValueGraph) Charge(count int) error {
@@ -278,5 +291,19 @@ func (set *TypeSet) Merge(next Type) bool {
 	return true
 }
 
-func (f *ValueGraph) Record(key ExpressionKey, value Value) { f.known[key] = value }
-func (f *ValueGraph) Len() int                              { return len(f.known) }
+func (f *ValueGraph) Record(key ExpressionKey, value Value) {
+	entries := f.known[key.Path]
+	if entries == nil {
+		entries = make(map[expressionSite]Value)
+		f.known[key.Path] = entries
+	}
+	entries[key.site()] = value
+}
+
+func (f *ValueGraph) Len() int {
+	n := 0
+	for _, entries := range f.known {
+		n += len(entries)
+	}
+	return n
+}

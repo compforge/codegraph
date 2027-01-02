@@ -26,7 +26,7 @@ func setterEffect(g *ir.Graph) flow.CallEffect {
 	return func(path string, site Span) (ir.FlowAccess, bool, error) {
 		v := g.Scope.Files[path].Values
 		fn := v.Values[site].Input
-		targets := g.Resolution.Names[ir.SourceLocation{Path: path, Span: fn}].Targets
+		targets := g.Resolution.Names.At(ir.SourceLocation{Path: path, Span: fn}).Targets
 		if len(targets) != 1 || targets[0].Confidence != ir.Exact {
 			return ir.FlowAccess{}, false, nil
 		}
@@ -55,7 +55,7 @@ func (p *receiverAnalysis) indexSetters(ctx context.Context) error {
 			return err
 		}
 		fn := ir.SourceLocation{Path: p.path, Span: p.values.Values[site].Input}
-		targets := p.graph.Resolution.Names[fn].Targets
+		targets := p.graph.Resolution.Names.At(fn).Targets
 		if len(targets) == 1 && targets[0].Confidence == ir.Exact {
 			write, input := modulecall.SetterStore(p.graph, p.path, site, targets[0].Ref)
 			if input.End != 0 {

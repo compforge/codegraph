@@ -39,7 +39,7 @@ func TestReachingDefinitionsBeforeLinking(t *testing.T) {
 			}
 		case "names":
 			for span, n := range map[ir.Span]int{inside: 1, after: 2} {
-				if got := c.Resolution.Names[ir.SourceLocation{Path: "app.py", Span: span}].Targets; len(got) != n {
+				if got := c.Resolution.Names.At(ir.SourceLocation{Path: "app.py", Span: span}).Targets; len(got) != n {
 					t.Errorf("name %v: %v, want %d", span, got, n)
 				}
 			}
@@ -77,7 +77,7 @@ func TestTypeScriptFlowStages(t *testing.T) {
 			case "type narrowing":
 				t.Fatal("unexpected second narrowing pass")
 			case "names":
-				if c.Resolution.Names[at(inner)].ValueSite != at(variable) || c.Resolution.Names[at(outer)].ValueSite != at(param) {
+				if c.Resolution.Names.At(at(inner)).ValueSite != at(variable) || c.Resolution.Names.At(at(outer)).ValueSite != at(param) {
 					t.Fatalf("lexical identities: %v", c.Resolution.Names)
 				}
 			case "inference":

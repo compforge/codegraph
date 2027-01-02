@@ -18,6 +18,23 @@ func fixedPipeline(pipeline extension.Pipeline) func() extension.Pipeline {
 	return func() extension.Pipeline { return pipeline }
 }
 
+// +case=The reference capacity hint reserves storage only when the first binding is written.
+// +link=component://docs/resource.md#名称绑定与表达式求解
+func TestReferenceBindingAllocation(t *testing.T) {
+	f := ir.Facts{Path: "a", References: []ir.Reference{{Name: "x", Owner: -1}}}
+	g := ir.NewSources(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}))
+	c := Config{BindingCapacity: 8}.start(extension.Input{Graph: g})
+	if c.Bindings != nil {
+		t.Fatal("allocated reference bindings before binding")
+	}
+	if err := c.Bind(f, 0, ir.ReferenceBinding{Reason: "name_not_bound"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Bindings) != 1 || cap(c.Bindings) < 8 {
+		t.Fatal(len(c.Bindings), cap(c.Bindings))
+	}
+}
+
 // +case=Structure-only compilation never initializes a language analysis.
 // +link=component://docs/compiler/pipeline.md
 func TestStructureWithoutAnalysis(t *testing.T) {

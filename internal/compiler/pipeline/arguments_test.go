@@ -53,7 +53,7 @@ export function run(item: Item, draft: Draft) { id(item).save(); id(draft).save(
 		}
 		for _, tc := range []struct{ call, owner string }{{"id(item)", "Item"}, {"id(draft)", "Draft"}} {
 			start := strings.Index(src, tc.call)
-			targets := c.Resolution.Names[ir.SourceLocation{Path: "app.ts", Span: ir.Span{Start: start, End: start + 2}}].Targets
+			targets := c.Resolution.Names.At(ir.SourceLocation{Path: "app.ts", Span: ir.Span{Start: start, End: start + 2}}).Targets
 			if len(targets) != 1 || targets[0].Path != "api.ts" {
 				t.Fatalf("expected imported callee for %s, got %+v", tc.call, targets)
 			}

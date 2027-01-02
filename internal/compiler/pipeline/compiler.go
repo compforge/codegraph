@@ -44,11 +44,7 @@ func (a Config) start(input extension.Input) *compilation {
 	c.Preparation.Incremental = a.Incremental
 	c.GrowEdges(a.EdgeCapacity - len(c.Edges))
 	if !c.Plan.StructureOnly {
-		// Reuse the engine's candidate count. A deferred selector can bind
-		// in a later pass and a language may skip a candidate altogether.
-		if a.BindingCapacity > 0 {
-			c.Bindings = make([]ir.ReferenceBinding, 0, a.BindingCapacity)
-		}
+		c.Preparation.BindingCapacity = a.BindingCapacity
 		for _, u := range c.units {
 			c.Resolution.Inputs.Plans = append(c.Resolution.Inputs.Plans, ir.CallPlan{Name: u.Name, Paths: u.Paths, Operations: u.Pipeline.Calls})
 		}

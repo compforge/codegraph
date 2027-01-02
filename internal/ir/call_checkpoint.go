@@ -11,7 +11,7 @@ import (
 // +link=component://docs/ir/README.md#恢复依赖分析
 type resolutionRecord struct {
 	CallInputs
-	Names                        map[SourceLocation]NameBinding
+	Names                        NameBindings
 	Callables                    map[SourceLocation]CallableBinding
 	Proofs, TypeSteps, FlowSteps int
 }

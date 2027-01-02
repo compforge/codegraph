@@ -8,7 +8,7 @@ import "github.com/compforge/codegraph/pkg/resource"
 type CallResolution struct {
 	Inputs    CallInputs
 	Hierarchy *TypeHierarchy
-	Names     map[SourceLocation]NameBinding
+	Names     NameBindings
 	Callables map[SourceLocation]CallableBinding
 	Arguments ArgumentIndex
 

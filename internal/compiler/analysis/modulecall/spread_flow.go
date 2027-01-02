@@ -63,7 +63,7 @@ func (r copyReader) copiedField(path string, at Span, key string, spread Span, s
 		return r.copiedField(path, expr.Input, key, spread, seen)
 	}
 	if expr.Op == ir.ValueName {
-		decl := r.graph.Resolution.Names[ir.SourceLocation{Path: path, Span: at}].ValueSite
+		decl := r.graph.Resolution.Names.At(ir.SourceLocation{Path: path, Span: at}).ValueSite
 		if decl.Path != path || v.Reassigned[decl.Span] {
 			return gap, nil
 		}

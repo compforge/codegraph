@@ -32,7 +32,7 @@ func TestReferenceOperand(t *testing.T) {
 		if ref == nil || len(ref.Targets) != 1 || ref.Targets[0].Ref != ir.DeclarationRef(f.Path, 0) {
 			t.Fatalf("navigation at %v = %+v", site, ref)
 		}
-		value, ok := g.Resolution.Names[ir.SourceLocation{Path: f.Path, Span: site}]
+		value, ok := g.Resolution.Names.Lookup(ir.SourceLocation{Path: f.Path, Span: site})
 		if !ok {
 			t.Fatalf("missing operand at %v", site)
 		}
@@ -96,7 +96,7 @@ func TestImportOperandVisibility(t *testing.T) {
 			if err := (Rules{}).Names(t.Context(), g, g.Scope.Names, 4); err != nil {
 				t.Fatal(err)
 			}
-			value, ok := g.Resolution.Names[ir.SourceLocation{Path: f.Path, Span: site}]
+			value, ok := g.Resolution.Names.Lookup(ir.SourceLocation{Path: f.Path, Span: site})
 			if len(g.Bindings) != 1 || len(g.Bindings[0].Targets) != tc.wantReference || ok == tc.scalar || len(value.Targets) != tc.wantValue {
 				t.Fatalf("references = %+v, operands = %+v", g.Bindings, g.Resolution.Names)
 			}

@@ -117,7 +117,7 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType) (i
 	switch expr.Op {
 	case ir.ValueName:
 		at := ir.SourceLocation{Path: site.Path, Span: site.Span}
-		b := v.graph.Resolution.Names[at]
+		b := v.graph.Resolution.Names.At(at)
 		if b.ValueSite.Path == site.Path && !f.Values.HasOperand(b.ValueSite.Span) {
 			if sources := v.graph.ValueSources(at); len(sources) > 0 {
 				return v.joinWrites(site.Path, sources, read)
@@ -158,7 +158,7 @@ func (v *valueResolver) instance(f ir.Facts, expr ir.ValueExpr, read inference.R
 	var targets []bindingTarget
 	if expr.Op == ir.CallResult {
 		space = ir.ValueSpace
-		targets = v.graph.Resolution.Names[ir.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
+		targets = v.graph.Resolution.Names.At(ir.SourceLocation{Path: f.Path, Span: expr.Input}).Targets
 	} else {
 		b, err := v.resolveName(f, expr.Name, expr.Qualifier, expr.Input, typeDeclarations)
 		if err != nil {

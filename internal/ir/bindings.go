@@ -55,16 +55,43 @@ func (b NameBinding) DeclarationSite(files map[string]Facts) SourceLocation {
 	return b.ValueSite
 }
 
+// NameBindings indexes operands by document. Targets and value sites may
+// refer to other documents, so only the lookup key drops the path.
+type NameBindings map[string]map[Span]NameBinding
+
+func (n NameBindings) At(at SourceLocation) NameBinding { return n[at.Path][at.Span] }
+
+// Lookup distinguishes an empty binding from a site not yet visited.
+func (n NameBindings) Lookup(at SourceLocation) (NameBinding, bool) {
+	b, ok := n[at.Path][at.Span]
+	return b, ok
+}
+
+func (n NameBindings) All(yield func(SourceLocation, NameBinding) bool) {
+	for path, entries := range n {
+		for span, binding := range entries {
+			if !yield(SourceLocation{Path: path, Span: span}, binding) {
+				return
+			}
+		}
+	}
+}
+
 // BindName charges each retained operand once, including ambiguous targets.
 func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
-	if _, exists := g.Resolution.Names[at]; exists {
+	entries := g.Resolution.Names[at.Path]
+	if _, exists := entries[at.Span]; exists {
 		return nil
 	}
 	if len(b.Targets) > g.Remaining(limit) {
 		return ErrEvidenceLimit
 	}
 	b.ValueSite = b.DeclarationSite(g.Scope.Files)
-	g.Resolution.Names[at] = b
+	if entries == nil {
+		entries = make(map[Span]NameBinding)
+		g.Resolution.Names[at.Path] = entries
+	}
+	entries[at.Span] = b
 	g.proofs += len(b.Targets)
 	return nil
 }
@@ -140,6 +167,11 @@ func (out *Graph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) erro
 		if err := out.Err(); err != nil {
 			return err
 		}
+	}
+	// A candidate count is a capacity hint, not a requirement to allocate
+	// a result table during declaration or hierarchy analysis.
+	if out.Bindings == nil && out.Preparation.BindingCapacity > 0 {
+		out.Bindings = make([]ReferenceBinding, 0, out.Preparation.BindingCapacity)
 	}
 	out.Bindings = append(out.Bindings, b)
 	out.linkReferenceBinding(len(out.Bindings) - 1)

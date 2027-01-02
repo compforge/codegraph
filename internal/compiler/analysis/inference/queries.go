@@ -133,7 +133,7 @@ func includeOperands(ctx context.Context, g *ir.Graph, q *extension.MemberQuery)
 			return err
 		}
 	}
-	for at, binding := range g.Resolution.Names {
+	for at, binding := range g.Resolution.Names.All {
 		decl := binding.ValueSite
 		if decl.Path == at.Path || decl.End == 0 || len(g.Preparation.OmittedMemberReads[decl.Path]) == 0 {
 			continue

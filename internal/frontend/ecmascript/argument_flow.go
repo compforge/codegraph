@@ -95,7 +95,7 @@ func inlineResult(n *ast.Node) bool {
 }
 
 func (p *receiverFlow) genericApplication(fn Span) (known, stable bool) {
-	targets := p.graph.Resolution.Names[ir.SourceLocation{Path: p.path, Span: fn}].Targets
+	targets := p.graph.Resolution.Names.At(ir.SourceLocation{Path: p.path, Span: fn}).Targets
 	if len(targets) != 1 || !targets[0].IsDeclaration() || targets[0].Confidence != ir.Exact {
 		return false, false
 	}
