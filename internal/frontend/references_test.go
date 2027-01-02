@@ -156,3 +156,25 @@ func TestReferenceValueUse(t *testing.T) {
 		t.Fatalf("value uses=%v err=%v", uses, err)
 	}
 }
+
+// +case=Calling a provider can pass its result on. Calling the target
+// directly must still stop the named route.
+// +link=component://docs/scheduler.md#按导出名追踪
+func TestReferenceReturnedCallback(t *testing.T) {
+	x := NewReferenceIndex("typescript")
+	x.documents = []string{"provider.ts", "app.ts", "direct.ts"}
+	x.incoming["lib.ts"] = []importer{
+		{document: 0, imported: "save", use: valueUse},
+		{document: 2, imported: "save", use: localUse},
+	}
+	x.incoming["provider.ts"] = []importer{{document: 1, imported: "get", use: localUse}}
+	uses := map[string]bool{}
+	_, err := x.Search(t.Context(), "lib.ts", ir.CallerDemand{Name: "save", Exports: []string{"save"}}, func(c ReferenceCandidate) {
+		if c.ValueUse {
+			uses[c.Path] = true
+		}
+	})
+	if err != nil || !maps.Equal(uses, map[string]bool{"provider.ts": true, "app.ts": true}) {
+		t.Fatalf("value uses=%v err=%v", uses, err)
+	}
+}

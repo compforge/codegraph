@@ -69,16 +69,16 @@ func (e *evaluator) discoverImports(ctx context.Context, paths []string) error {
 		}
 		owner := e.batch.resolution.Owner(name).Root
 		var demand ir.ImportDemand
+		var err error
 		if e.schedule.NeedsIndex() {
-			demand = pipeline.CallerImports(g, name, e.callerDemand)
+			demand, err = pipeline.CallerImports(ctx, g, name, e.callerDemand)
 		} else if e.calleeDemand != nil {
-			var err error
 			demand, err = e.calleeDemand.Imports(ctx, g, e.subject, name)
-			if err != nil {
-				return err
-			}
 		} else {
 			demand = f.DemandImports(ir.DependencyClosure)
+		}
+		if err != nil {
+			return err
 		}
 		if err := e.dependencies.Visit(ctx, f, demand, func(dep frontend.Dependency) {
 			p := scheduler.Proposal{
