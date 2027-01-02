@@ -129,6 +129,62 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	}
 }
 
+// +case=Only graph publication without debug readers can drop the raw
+// reference table. The resolved uses must agree with the reusable snapshot.
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
+func TestBindingLifetimeByOutput(t *testing.T) {
+	const path = "app.py"
+	docs := []Document{{Path: path, Content: []byte("def work(): pass\ndef run(): work()\n")}}
+	opts := Options{Level: analysis.O1}
+	snapshot, err := Compile(t.Context(), "bindings", docs, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := slices.Collect(snapshot.view.Bindings())
+	uses := slices.Collect(snapshot.view.Uses(path))
+	if len(want) == 0 || len(uses) == 0 {
+		t.Fatal("missing snapshot bindings or uses")
+	}
+	for _, name := range []string{"publish", "verify", "dump", "trace"} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			var log strings.Builder
+			switch name {
+			case "verify":
+				ctx = pipeline.WithDebug(ctx, pkg.CompilerDebug{VerifyPhases: true})
+			case "dump":
+				ctx = pipeline.WithDebug(ctx, pkg.CompilerDebug{Dump: &log, DumpAfter: "dependency refinement"})
+			case "trace":
+				ctx = pipeline.WithDebug(ctx, pkg.CompilerDebug{Trace: &log})
+			}
+			b, err := newDocumentBatch("bindings", docs, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := b.stageBatch(ctx, docs); err != nil {
+				t.Fatal(err)
+			}
+			solved, err := b.newCompilation(b.sources, b.failures).solve(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := solved.result.Bindings; name == "publish" {
+				if got != nil {
+					t.Fatal("publication retained raw bindings")
+				}
+			} else if !reflect.DeepEqual(got, want) {
+				t.Fatal("debug reader lost binding evidence")
+			}
+			if name == "dump" && !strings.Contains(log.String(), " bind ") {
+				t.Fatal("late dump lost binding details")
+			}
+			if !reflect.DeepEqual(solved.result.Uses[path], uses) {
+				t.Fatal("raw binding lifetime changed resolved uses")
+			}
+		})
+	}
+}
+
 // +case=One compilation supports both navigation and dependency-only publication.
 // Mutating nested values in one consumer must not affect the next consumer.
 // +link=component://docs/backend/README.md#emission
@@ -678,7 +734,7 @@ func compileView(t *testing.T, config pipeline.Config, input extension.Input) ir
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pipeline.Finish(t.Context(), g, config.Limits); err != nil {
+	if err := pipeline.Finish(t.Context(), g, config.Limits, pipeline.SemanticIR); err != nil {
 		t.Fatal(err)
 	}
 	v, err := g.View(t.Context())

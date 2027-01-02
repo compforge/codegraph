@@ -24,10 +24,21 @@ func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, l
 	return DefinitionPass{}.Run(ctx, g, paths, limit)
 }
 
+// Run is the final consumer of structured flow for this language unit.
+// Early receiver queries use Ensure while other files may still read it.
+// +link=component://docs/resource.md#控制流图的生命周期
+func (pass DefinitionPass) Run(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	if err := pass.Ensure(ctx, g, paths, limit); err != nil {
+		return err
+	}
+	g.ReleaseStructuredFlow(paths)
+	return nil
+}
+
 // +spec=The reaching result, including an empty result, is the completion
 // marker. A CFG is temporary unless guard binding still needs its edges.
 // +link=component://docs/resource.md#控制流图的生命周期
-func (pass DefinitionPass) Run(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+func (pass DefinitionPass) Ensure(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
 			return err

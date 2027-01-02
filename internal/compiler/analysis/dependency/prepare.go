@@ -76,7 +76,10 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			selected := g.Selections[ir.SourceLocation{Path: path, Span: c.CalleeSpan()}]
 			site.Origin = memberOrigin(selected, c.Name, pkg.Calls, site.Origin)
 		}
+		g.ReleaseLexical(path)
 	}
+	// External name resolvers can also reference the document's lexical table.
+	g.Scope.Resolution.External = nil
 	return ctx.Err()
 }
 

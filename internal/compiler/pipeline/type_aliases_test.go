@@ -83,7 +83,7 @@ func TestTypeAliasCheckpoint(t *testing.T) {
 				t.Errorf("%s unexpectedly exposed id: %v", name, got)
 			}
 		}
-		if err := Finish(t.Context(), snapshot, cfg.Limits); err != nil {
+		if err := Finish(t.Context(), snapshot, cfg.Limits, SemanticIR); err != nil {
 			t.Fatal(err)
 		}
 		direct := map[string]string{}

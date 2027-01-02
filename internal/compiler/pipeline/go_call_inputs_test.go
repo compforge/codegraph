@@ -148,7 +148,7 @@ func TestGoCheckpointOperands(t *testing.T) {
 			case "no literal type":
 				restored.Resolution.Inputs.Checked.LiteralTypes = nil
 			}
-			if err := Finish(ctx, restored, cfg.Limits); err != nil {
+			if err := Finish(ctx, restored, cfg.Limits, SemanticIR); err != nil {
 				t.Fatal(err)
 			}
 			calls := callUses(restored, "api.go")
@@ -191,7 +191,7 @@ func TestGoCheckpointMethodScopes(t *testing.T) {
 	if len(in.ScopeFiles) != 2 || len(in.MethodScopes) != 3 || in.MethodScopes["a.go"] != in.MethodScopes["b.go"] || in.MethodScopes["a.go"] == in.MethodScopes["c_test.go"] {
 		t.Fatalf("scope indexes=%v, files=%v", in.MethodScopes, in.ScopeFiles)
 	}
-	if err := Finish(ctx, r, cfg.Limits); err != nil {
+	if err := Finish(ctx, r, cfg.Limits, SemanticIR); err != nil {
 		t.Fatal(err)
 	}
 	for path, want := range map[string]int{"a.go": 1, "b.go": 1, "c_test.go": 2} {

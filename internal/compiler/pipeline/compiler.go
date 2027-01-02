@@ -32,10 +32,19 @@ type Config struct {
 	Incremental     ir.IncrementalState
 }
 
+// Output determines which facts still have a reader after dependency discovery.
+type Output uint8
+
+const (
+	SemanticIR  Output = iota // Exposes the original binding table through View.
+	SymbolGraph               // Publishes resolved uses and their evidence.
+)
+
 type compilation struct {
 	*ir.Graph
 	limits ir.Limits
 	units  []extension.Unit
+	output Output
 }
 
 func (a Config) start(input extension.Input) *compilation {
@@ -73,8 +82,8 @@ func (a Config) Begin(ctx context.Context, input extension.Input) (*ir.Graph, er
 }
 
 // Finish completes a fresh or restored graph before any backend can read it.
-func Finish(ctx context.Context, g *ir.Graph, limits ir.Limits) error {
-	c := compilation{Graph: g, limits: limits}
+func Finish(ctx context.Context, g *ir.Graph, limits ir.Limits, output Output) error {
+	c := compilation{Graph: g, limits: limits, output: output}
 	if err := c.run(ctx, c.resolutionPhases()); err != nil {
 		return err
 	}

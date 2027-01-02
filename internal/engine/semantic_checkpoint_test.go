@@ -293,7 +293,7 @@ export function run(s:string) {
 				t.Fatal("premature discovery finding", finding)
 			}
 		}
-		if err := pipeline.Finish(t.Context(), g, h.Limits.irLimits()); err != nil {
+		if err := pipeline.Finish(t.Context(), g, h.Limits.irLimits(), pipeline.SemanticIR); err != nil {
 			t.Fatal(err)
 		}
 		findings := slices.Collect(g.Findings())
@@ -353,7 +353,7 @@ func TestCheckpointBeforeCallResolution(t *testing.T) {
 				t.Fatal(path, sites)
 			}
 		}
-		if err := pipeline.Finish(ctx, g, h.Limits.irLimits()); err != nil {
+		if err := pipeline.Finish(ctx, g, h.Limits.irLimits(), pipeline.SemanticIR); err != nil {
 			t.Fatal(err)
 		}
 		var got []ir.UseBinding

@@ -71,13 +71,17 @@ export function run(table: Record<string, Row>) {
 		}
 		files := c.Scope.Files["app.ts"]
 		switch step.name {
-		case "calls":
-			count := 0
+		case "verify call inputs":
 			for _, site := range c.Calls["app.ts"] {
 				call := files.Calls[site.Ordinal]
 				if call.ComputedReceiver && c.Scope.Resolution.External[files.Path].CallOrigin(call) != pkg.OriginUnknown {
 					t.Fatalf("classified computed result before discovery: %+v", call)
 				}
+			}
+		case "calls":
+			count := 0
+			for _, site := range c.Calls["app.ts"] {
+				call := files.Calls[site.Ordinal]
 				if call.Name != "save" {
 					if len(site.Targets) != 0 {
 						t.Fatal("repository target on library call", site)

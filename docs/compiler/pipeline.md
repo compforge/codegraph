@@ -405,13 +405,17 @@ IR 把调用记录关联到该引用。关联使用文档内的 `Use` 序号，�
 [恢复检查点](../ir/README.md#恢复依赖分析)时沿相同的关联重建证据。调用发现完成后，调度器通过 [`Use.Qualifier`](../ir/README.md#共享分析进展) 追踪模块缺口。
 [DiscoverUses](../../internal/compiler/analysis/dependency/discovery.go) 先处理调用，再通过 [`Graph.Invocation`](../../internal/ir/discovery.go)
 读取关联调用的目标和 `FindingID`，判断哪些引用仍需独立的读取关系和诊断。
-处理完该文档的引用后释放发现输入。之后从 `Use` 读取调用证据，词法导航仍可读取 `Result.Bindings`。
+处理完该文档的引用后释放发现输入。之后从 `Use` 读取目标，从诊断记录读取绑定失败的原因。
+
+[输出目标](../../internal/engine/compilation.go)决定原始引用绑定保留多久。直接发布图时，所有文档的 `discover uses`
+成功后即可放开 `Result.Bindings`。编译或从检查点恢复 `SemanticIR` 时，词法导航仍要读取这张表。
+启用阶段校验、Dump 或 Trace 时也保留它，供后续校验、输出和计数使用。见[输出路径测试](../../internal/engine/compilation_test.go)。
 
 [Go 适配器](../../internal/frontend/golang/passes.go)在语言级 Pipeline 中声明两条规则。类型声明不能作运行时值，调用诊断保留接收者名。
 当 go/types 已提供 `TypeName` 时，`names` 可以直接标记类型用途，调用目标另由转换分类处理。缺少 SDK 对象时，
 `discover uses` 只为尚无显式角色的普通名称或复合字面量键逐目标检查类型，遵守 O1 对文件内普通名称的延后规则。
 TS 的类同时提供类型和值，读取类值仍可产生 `reads`。
-[阶段测试](../../internal/compiler/pipeline/discovery_test.go)在这里移除语言环境、词法与导入索引，再核对来源、角色、导入及诊断。
+[阶段测试](../../internal/compiler/pipeline/discovery_test.go)检查词法表和外部名称解析器已经释放，再核对来源、角色、导入及诊断。
 [跨进程检查点](../ir/README.md#恢复依赖分析)保存相同的发现输入，恢复后才生成调用、引用和资源的使用记录。
 
 ## 增加一个 Pass

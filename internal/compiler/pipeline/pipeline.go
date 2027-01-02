@@ -80,7 +80,7 @@ func (c *compilation) resolutionPhases() []phase {
 	return []phase{
 		calls,
 		{name: "dependency discovery", verify: c.Verify, passes: []step{
-			c.shared("discover uses", dependency.DiscoverUses),
+			{name: "discover uses", run: c.discoverUses},
 			c.shared("resources", dependency.BindResources),
 		}},
 		{name: "dependency refinement", verify: c.Verify, passes: []step{c.shared("roles", dependency.RefineUses)}},
