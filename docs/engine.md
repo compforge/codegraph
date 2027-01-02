@@ -12,13 +12,15 @@ scheduler = Scheduler(goal, scope, roots)
 while documents := scheduler.next(graph):
     frontend.prepare(graph, documents)
     compiler.run(graph)
+    scheduler.observe(graph)
 
+collector.collect(graph)
 result = backend.run(graph)
 ```
 
 目标决定了需要哪些证据。例如查找调用者时，找到一条调用边后还要继续检查范围内的其他候选。
 反过来，图中仍有只能在运行时判定的调用，也可以完成静态分析。
-伪代码只画出最终投影。实际执行中，Engine 在批次边界[分批发布](#按批次执行分析)，供调用方观察进度，并在中断时返回最近一次成功的结果。
+伪代码只画出最终发布前的回收和投影。实际执行中，Engine 在批次边界[分批发布](#按批次执行分析)，供调用方观察进度，并在中断时返回最近一次成功的结果。
 一次批内求解可以只补充调度证据。后续分析从 Semantic Graph 读取这些证据，无需查询已发布的 Symbol Graph。
 
 ## 围绕 Semantic Graph 协作
@@ -34,6 +36,7 @@ Frontend、Compiler 和 Scheduler 围绕同一张 Semantic Graph 读取、贡献
 | Frontend | 提取新文档的源码事实，提供语言特有的 Pass 和 Resolver |
 | Compiler | 统一编排 Pass，按证据增删或更新节点、边及其属性，依据 IR 规则检查缺口 |
 | Scheduler | 读取与 Goal 有关的缺口，结合候选文档选择下一批路径 |
+| [Collector](collector.md) | 调度观察结束后，根据发布需要回收本轮求解数据 |
 | Engine | 接纳文档，决定何时求解和发布，管理各批次的资源与生命周期 |
 | Backend | 将求解结果投影为 Symbol Graph 及其衍生图 |
 
@@ -48,6 +51,8 @@ flowchart TB
     Frontend -->|写入源码事实| SG[Semantic Graph]
     Compiler <-->|读取事实并补全关系| SG
     SG -->|静态导入缺口| Scheduler
+    Engine -->|发布前| Collector
+    Collector <-->|检查与回收| SG
     SG --> Backend --> Symbol[Symbol Graph]
 ```
 
@@ -151,7 +156,8 @@ Scheduler 从 Semantic Graph 读到调用目标经由 `api.ts` 指向 `store.ts`
 若需要另一份文档，Engine 通过后续选择补充材料，下一轮编译再检验先前的结论。
 
 批次容量随上批新增文档数增长，受剩余预算限制。全范围请求按[预计重复求解的文档数](resource.md#文档顺序与资源开销)选择增长倍率。
-每次求解后，`Schedule.Observe` 可以读取当前缺口。只有发布和起点校验都成功后，Engine 才通过 `Schedule.Commit` 确认本批路径。
+每次求解后，`Schedule.Observe` 可以读取当前缺口。准备发布时，[Collector](collector.md) 先回收本轮求解结果中不再使用的数据。
+只有发布和起点校验都成功后，Engine 才通过 `Schedule.Commit` 确认本批路径。
 空范围也发布一次。`Callers` 在反向搜索结束前可能继续发现候选，单次选择为空不足以报告完成。
 
 每批都在已有材料上重新绑定名称和解析调用。输入未变时，Compiler 可以按导入位置

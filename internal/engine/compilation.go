@@ -12,6 +12,7 @@ import (
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/backend/graph"
 	"github.com/compforge/codegraph/internal/backend/selection"
+	"github.com/compforge/codegraph/internal/collector"
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/graphstore"
@@ -296,6 +297,10 @@ func (b *Batch) evaluate(ctx context.Context, sources *ir.Graph, failures map[st
 }
 
 func (s *solution) publish(ctx context.Context) (publication, error) {
+	if err := collector.Collect(ctx, &s.result, s.input.Policy.Permits); err != nil {
+		return publication{}, err
+	}
+	pipeline.ObserveStage(ctx, "collection")
 	index, err := s.result.EmitIndex(ctx)
 	s.result = ir.Result{} // Release solver tables before Backend selection.
 	if err != nil {

@@ -24,6 +24,14 @@ type Result struct {
 	recordedFindings []Finding
 }
 
+// ReleaseAnalysis drops the last solver tables after the scheduler has
+// consumed gaps. A reusable semantic view still needs all three tables.
+func (r *Result) ReleaseAnalysis() {
+	r.Uses = nil
+	r.Bindings = nil
+	r.groups = nil
+}
+
 // IncrementalState shares completed solutions between successive graphs of
 // one append-only request. Its zero value selects independent compilation.
 // +link=component://docs/resource.md#跨批次复用导出绑定

@@ -18,7 +18,7 @@ import (
 // +spec=The analysis pipeline finishes all dependency proofs before the backend runs.
 // +link=component://AGENTS.md#模型与职责
 func TestSemanticLayers(t *testing.T) {
-	for _, dir := range []string{"engine", "scheduler", "frontend", "ir", "extension", "compiler", "backend", "community"} {
+	for _, dir := range []string{"engine", "scheduler", "collector", "frontend", "ir", "extension", "compiler", "backend", "community"} {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -94,7 +94,7 @@ func permittedImport(from, dep string) bool {
 	analysis := strings.HasPrefix(dep, "compiler/analysis/")
 	switch from {
 	case "engine":
-		return dep == "scheduler" || dep == "frontend" || dep == "compiler/pipeline" || strings.HasPrefix(dep, "backend/") || dep == "graphstore"
+		return dep == "scheduler" || dep == "collector" || dep == "frontend" || dep == "compiler/pipeline" || strings.HasPrefix(dep, "backend/") || dep == "graphstore"
 	case "frontend":
 		return strings.HasPrefix(dep, "frontend/")
 	case "frontend/golang", "frontend/python", "frontend/ecmascript", "frontend/project":

@@ -360,6 +360,7 @@ func TestSessionInterrupted(t *testing.T) {
 		want error
 	}{
 		{"cancel", Options{}, context.Canceled},
+		{"collection", Options{}, context.Canceled},
 		{"read", Options{}, fs.ErrNotExist},
 		{"compile", Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{RawUses: 1}}}, ErrBuildBudget},
 		{"publish", Options{Resources: ResourcePolicy{MaxNodes: first.Nodes}}, ErrBuildBudget},
@@ -373,6 +374,13 @@ func TestSessionInterrupted(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var published []*graph.Graph
+			if tc.name == "collection" {
+				ctx = pipeline.WithStageObserver(ctx, func(stage string) {
+					if stage == "collection" && len(published) == 1 {
+						cancel()
+					}
+				})
+			}
 			g, r, err := s.Stream(ctx, analysis.Request{Goal: analysis.All}, func(g *graph.Graph, _ analysis.Report) {
 				published = append(published, g)
 				if tc.name == "cancel" {

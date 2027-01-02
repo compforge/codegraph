@@ -375,8 +375,8 @@ Compiler 通过 [`AddEvidence`](../internal/ir/relations.go) 按源码位置、�
 例如读写同一个目标需要两种角色，多个候选的读操作共用一个导航位置。已经登记的继承边直接复用。
 预留边表容量受剩余关系和证据预算约束。实际开销仍由去重后的边和证据决定。
 
-直接 `Analyze` 在汇总解析统计和诊断后只移交 `ir.EmitIndex`。例如 O1 省略的本地导航仍参与统计，
-发布阶段可以放开对应的 `Uses`、引用绑定和诊断工作表。`Compile` 返回的 `SemanticIR` 保留完整视图，
+直接 `Analyze` 在汇总统计和 Scheduler 读取缺口后，由 [Collector](collector.md) 回收求解数据，再构建 `ir.EmitIndex`。
+例如 O1 省略的本地导航仍参与统计，发布时可以跳过没有导航位置引用的语法表。`Compile` 返回的 `SemanticIR` 保留完整视图，
 调用方后续仍可查询这些位置、序列化或更换发布策略。
 
 发布后的 Graph 按查询需要保留下列数据。

@@ -11,6 +11,7 @@ CodeGraph 是可嵌入 Go 程序的多语言静态分析库。它从同一快照
 | [Analysis API](docs/analysis.md#analysis-api) | [pkg/analysis](pkg/analysis) | 请求、目标、级别与报告。根包提供 Go API |
 | [Engine](docs/engine.md) | [internal/engine](internal/engine) | Session 和 Batch 的读取、缓存、求解与发布时机 |
 | [Scheduler](docs/scheduler.md) | [internal/scheduler](internal/scheduler) | 根据目标和导入缺口排序候选，选择下一批文档 |
+| [Collector](docs/collector.md) | [internal/collector](internal/collector) | 发布前按剩余读者回收本轮求解数据 |
 | [Frontend](docs/frontend/README.md) | [internal/frontend](internal/frontend) | 单文件提取、模块查找，通过 [Extension](docs/extension/README.md) 提供语言规则 |
 | [Semantic IR](docs/ir/README.md) | [internal/ir](internal/ir) | 事实、身份与完整性规则，独立于分析实现和语言适配器 |
 | [Compiler](docs/compiler/README.md) | [pipeline](internal/compiler/pipeline) · [analysis](internal/compiler/analysis) | 编排 Pass，共享名称绑定、类型、数据流和依赖分析 |

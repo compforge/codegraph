@@ -36,7 +36,8 @@ GOMAXPROCS=4 make measure-resources RESOURCE_MODE=compare RESOURCE_ROOT=/path/to
 | `export_heap_delta_bytes` | 同时持有 Graph 和五份导出结果时相对 `graph` 的堆增量 | 全量读取额外保留多少内存 |
 
 `input` 持有文档，`extraction` 已完成提取。Compiler 沿用 Pipeline 的阶段名，在阶段清理结束后采样。
-`preparation complete` 已释放准备阶段的临时数据。`emit index` 在 Selection 之前，`emission` 在释放选择工作表之后。
+`preparation complete` 已释放准备阶段的临时数据。直接发布时，`collection` 在 [Collector](../collector.md) 完成后、构建发布索引之前采样。
+`emit index` 在 Selection 之前，`emission` 在释放选择工作表之后。
 `graph` 在分析返回并释放 Session（如有）后保活最终图，`export` 同时保活节点、关系、符号 ID、文档依赖和目录依赖的导出副本。
 小样本的堆差值可能受运行时噪声影响。阶段差值包含整个区间的变化，不能直接归因于一个对象。
 主动 GC 会改变耗时和进程峰值，所以这些指标取自普通进程。阶段采样可能漏掉阶段内部的短时峰值。
