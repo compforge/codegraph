@@ -1,4 +1,4 @@
-description = "Follow an imported callback to the helper that invokes it"
+description = "Follow a callback to its helper while keeping a separate direct caller filtered"
 
 [[relations]]
 source = "helper.ts#invoke"
@@ -7,8 +7,20 @@ expression = "fn()"
 targets = ["lib.ts#save"]
 basis = "callable_argument"
 
+[[relations]]
+source = "direct.ts#direct"
+kind = "calls"
+expression = "save()"
+targets = ["lib.ts#save"]
+
+[[relations]]
+source = "direct.ts#direct"
+kind = "calls"
+expression = "audit()"
+targets = ["audit.ts#audit"]
+
 [[callers]]
 target = "lib.ts#save"
-deferredImports = []
-reads = ["lib.ts", "helper.ts", "run.ts"]
-documents = ["helper.ts", "lib.ts", "run.ts"]
+deferredImports = ["./audit"]
+reads = ["lib.ts", "audit.ts", "direct.ts", "helper.ts", "run.ts"]
+documents = ["direct.ts", "helper.ts", "lib.ts", "run.ts"]

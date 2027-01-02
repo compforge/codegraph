@@ -746,3 +746,46 @@ export function run() { save(); audit() }`,
 		})
 	}
 }
+
+// +case=An importer admitted before its alias is resolved must reopen on
+// both a cold scan and a cached search. Only its dependency branch widens.
+// +link=component://docs/scheduler.md#按导出名追踪
+func TestCallerCallbackDemand(t *testing.T) {
+	files := map[string]string{
+		"lib.ts":    "export function save() {}",
+		"app.ts":    "import {write} from './bridge'; import {invoke} from './api'; export function run(){invoke(write)}",
+		"bridge.ts": "export {save as write} from './lib'",
+		"api.ts":    "export {invoke} from './helper'",
+		"helper.ts": "export function invoke(fn:()=>void){fn()}",
+		"direct.ts": "import {save} from './lib'; import {audit} from './audit'; export function send(){save(); audit()}",
+		"audit.ts":  "export function audit(){}",
+	}
+	s, src := dependencySession(t, files, nil, Options{})
+	all, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.All})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := analysis.Request{Goal: analysis.Callers, InitialBatchSize: 2, Roots: []analysis.Root{
+		analysis.SymbolRoot("lib.ts", strings.Index(files["lib.ts"], "save")), analysis.DocumentRoot("app.ts"),
+	}}
+	want := []string{"api.ts", "app.ts", "bridge.ts", "direct.ts", "helper.ts", "lib.ts"}
+	for _, warm := range []bool{false, true} {
+		src.reads = nil
+		var first *graph.Graph
+		g, r, err := s.Stream(t.Context(), req, func(g *graph.Graph, r analysis.Report) {
+			if first == nil {
+				first = g
+			}
+		})
+		if err != nil || r.Status != analysis.Complete || !slices.Equal(r.Documents, want) {
+			t.Fatalf("warm=%t docs=%v status=%s err=%v", warm, r.Documents, r.Status, err)
+		}
+		if !slices.Equal(first.Report().Documents, []string{"app.ts", "lib.ts"}) || slices.Contains(src.reads, "audit.ts") == warm {
+			t.Fatalf("warm=%t first=%v reads=%v", warm, first.Report().Documents, src.reads)
+		}
+		calls := all.RelationsTo(r.SubjectID, pkg.Calls)
+		if len(calls) != 2 || !reflect.DeepEqual(g.RelationsTo(r.SubjectID, pkg.Calls), calls) {
+			t.Fatalf("warm=%t calls=%v want=%v", warm, g.RelationsTo(r.SubjectID, pkg.Calls), calls)
+		}
+	}
+}
