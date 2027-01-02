@@ -98,7 +98,7 @@ func (s *Session) Analyze(ctx context.Context, req analysis.Request) (*graph.Gra
 // retain the graph and report. It must not reenter or release this session.
 // +link=component://docs/analysis.md#分批发布
 func (s *Session) Stream(ctx context.Context, req analysis.Request, publish func(*graph.Graph, analysis.Report)) (*graph.Graph, analysis.Report, error) {
-	failed := analysis.Report{Status: analysis.Failed}
+	failed := analysis.Report{Goal: req.Goal, Status: analysis.Failed}
 	if s.gate == nil {
 		return nil, failed, errors.New("uninitialized analysis session")
 	}

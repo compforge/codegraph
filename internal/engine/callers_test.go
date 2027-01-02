@@ -177,6 +177,9 @@ func TestSessionCallersInterruption(t *testing.T) {
 			if !errors.Is(err, tc.cause) || g == nil || g != first || r.SubjectID == "" || r.Status != analysis.Partial || !slices.Contains(r.Unindexed, "z.ts") || s.references != nil {
 				t.Fatalf("status=%s unindexed=%v error=%v", r.Status, r.Unindexed, err)
 			}
+			if c := r.Coverage(); c.Status != analysis.Partial || c.Goal != analysis.Callers || c.Unindexed != len(r.Unindexed) || c.Documents != 1 {
+				t.Fatalf("interrupted search: %+v", c)
+			}
 			if tc.name == "missing" {
 				src.files["z.ts"] = missing
 				g, r, err = s.Analyze(t.Context(), req)
@@ -672,6 +675,9 @@ func TestCallGoalParseDiagnostics(t *testing.T) {
 		g, r, err := s.Analyze(t.Context(), req)
 		if err != nil || r.Status != analysis.Complete || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 1 || r.Materials.Failed != 1 || !hasDiagnostic(r.GraphReport, "parse_error") || s.references == nil {
 			t.Fatalf("scan %d: status=%s docs=%v diagnostics=%v err=%v", i, r.Status, r.Documents, r.Diagnostics, err)
+		}
+		if c := r.Coverage(); c.Status != analysis.Complete || c.Diagnostics == 0 || c.Unindexed != 0 {
+			t.Fatalf("parse failure hidden by completed scan: %+v", c)
 		}
 		if rows := query(t, g, `MATCH (f:Document {path:'bad.py'}) RETURN f`, nil); len(rows) != 1 {
 			t.Fatalf("failed document: %v", rows)

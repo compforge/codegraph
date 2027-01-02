@@ -43,11 +43,13 @@ type Oracle struct {
 }
 
 type callerSpec struct {
+	MissedCalls                                       *int
 	Target                                            string
 	Reads, Documents, DeferredImports, MissingImports []string
 }
 
 type calleeSpec struct {
+	MissedCalls                                              *int
 	Source                                                   string
 	ExtraRoots, Reads, DeferredImports, MissingImports, Gaps []string
 }

@@ -38,7 +38,7 @@ func (e *evaluator) complete() bool {
 }
 
 func (e *evaluator) report() analysis.Report {
-	r := analysis.Report{Status: analysis.Failed, Pending: e.schedule.Pending()}
+	r := analysis.Report{Goal: e.schedule.Goal(), Status: analysis.Failed, Pending: e.schedule.Pending()}
 	r.Snapshot = e.batch.snapshot
 	if c := e.callers; c != nil {
 		r.Unindexed = c.unindexed()

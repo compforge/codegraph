@@ -55,7 +55,7 @@ func (want calleeSpec) checkReport(t *testing.T, r analysis.Report) {
 			t.Errorf("gaps for %s: %v, want %v", want.Source, got, want.Gaps)
 		}
 	}
-	checkImports(t, r, want.DeferredImports, want.MissingImports)
+	checkCallCoverage(t, r, want.MissedCalls, want.DeferredImports, want.MissingImports)
 }
 
 func (want callerSpec) checkReport(t *testing.T, r analysis.Report) {
@@ -63,12 +63,19 @@ func (want callerSpec) checkReport(t *testing.T, r analysis.Report) {
 	if !slices.Equal(r.Documents, want.Documents) {
 		t.Errorf("compiled %v, want %v", r.Documents, want.Documents)
 	}
-	checkImports(t, r, want.DeferredImports, want.MissingImports)
+	checkCallCoverage(t, r, want.MissedCalls, want.DeferredImports, want.MissingImports)
 }
 
-func checkImports(t *testing.T, r analysis.Report, deferred, missing []string) {
+func checkCallCoverage(t *testing.T, r analysis.Report, missed *int, deferred, missing []string) {
 	t.Helper()
+	coverage := r.Coverage()
+	if missed != nil && coverage.Missed != *missed {
+		t.Errorf("missed calls=%d, want %d", coverage.Missed, *missed)
+	}
 	if deferred != nil || missing != nil {
+		if coverage.DeferredImports != len(deferred) {
+			t.Errorf("deferred import count=%d, want %d", coverage.DeferredImports, len(deferred))
+		}
 		var skipped, absent []string
 		for _, d := range r.Remarks.Analysis {
 			if d.Code == "unresolved_import" && d.DeferredImport != "" {

@@ -100,8 +100,8 @@ func TestSessionCallGoalLevel(t *testing.T) {
 			t.Fatalf("request before level inheritance: %v", err)
 		}
 		g, r, err := s.Analyze(t.Context(), req)
-		if err == nil || g != nil || r.Status != analysis.Failed || len(src.reads) != 0 {
-			t.Fatalf("inherited O0: status=%s reads=%v err=%v", r.Status, src.reads, err)
+		if err == nil || g != nil || r.Coverage() != (analysis.Coverage{Goal: goal, Status: analysis.Failed}) || len(src.reads) != 0 {
+			t.Fatalf("inherited O0: coverage=%+v reads=%v err=%v", r.Coverage(), src.reads, err)
 		}
 		req.Level = analysis.O1
 		g, r, err = s.Analyze(t.Context(), req)
@@ -109,8 +109,8 @@ func TestSessionCallGoalLevel(t *testing.T) {
 			t.Fatalf("explicit O1: status=%s level=%q err=%v", r.Status, r.Analysis.Level, err)
 		}
 		_, r, err = s.Analyze(t.Context(), analysis.Request{Goal: analysis.All})
-		if err != nil || r.Analysis.Level != analysis.O0 {
-			t.Fatalf("session level=%q err=%v", r.Analysis.Level, err)
+		if err != nil || r.Coverage() != (analysis.Coverage{Goal: analysis.All, Status: analysis.Complete, Level: analysis.O0, Documents: 1}) {
+			t.Fatalf("session coverage=%+v err=%v", r.Coverage(), err)
 		}
 	}
 }

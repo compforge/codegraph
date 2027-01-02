@@ -26,7 +26,7 @@
 | `analysis` | `Request`、`Root`、[`Goal`](../pkg/analysis/goal.go) | 选择起点、完成条件和首批大小 |
 | `analysis` | [`Level`](../pkg/analysis/level.go) | 统一表示会话默认级别、请求级别与编译器实际执行的级别 |
 | `analysis` | [`GraphReport`](../pkg/analysis/report.go) | 记录单次发布的材料、诊断、分析备注和各阶段用量 |
-| `analysis` | `Report`、`Status` | 在 `GraphReport` 上补充请求覆盖进度与目标 ID |
+| `analysis` | `Report`、`Status`、[`Coverage`](#目标覆盖范围) | 在 `GraphReport` 上补充请求目标、进度和目标声明 ID，按目标汇总缺口 |
 | `analysis` | `LocalReport` | 在 `GraphReport` 上补充局部探索报告、入选与遗漏路径 |
 | `codegraph` | `DocumentSource`、`Options`、`NewSession` | 提供材料，设定执行策略和缓存生命周期 |
 | `codegraph` | `Session.Analyze`、`Session.Stream`、`Graph` | 执行请求、发布和查询只读图 |
@@ -188,6 +188,28 @@ callers := graph.RelationsTo(report.SubjectID, codegraph.Calls)
 - `Unindexed` 列出尚未完成反向索引的路径，`Pending` 列出已调度但尚未发布的路径。二者可能重叠。
   如扫描被取消、读取失败或超出预算，保留最近发布的图和错误。只有最终状态为 `analysis.Complete` 时，
   才能将空入边解读为指定范围和分析级别内未发现静态调用者。动态分派和缺失的外部源码仍受[静态分析边界](static-analysis-limits.md)限制。
+
+## 目标覆盖范围
+
+用 [`report.Coverage()`](../pkg/analysis/coverage.go) 查看一次请求的进度和分析边界。
+`Session.Stream` 的每批报告与最终报告都带有 `Goal`。反向扫描结束时可能没有新图发布，判断完成情况以方法返回的报告为准。
+
+| 维度 | 字段 | 如何解读 |
+|---|---|---|
+| 执行 | `Goal`、`Status`、`Level` | `Complete` 表示已达到[目标的完成条件](#选择分析目标)。`Level` 取自本次发布，未执行编译时为空。O0 只分析结构 |
+| 文档探索 | `Documents`、`Pending`、`Unindexed` | 分别统计已发布、已知待发布、仍待反向索引的路径。后两组可以重叠，后续还可能发现新依赖 |
+| 输入与解析 | `Diagnostics`、`Missed` | 前者统计整份报告的诊断，保留解析失败等输入问题。后者统计目标范围内尚未解决的语义记录 |
+| 静态分析边界 | `Dynamic`、`External`、`DeferredImports` | 前两项统计目标范围内已解释为动态或外部的分析备注。最后一项统计整份报告里主动跳过的导入位置，每次导入只计一次，绑定和使用位置不重复计数 |
+
+`Missed`、`Dynamic` 和 `External` 沿用[分析备注](#分析备注)的分类，按目标选择统计范围。
+
+- `RootsOnly`、`All`、`Dependencies` 统计本次发布的全部语义记录。
+- `Callees` 只统计 `OwnerID` 等于目标声明 ID 的 `calls` 记录，嵌套函数有自己的归属。
+- `Callers` 统计本次发布中所有 `calls` 记录。没有解析出目标的调用仍可能指向被查询的声明。
+
+例如[声明归属案例](../tests/cases/testdata/typescript/calls/finding-owners/)里，`ready` 的函数体为空。
+查询它调用了谁时，`Missed` 为 0。反向查询时，同一文档有 3 处调用的目标未知，`Missed` 为 3。
+两次查询都能完成。这 3 处调用是否指向 `ready` 仍未知。覆盖摘要只统计已有证据，无法据此计算召回率。
 
 ## 分批发布
 

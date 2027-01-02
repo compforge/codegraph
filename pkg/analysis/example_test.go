@@ -45,15 +45,16 @@ func ExampleRequest() {
 	}
 	fmt.Println(report.Status, len(graph.RelationsFrom(report.SubjectID, codegraph.Calls)))
 	_, _, err = session.Stream(ctx, req, func(g *codegraph.Graph, r analysis.Report) {
-		fmt.Println(r.Status, len(g.RelationsFrom(r.SubjectID, codegraph.Calls)))
+		coverage := r.Coverage()
+		fmt.Println(coverage.Status, coverage.Pending, len(g.RelationsFrom(r.SubjectID, codegraph.Calls)))
 	})
 	if err != nil {
 		panic(err)
 	}
 	// Output:
 	// complete 1
-	// partial 0
-	// complete 1
+	// partial 1 0
+	// complete 0 1
 }
 
 // +case=Following two command entrypoints reaches their shared library but
