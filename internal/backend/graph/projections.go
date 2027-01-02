@@ -12,43 +12,59 @@ import (
 )
 
 // SymbolIDs returns the published symbol IDs in ascending order.
-func (g *Graph) SymbolIDs() []string {
+func (g Facts) SymbolIDs() []string {
 	return slices.Sorted(maps.Keys(g.levels.symbols))
 }
 
 // DocumentDependencies returns direct document dependencies in relation ID order.
 // SourceRelationIDs identify the original proofs in this publication.
-func (g *Graph) DocumentDependencies() []pkg.Relation {
-	return sortedDependencies(g.levels.documents.dependencies(g.relations))
+func (g Facts) DocumentDependencies() []pkg.Relation {
+	return slices.Collect(g.Documents().dependencies())
 }
 
 // DirectoryDependencies returns direct dependencies between the immediate
 // parent directories of documents, in relation ID order.
-func (g *Graph) DirectoryDependencies() []pkg.Relation {
-	return sortedDependencies(g.levels.directories.dependencies(g.relations))
+func (g Facts) DirectoryDependencies() []pkg.Relation {
+	return slices.Collect(g.Directories().dependencies())
 }
 
-func sortedDependencies(edges iter.Seq[pkg.Relation]) []pkg.Relation {
-	return slices.SortedFunc(edges, func(a, b pkg.Relation) int { return cmp.Compare(a.ID, b.ID) })
-}
-
-// +spec=Native projections and Cypher share edge identity, strongest confidence and the ordered original proofs.
-// +link=component://docs/backend/graph.md
-func (l dependencyLevel[N]) dependencies(facts emission.EdgeTable) iter.Seq[pkg.Relation] {
+func (v View) dependencies() iter.Seq[pkg.Relation] {
 	return func(yield func(pkg.Relation) bool) {
-		for source, edges := range l.outgoing {
-			for target, proofs := range edges {
-				if !yield(dependency(source, target, proofs, facts)) {
-					return
+		var outgoing map[string]map[string][]string
+		switch v.level {
+		case "document":
+			outgoing = v.graph.levels.documents.outgoing
+		case "directory":
+			outgoing = v.graph.levels.directories.outgoing
+		default:
+			return
+		}
+		type key struct{ id, source, target string }
+		var keys []key
+		for source, edges := range outgoing {
+			if !v.accepts(source) {
+				continue
+			}
+			for target := range edges {
+				if v.accepts(target) {
+					keys = append(keys, key{identity.DependencyKey{Source: source, Target: target}.ID(), source, target})
 				}
+			}
+		}
+		slices.SortFunc(keys, func(a, b key) int { return cmp.Compare(a.id, b.id) })
+		for _, k := range keys {
+			if !yield(dependency(k.id, k.source, k.target, outgoing[k.source][k.target], v.graph.relations)) {
+				return
 			}
 		}
 	}
 }
 
-func dependency(source, target string, proofs []string, facts emission.EdgeTable) pkg.Relation {
+// +spec=Native projections and Cypher share edge identity, strongest confidence and the ordered original proofs.
+// +link=component://docs/backend/graph.md
+func dependency(id, source, target string, proofs []string, facts emission.EdgeTable) pkg.Relation {
 	r := pkg.Relation{
-		ID:     identity.DependencyKey{Source: source, Target: target}.ID(),
+		ID:     id,
 		Source: source, Target: target, Kind: pkg.DependsOn,
 		SourceRelationIDs: slices.Clone(proofs),
 	}

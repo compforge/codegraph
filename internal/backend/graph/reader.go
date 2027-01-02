@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 
+	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/graphstore"
 	"github.com/compforge/codegraph/pkg"
 	"github.com/qiankunli/GoGraph/cypher"
@@ -143,5 +144,5 @@ func (s *queryIndex) relation(handle uint64) pkg.Relation {
 	if proofs == nil {
 		proofs = g.levels.directories.outgoing[src][dst]
 	}
-	return dependency(src, dst, proofs, g.relations)
+	return dependency(identity.DependencyKey{Source: src, Target: dst}.ID(), src, dst, proofs, g.relations)
 }

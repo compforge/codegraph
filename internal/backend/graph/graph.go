@@ -15,14 +15,26 @@ import (
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
+// Facts shares the immutable publication tables without retaining the
+// analysis report or lazy query indexes. Its zero value is an empty graph.
+type Facts struct {
+	levels    graphLevels
+	nodes     map[string]pkg.Node
+	relations emission.EdgeTable // Excludes located_in, held by parents.
+	parents   map[string]string
+}
+
+// Embed privately so callers cannot replace the tables under a query index.
+type facts = Facts
+
+// Facts returns a read-only handle for consumers that keep their own report.
+func (g *Graph) Facts() Facts { return g.facts }
+
 // Graph is a read-only publication with a lazily materialized query index.
 // Every constructor returns a fixed snapshot of nodes and relations.
 // +spec=Node and Relation values are the sole code-fact source for graph consumers; derived views never read extraction artifacts.
 type Graph struct {
-	levels         graphLevels
-	nodes          map[string]pkg.Node
-	relations      emission.EdgeTable // Excludes located_in, held by parents.
-	parents        map[string]string
+	facts
 	report         analysis.GraphReport
 	limits         graphstore.Limits
 	timeout        time.Duration
@@ -35,39 +47,30 @@ type Graph struct {
 func (g *Graph) Snapshot() string { return g.report.Snapshot }
 
 // Nodes returns independent values in source-ID order.
-func (g *Graph) Nodes() []pkg.Node {
-	out := make([]pkg.Node, 0, len(g.nodes))
-	for _, n := range g.nodes {
-		out = append(out, cloneNode(n))
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
+func (g Facts) Nodes() []pkg.Node {
+	return slices.AppendSeq(make([]pkg.Node, 0, len(g.nodes)), g.View().Nodes())
 }
 
 // +spec=Reconstruct physical facts from the published endpoints alone.
 // The returned proof is owned by the caller.
 // +link=component://docs/resource.md#关系存储
-func (g *Graph) locatedIn(child, parent string) pkg.Relation {
+func (g Facts) locatedIn(child, parent string) pkg.Relation {
+	return g.containment(identity.ContainmentKey{Child: child, Parent: parent}.ID(), child, parent)
+}
+
+func (g Facts) containment(id, child, parent string) pkg.Relation {
 	basis := "document_path"
 	if g.nodes[parent].Kind == pkg.DocumentNodeKind {
 		basis = "declaration_location"
 	}
 	return pkg.Relation{
-		ID: identity.ContainmentKey{Child: child, Parent: parent}.ID(), Source: child, Target: parent,
+		ID: id, Source: child, Target: parent,
 		Kind: pkg.LocatedIn, Confidence: pkg.Exact, Evidence: []pkg.Evidence{{Basis: basis, Confidence: pkg.Exact}},
 	}
 }
 
-func (g *Graph) Relations() []pkg.Relation {
-	out := make([]pkg.Relation, 0, len(g.relations)+len(g.parents))
-	for child, parent := range g.parents {
-		out = append(out, g.locatedIn(child, parent))
-	}
-	for id, edge := range g.relations {
-		out = append(out, cloneRelation(edge.Relation(id)))
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
+func (g Facts) Relations() []pkg.Relation {
+	return slices.AppendSeq(make([]pkg.Relation, 0, len(g.relations)+len(g.parents)), g.View().Relations())
 }
 
 func (g *Graph) Report() analysis.GraphReport {
@@ -79,7 +82,7 @@ func (g *Graph) Report() analysis.GraphReport {
 // Documents and organizations without a single Location are excluded. Follow declares from a
 // Document to find its package/module contributions.
 // The returned nodes are detached values and can be safely modified.
-func (g *Graph) Find(path string, kind pkg.NodeKind, qualifiedName string) []pkg.Node {
+func (g Facts) Find(path string, kind pkg.NodeKind, qualifiedName string) []pkg.Node {
 	out := make([]pkg.Node, 0)
 	for _, node := range g.nodes {
 		if !node.IsSymbol() || node.Location.Path != path {
@@ -103,7 +106,7 @@ func (g *Graph) Find(path string, kind pkg.NodeKind, qualifiedName string) []pkg
 }
 
 // Node returns a detached node by its source identity.
-func (g *Graph) Node(id string) (pkg.Node, bool) {
+func (g Facts) Node(id string) (pkg.Node, bool) {
 	node, ok := g.nodes[id]
 	if !ok {
 		return pkg.Node{}, false
@@ -114,11 +117,11 @@ func (g *Graph) Node(id string) (pkg.Node, bool) {
 // RelationsFrom and RelationsTo expose bounded adjacency without requiring a
 // consumer to parse Cypher. Uses matches all direct dependencies, preserving
 // their concrete kinds. An empty filter returns all relations.
-func (g *Graph) RelationsFrom(id string, kinds ...pkg.RelationKind) []pkg.Relation {
+func (g Facts) RelationsFrom(id string, kinds ...pkg.RelationKind) []pkg.Relation {
 	return g.adjacent(id, false, kinds...)
 }
 
-func (g *Graph) RelationsTo(id string, kinds ...pkg.RelationKind) []pkg.Relation {
+func (g Facts) RelationsTo(id string, kinds ...pkg.RelationKind) []pkg.Relation {
 	return g.adjacent(id, true, kinds...)
 }
 
@@ -126,7 +129,7 @@ func matchesRelation(k pkg.RelationKind, kinds []pkg.RelationKind) bool {
 	return len(kinds) == 0 || slices.Contains(kinds, k) || k.IsUse() && slices.Contains(kinds, pkg.Uses)
 }
 
-func (g *Graph) adjacent(id string, incoming bool, kinds ...pkg.RelationKind) []pkg.Relation {
+func (g Facts) adjacent(id string, incoming bool, kinds ...pkg.RelationKind) []pkg.Relation {
 	var relations []pkg.Relation
 	if matchesRelation(pkg.LocatedIn, kinds) {
 		if incoming {
@@ -173,7 +176,7 @@ type QueryOptions struct {
 // +link=component://docs/backend/graph.md
 func New(ctx context.Context, out emission.Output, report analysis.GraphReport, query QueryOptions, started time.Time) (*Graph, error) {
 	g := &Graph{
-		nodes: out.Nodes, relations: out.Relations, parents: out.Parents, report: report,
+		facts: Facts{nodes: out.Nodes, relations: out.Relations, parents: out.Parents}, report: report,
 		limits: query.Limits, timeout: query.Timeout,
 	}
 	if err := g.buildLevels(ctx); err != nil {

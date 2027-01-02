@@ -32,6 +32,33 @@ Directory Graph     . ────depends_on──────▶ lib
 [原生查询](query.md#查询三层图)与 Cypher 共用同一套依赖投影。每个有向端点对保留一条直接依赖，
 取原始证据中最高的置信度，并按 ID 排列支持这条依赖的原始关系。两条路径都只读已发布的图。
 
+## 按范围读取
+
+`g.View()` 遍历原始发布事实，包含跨层关系。用 `g.Symbols()`、`g.Documents()` 或 `g.Directories()`
+选择同一张图的观察层次。视图借用发布表和派生索引，不建立 Cypher 索引。
+需要长期保存图并单独处理分析报告时，可保存 `g.Facts()` 返回的 `GraphFacts`。
+它共享同一组只读表，支持上述原生读取方法，生命周期独立于分析报告和查询缓存。
+`Within` 根据仓库相对路径筛选有明确归属的节点。孤立节点保留，边的两个端点都必须入选。
+
+```go
+files := g.Documents().Within(func(path string) bool {
+    return strings.HasPrefix(path, "src/")
+})
+for edge := range files.Relations(codegraph.DependsOn) {
+    for _, id := range edge.SourceRelationIDs {
+        proof, ok := g.SourceRelation(id)
+        if ok {
+            fmt.Println(proof.Kind, proof.Location.Path)
+        }
+    }
+}
+```
+
+节点按 ID 遍历。关系先返回聚合依赖，再返回直接关系，各组内按 ID 排序。
+`Relations` 的参数精确匹配关系种类，省略时读取该层全部关系。
+迭代器为稳定顺序暂存匹配的键，逐条生成独立的返回值。修改返回值不会改变图。
+需要完整切片时仍可调用 `g.Nodes()` 和 `g.Relations()`。只需要原始规模时使用 `g.Size()`。
+
 ## 由外向内理解依赖
 
 对于仓库中的一个声明，CodeGraph 优先查明**其他文件中的哪些声明直接使用了它，以及如何使用**。

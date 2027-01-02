@@ -163,6 +163,14 @@ func TestPublicationStorage(t *testing.T) {
 	if g.relations["call"] != out.Relations["call"] || len(g.relations) != 1 || len(g.Relations()) != 3 {
 		t.Fatal("expected one stored edge and two derived placements")
 	}
+	for _, v := range []View{g.View(), g.Symbols(), g.Documents(), g.Directories()} {
+		for range v.Nodes() {
+			break
+		}
+		for range v.Relations() {
+			break
+		}
+	}
 	if g.levels.relationLevel(g.relations["call"].Relation("call")) != "symbol" || len(g.SymbolIDs()) != 2 || len(g.DocumentDependencies()) != 0 || len(g.DirectoryDependencies()) != 0 || g.cypherIndex != nil {
 		t.Fatal("native views must classify calls without building a Cypher index")
 	}
