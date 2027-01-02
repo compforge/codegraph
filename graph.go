@@ -8,6 +8,12 @@ import (
 // Graph is a read-only snapshot with symbol, document and directory views.
 type Graph = graph.Graph
 
+// GraphFacts shares just the immutable tables, independent of the report and query caches.
+type GraphFacts = graph.Facts
+
+// GraphView reads a publication at one level and optional path scope.
+type GraphView = graph.View
+
 type Manifest = pkg.Manifest
 type DocumentNode = graph.DocumentNode
 type DirectoryNode = graph.DirectoryNode

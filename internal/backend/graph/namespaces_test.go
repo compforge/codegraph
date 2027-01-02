@@ -15,7 +15,7 @@ import (
 
 // Exercise query policy on graph values alone, including DAGs and cyclic input.
 func namespaceQueryGraph() *Graph {
-	g := &Graph{nodes: map[string]pkg.Node{}, relations: emission.EdgeTable{}, timeout: time.Second, limits: graphstore.Limits{Hops: 8, Rows: 100, Bytes: 1 << 20}}
+	g := &Graph{facts: Facts{nodes: map[string]pkg.Node{}, relations: emission.EdgeTable{}}, timeout: time.Second, limits: graphstore.Limits{Hops: 8, Rows: 100, Bytes: 1 << 20}}
 	for _, n := range []pkg.Node{
 		{ID: "root", Kind: pkg.Module}, {ID: "a", Kind: pkg.Namespace}, {ID: "b", Kind: pkg.Namespace},
 		{ID: "class", Kind: pkg.Class, Location: &pkg.Location{Path: "a.ts"}, Markers: []pkg.Marker{{Text: "original"}}},
