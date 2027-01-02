@@ -73,7 +73,7 @@ func (p *Preparation) Release() {
 
 // Graph starts with admitted documents. Declaration, binding and dispatch
 // enrich their evidence before projection creates the public graph.
-// +spec=Incremental inputs are detached at the end of preparation. No partial graph is published.
+// +spec=A solve detaches shared document inputs before trimming them. No partial graph is published.
 // +link=component://docs/compiler/README.md
 type Graph struct {
 	Result
@@ -236,7 +236,7 @@ func (g *Graph) FinishPreparation() {
 	g.Scope.documentsByDir = nil
 	g.Scope.Resolution = ResolutionContext{}
 
-	g.detachResolutionFiles()
+	g.retainResolutionFiles()
 	if g.Plan.StructureOnly {
 		g.FinishResolution()
 	}

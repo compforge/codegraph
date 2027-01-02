@@ -47,12 +47,16 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 						t.Fatal("incorrect type and value spaces")
 					}
 					for path, f := range c.Scope.Files {
-						f.Lexical = nil
+						if f.Lexical != nil {
+							t.Fatalf("%s: discovery retained lexical inputs", path)
+						}
 						f.Language = ""
 						c.Scope.Files[path] = f
 					}
 
-					c.Scope.Resolution.External = nil
+					if c.Scope.Resolution.External != nil {
+						t.Fatal("discovery retained external name resolvers")
+					}
 					c.DirectImports = nil
 					c.FinishPreparation()
 				}

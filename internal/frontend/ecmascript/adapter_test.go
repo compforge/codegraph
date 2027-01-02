@@ -49,6 +49,9 @@ func TestEarlyReceiverFlow(t *testing.T) {
 		if err := ensureReaching(t.Context(), g, early, 2); err != nil {
 			t.Fatal(err)
 		}
+		if g.Files["a.ts"].StructuredFlow == nil || g.Files["empty.ts"].StructuredFlow == nil {
+			t.Fatal("early query released flow before receiver analysis finished")
+		}
 		if len(g.Preparation.GuardFlows) != 0 || len(g.Reaching) != 2 || g.Remaining(2) != 1 {
 			t.Fatalf("unexpected partial work %+v", g.Reaching)
 		}
@@ -59,6 +62,11 @@ func TestEarlyReceiverFlow(t *testing.T) {
 		}
 		if err := complete(g); err != nil {
 			t.Fatal(err)
+		}
+		for _, path := range paths {
+			if g.Files[path].StructuredFlow != nil || g.Scope.Files[path].StructuredFlow != nil {
+				t.Fatalf("%s: final pass retained structured flow", path)
+			}
 		}
 		if len(g.Preparation.GuardFlows) != 0 || g.FlowSteps != full.FlowSteps || g.Remaining(2) != 0 || !reflect.DeepEqual(g.Reaching, full.Reaching) {
 			t.Fatalf("demand=%v steps %d want %d definitions %+v", demand, g.FlowSteps, full.FlowSteps, g.Reaching)

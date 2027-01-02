@@ -19,6 +19,7 @@ func TestDocumentFlowOwnership(t *testing.T) {
 		Calls:           []Call{{Name: "f", CalleeReference: 1}},
 		MemberReceivers: map[Span]Span{at: {End: 1}},
 		StructuredFlow:  StructuredFlow{{}},
+		Lexical:         &SymbolTable{},
 		Values:          &ValueFlow{Values: map[Span]ValueExpr{at: {Name: "f"}}},
 		Predeclared:     &PredeclaredNames{},
 	}
@@ -34,6 +35,14 @@ func TestDocumentFlowOwnership(t *testing.T) {
 		g := source.ForkSources()
 		g.Plan = AnalysisPlan{DemandDriven: true}
 		g.BeginAnalysis(Limits{})
+		g.ReleaseStructuredFlow([]string{path})
+		if g.Files[path].StructuredFlow != nil || g.Files[path].Lexical == nil || g.Files[path].Values == nil {
+			t.Fatal("definition pass released later inputs")
+		}
+		g.ReleaseLexical(path)
+		if g.Scope.Files[path].Lexical != nil || g.Files[path].MemberReceivers[at].End != 1 {
+			t.Fatal("lexical release changed receiver evidence")
+		}
 		g.FinishPreparation()
 		return g
 	}
@@ -47,7 +56,7 @@ func TestDocumentFlowOwnership(t *testing.T) {
 		t.Fatal("completed solve retained operands")
 	}
 	if v := second.Files[path].Values; v == nil || v.Values[at].Name != "f" || source.Files[path].Values != input.Values ||
-		len(source.Files[path].StructuredFlow) != 1 || source.Files[path].MemberReceivers[at].End != 1 {
+		source.Files[path].Lexical != input.Lexical || len(source.Files[path].StructuredFlow) != 1 || source.Files[path].MemberReceivers[at].End != 1 {
 		t.Fatal("release affected another reader")
 	}
 	f := first.Files[path]

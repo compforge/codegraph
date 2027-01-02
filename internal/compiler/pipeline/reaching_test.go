@@ -22,6 +22,9 @@ func TestReachingDefinitionsBeforeLinking(t *testing.T) {
 		}
 		switch step.name {
 		case "reaching definitions":
+			if f := c.Files["app.py"]; f.StructuredFlow != nil || f.Lexical == nil {
+				t.Fatal("expected lexical inputs without structured flow before linking")
+			}
 			if len(c.Preparation.GuardFlows) != 0 {
 				t.Fatal("unguarded control flow retained after solving")
 			}

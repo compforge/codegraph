@@ -103,7 +103,7 @@ export function use() { return choose(true) }`,
 	}
 	finish := func(r *ir.Graph) map[string]string {
 		t.Helper()
-		if err := Finish(ctx, r, cfg.Limits); err != nil {
+		if err := Finish(ctx, r, cfg.Limits, SemanticIR); err != nil {
 			t.Fatal(err)
 		}
 		checkResolutionReleased(t, r)
@@ -153,7 +153,7 @@ export function use() { return choose(true) }`,
 	short.FlowSteps = g.FlowSteps - 1
 	var limit *ir.LimitError
 	limited := restore(short)
-	if err := Finish(ctx, limited, short); !errors.As(err, &limit) || limit.Resource != "FlowSteps" {
+	if err := Finish(ctx, limited, short, SemanticIR); !errors.As(err, &limit) || limit.Resource != "FlowSteps" {
 		t.Fatalf("expected call resolution flow limit, got %v", err)
 	}
 	checkResolutionReleased(t, limited)

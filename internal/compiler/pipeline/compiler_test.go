@@ -83,7 +83,7 @@ func TestDiscoveryWithoutCallPasses(t *testing.T) {
 			t.Fatalf("%s: unexpected discovery inputs %+v", path, in)
 		}
 	}
-	if err := Finish(t.Context(), g, config.Limits); err != nil {
+	if err := Finish(t.Context(), g, config.Limits, SemanticIR); err != nil {
 		t.Fatal(err)
 	}
 	if len(g.Discovery) != 0 || len(g.Uses["a"]) != 1 || len(g.Uses["b"]) != 1 {
@@ -386,7 +386,7 @@ func (a Config) compile(ctx context.Context, input extension.Input) (*ir.Graph, 
 	if err != nil {
 		return nil, err
 	}
-	return g, Finish(ctx, g, a.Limits)
+	return g, Finish(ctx, g, a.Limits, SemanticIR)
 }
 
 // +case=An adapter can compose module lookup and argument binding without
@@ -406,7 +406,7 @@ func TestCallOperationComposition(t *testing.T) {
 	if len(g.Resolution.Inputs.Plans) != 1 || !reflect.DeepEqual(g.Resolution.Inputs.Plans[0].Operations, input.Units[0].Pipeline.Calls) {
 		t.Fatalf("call plans=%v", g.Resolution.Inputs.Plans)
 	}
-	if err := Finish(t.Context(), g, config.Limits); err != nil {
+	if err := Finish(t.Context(), g, config.Limits, SemanticIR); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(g.Resolution.Inputs, ir.CallInputs{}) {

@@ -268,9 +268,15 @@ func TestDefinitionLifetime(t *testing.T) {
 	if err := pass.Run(t.Context(), g, paths, 10); !errors.Is(err, ir.ErrEvidenceLimit) || g.Nodes[ref].Summary != nil || len(g.Preparation.InlineSummaries) != 0 || len(g.Reaching) != 0 {
 		t.Fatalf("failed refinement leaked results: %v", err)
 	}
+	if g.Files["a"].StructuredFlow == nil {
+		t.Fatal("failed pass released its retry input")
+	}
 	charged := g.FlowSteps
 	if err := pass.Run(t.Context(), g, paths, 10); err != nil {
 		t.Fatal(err)
+	}
+	if g.Files["a"].StructuredFlow != nil || g.Files["b"].StructuredFlow != nil {
+		t.Fatal("completed pass retained structured flow")
 	}
 	if !slices.Equal(visited, []string{"a", "a", "b"}) || len(g.Preparation.GuardFlows) != 0 || len(g.Reaching) != 2 || !slices.Equal(g.Nodes[ref].Summary.SynchronousReturns(), []ir.Span{result}) {
 		t.Fatalf("unexpected lifetime: %v %+v", visited, g.Nodes[ref].Summary)

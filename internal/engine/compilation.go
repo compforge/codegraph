@@ -141,7 +141,7 @@ func (e *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 }
 
 func (a *pendingAnalysis) snapshot(ctx context.Context) (*SemanticIR, error) {
-	result, err := a.finish(ctx)
+	result, err := a.finish(ctx, pipeline.SemanticIR)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +154,7 @@ func (a *pendingAnalysis) snapshot(ctx context.Context) (*SemanticIR, error) {
 
 // finish consumes the pending graph. The caller chooses which completed
 // tables to keep. Semantic findings acquire public owners during emission.
-func (a *pendingAnalysis) finish(ctx context.Context) (ir.Result, error) {
+func (a *pendingAnalysis) finish(ctx context.Context, output pipeline.Output) (ir.Result, error) {
 	g, report := a.graph, &a.input.Report
 	a.graph = nil
 	if err := ctx.Err(); err != nil {
@@ -162,7 +162,7 @@ func (a *pendingAnalysis) finish(ctx context.Context) (ir.Result, error) {
 	}
 	if report.Analysis.Level != "" {
 		started := time.Now()
-		if err := pipeline.Finish(ctx, g, a.limits); err != nil {
+		if err := pipeline.Finish(ctx, g, a.limits, output); err != nil {
 			return ir.Result{}, analysisError(err, a.limits.Evidence)
 		}
 		stats := &report.Analysis
@@ -276,7 +276,7 @@ func (e *compilation) solve(ctx context.Context) (*solution, error) {
 }
 
 func (e *compilation) complete(ctx context.Context, pending *pendingAnalysis) (*solution, error) {
-	result, err := pending.finish(ctx)
+	result, err := pending.finish(ctx, pipeline.SymbolGraph)
 	if err != nil {
 		return nil, err
 	}
