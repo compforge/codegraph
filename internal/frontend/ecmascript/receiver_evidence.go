@@ -368,8 +368,8 @@ func (targets sourceMembers) projectedSelection(ctx context.Context, g *ir.Graph
 	return out, nil
 }
 
-// Index the source operands used to check the SDK result against runtime
-// import bindings. Ordinary receiver proofs do not need these indexes.
+// Borrow return operands from the document and index constructors only
+// when checking SDK results against runtime import bindings.
 type receiverOperands map[string]receiverSites
 
 type receiverSites struct {
@@ -380,14 +380,9 @@ func (operands receiverOperands) forFile(f ir.Facts) receiverSites {
 	if sites, ok := operands[f.Path]; ok {
 		return sites
 	}
-	sites := receiverSites{returns: map[Span]Span{}, constructors: map[Span]Span{}}
-	for _, body := range f.StructuredFlow {
-		if body.ResultSite.End == 0 || len(body.Actions) == 0 {
-			continue
-		}
-		if jump, ok := body.Actions[len(body.Actions)-1].(ir.FlowJump); ok && jump.Kind == ir.Return {
-			sites.returns[body.ResultSite] = jump.Result
-		}
+	sites := receiverSites{constructors: map[Span]Span{}}
+	if syntax, ok := f.Values.Syntax.(*valueSyntax); ok {
+		sites.returns = syntax.terminalReturns
 	}
 	for _, call := range f.Calls {
 		if call.Receiver == "" && len(call.Targets) == 1 && call.Targets[0].Kind == "constructor" {

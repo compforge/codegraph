@@ -102,6 +102,8 @@ func permittedImport(from, dep string) bool {
 			return true
 		}
 		return dep == "frontend/adapters" || dep == "frontend/syntax" || analysis
+	case "compiler/analysis/flow":
+		return dep == "collector" || analysis
 	case "compiler/pipeline":
 		return analysis
 	case "backend/emission":

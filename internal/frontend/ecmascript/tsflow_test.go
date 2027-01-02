@@ -11,6 +11,34 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
+// +case=A later receiver lookup can recover the last syntactic return
+// after early flow collection. Reachable exits alone are not equivalent.
+// +link=component://docs/collector.md
+func TestTSFlowCollectedReceiverOperands(t *testing.T) {
+	const src = "export function make(flag:boolean){if(flag)return first();return last()} export function skip(flag:boolean){if(flag)return first()}"
+	f, err := Extract(t.Context(), Facts{Path: "provider.ts", Language: "typescript", Source: []byte(src)}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
+	if err := ensureReaching(t.Context(), g, []string{f.Path}, 100); err != nil {
+		t.Fatal(err)
+	}
+	owner := g.Scope.Files[f.Path]
+	if owner.StructuredFlow != nil || len(f.StructuredFlow) != 3 || owner.Values.Syntax.(*valueSyntax).bodyCount != 3 {
+		t.Fatal("collection changed the source or the logical body count")
+	}
+	sites := make(receiverOperands).forFile(owner)
+	if len(sites.returns) != 1 {
+		t.Fatalf("unexpected terminal returns: %v", sites.returns)
+	}
+	for name, result := range sites.returns {
+		if src[name.Start:name.End] != "make" || src[result.Start:result.End] != "last()" {
+			t.Fatalf("unexpected return operand: %v", sites.returns)
+		}
+	}
+}
+
 // +case=Inline callback results use the actual exits even without an
 // independently published declaration for the argument.
 func TestTSFlowCallbackExits(t *testing.T) {

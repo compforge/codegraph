@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/compforge/codegraph/internal/collector"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg/resource"
 )
@@ -24,21 +25,11 @@ func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, l
 	return DefinitionPass{}.Run(ctx, g, paths, limit)
 }
 
-// Run is the final consumer of structured flow for this language unit.
-// Early receiver queries use Ensure while other files may still read it.
-// +link=component://docs/resource.md#控制流图的生命周期
+// Run serves both early queries and the regular language pass.
+// +spec=Only committed definitions, including empty results, allow a
+// later query to skip the document. Failed documents retain their input.
+// +link=component://docs/collector.md
 func (pass DefinitionPass) Run(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	if err := pass.Ensure(ctx, g, paths, limit); err != nil {
-		return err
-	}
-	g.ReleaseStructuredFlow(paths)
-	return nil
-}
-
-// +spec=The reaching result, including an empty result, is the completion
-// marker. A CFG is temporary unless guard binding still needs its edges.
-// +link=component://docs/resource.md#控制流图的生命周期
-func (pass DefinitionPass) Ensure(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -70,6 +61,7 @@ func (pass DefinitionPass) runDocument(ctx context.Context, g *ir.Graph, path st
 	if flow.cfg.HasGuards() {
 		g.Preparation.GuardFlows[path] = flow.cfg
 	}
+	collector.CollectDocument(g, path)
 	return nil
 }
 

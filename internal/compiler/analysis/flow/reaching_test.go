@@ -286,6 +286,36 @@ func TestDefinitionLifetime(t *testing.T) {
 	}
 }
 
+// +case=A later failure preserves earlier results and their charges. Retry
+// lowers only the unfinished document, including after an empty solution.
+// +link=component://docs/collector.md
+func TestDefinitionRetryAfterCollection(t *testing.T) {
+	f := ir.Facts{StructuredFlow: ir.StructuredFlow{{}}}
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f, "b": f}), ir.Limits{})
+	var visits []string
+	pass := DefinitionPass{Refine: func(_ context.Context, _ *ir.Graph, path string, _ ir.ControlFlow) error {
+		visits = append(visits, path)
+		if len(visits) == 2 {
+			return ir.ErrEvidenceLimit
+		}
+		return nil
+	}}
+	paths := []string{"a", "b"}
+	if err := pass.Run(t.Context(), g, paths, 10); !errors.Is(err, ir.ErrEvidenceLimit) {
+		t.Fatal(err)
+	}
+	if _, ready := g.Reaching["a"]; !ready || len(g.Reaching) != 1 ||
+		g.Files["a"].StructuredFlow != nil || g.Files["b"].StructuredFlow == nil {
+		t.Fatal("collection did not follow document completion")
+	}
+	if err := pass.Run(t.Context(), g, paths, 10); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(visits, []string{"a", "b", "b"}) || len(g.Reaching) != 2 || g.Files["b"].StructuredFlow != nil {
+		t.Fatalf("unexpected retry: %v", visits)
+	}
+}
+
 // +case=The same document may acquire a setter effect after a new declaration
 // is loaded. Only an unchanged write sequence can reuse the fixed point.
 // +link=component://docs/resource.md#跨批次复用到达定义
