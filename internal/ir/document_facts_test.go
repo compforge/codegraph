@@ -35,7 +35,7 @@ func TestDocumentFlowOwnership(t *testing.T) {
 		g := source.ForkSources()
 		g.Plan = AnalysisPlan{DemandDriven: true}
 		g.BeginAnalysis(Limits{})
-		g.ReleaseStructuredFlow([]string{path})
+		g.ReleaseStructuredFlow(path)
 		if g.Files[path].StructuredFlow != nil || g.Files[path].Lexical == nil || g.Files[path].Values == nil {
 			t.Fatal("definition pass released later inputs")
 		}

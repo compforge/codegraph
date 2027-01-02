@@ -103,6 +103,10 @@ JS、TS 和 TSX 的静态键、解构、回调和成员写入结合 SDK 节点�
 
 ## 编译器提供的接收者类型
 
+[提取控制流](../../internal/frontend/ecmascript/flow.go)时，Frontend 在文档的 `Values.Syntax` 中记录函数体最后一条操作直接返回的表达式位置，
+并保存包含模块在内的执行体数量。前者用于跨文档核对工厂返回的接收者，后者使对象展开查询在[回收控制流](../collector.md#文档求解完成时)前后计费一致。
+函数可能有多个可达出口。`terminalReturns` 只回答末尾操作的问题，所有可达返回值由 Compiler 的函数摘要描述。
+
 调用或下标取值可以改变对象的来源。例如 `Object.values(table)[0].save()` 中，
 `Object.values` 属于标准库，`save` 可能定义在仓内。适配器从 SDK 节点识别计算得到的接收者，
 在引用和调用上记录 `ComputedReceiver`，推迟来源判断，让 checker 查询最终成员。

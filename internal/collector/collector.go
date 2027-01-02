@@ -9,6 +9,16 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+// CollectDocument runs after the compiler commits a document's results.
+// +spec=Reaching definitions certify that lowering consumed the structured
+// input. Guard CFGs, return operands and summaries have independent readers.
+// +link=component://docs/collector.md
+func CollectDocument(g *ir.Graph, path string) {
+	if _, solved := g.Reaching[path]; solved {
+		g.ReleaseStructuredFlow(path)
+	}
+}
+
 // Collect consumes a private solution after reporting and scheduling. Only
 // publication may read it afterwards. Discard the solution on cancellation.
 // +spec=Navigation roots include unresolved sites, even without target edges.

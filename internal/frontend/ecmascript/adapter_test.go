@@ -49,8 +49,9 @@ func TestEarlyReceiverFlow(t *testing.T) {
 		if err := ensureReaching(t.Context(), g, early, 2); err != nil {
 			t.Fatal(err)
 		}
-		if g.Files["a.ts"].StructuredFlow == nil || g.Files["empty.ts"].StructuredFlow == nil {
-			t.Fatal("early query released flow before receiver analysis finished")
+		if g.Files["a.ts"].StructuredFlow != nil || g.Files["empty.ts"].StructuredFlow != nil ||
+			g.Files["b.ts"].StructuredFlow == nil || scope.Files["a.ts"].StructuredFlow == nil {
+			t.Fatal("collection must detach only completed documents in this solve")
 		}
 		if len(g.Preparation.GuardFlows) != 0 || len(g.Reaching) != 2 || g.Remaining(2) != 1 {
 			t.Fatalf("unexpected partial work %+v", g.Reaching)

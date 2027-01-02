@@ -10,6 +10,22 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+// +case=Reaching definitions, even empty ones, determine collection per document.
+func TestCollectDocument(t *testing.T) {
+	const path = "a.py"
+	facts := ir.Facts{StructuredFlow: ir.StructuredFlow{{}}}
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{path: facts}), ir.Limits{})
+	CollectDocument(g, path)
+	if g.Files[path].StructuredFlow == nil {
+		t.Fatal("unsolved document lost its flow")
+	}
+	g.RecordReaching(path, ir.ReachingDefinitions{}, 0)
+	CollectDocument(g, path)
+	if g.Files[path].StructuredFlow != nil {
+		t.Fatal("solved document retained its flow")
+	}
+}
+
 // +case=An unresolved call has no edge. A type use and an extends clause
 // share a public kind but need different syntax tables at the same ordinal.
 // +link=component://docs/collector.md

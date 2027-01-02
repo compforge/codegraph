@@ -69,6 +69,7 @@ func (d *Dialect) projectFlow() {
 	d.f.StructuredFlow = ir.StructuredFlow{{}}
 	actions := r.actions(nil, d.file.AsNode())
 	d.f.StructuredFlow[0].Actions = append(r.seeds, actions...)
+	syntax.bodyCount = len(d.f.StructuredFlow)
 	for i, decl := range d.f.Declarations {
 		if decl.Kind == "variable" && v.Reassigned[decl.NameSpan] {
 			d.f.Declarations[i].Callable = false
@@ -184,6 +185,14 @@ func (r *flowReader) function(n *ast.Node) []ir.FlowAction {
 		r.syntax.complexReturns[body.ResultSite] = true
 	}
 	body.Actions = append(r.seeds, body.Actions...)
+	if body.ResultSite.End != 0 && len(body.Actions) != 0 {
+		if jump, ok := body.Actions[len(body.Actions)-1].(ir.FlowJump); ok && jump.Kind == ir.Return {
+			if r.syntax.terminalReturns == nil {
+				r.syntax.terminalReturns = make(map[Span]Span)
+			}
+			r.syntax.terminalReturns[body.ResultSite] = jump.Result
+		}
+	}
 	r.f.StructuredFlow = append(r.f.StructuredFlow, body)
 	return r.captures
 }

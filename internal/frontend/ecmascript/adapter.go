@@ -117,7 +117,7 @@ func Pipeline() extension.Pipeline {
 			{Name: "references", Run: rules.References},
 		},
 		PrepareCalls: []extension.Pass{
-			{Name: "reaching definitions", Run: finishReaching},
+			{Name: "reaching definitions", Run: ensureReaching},
 			{Name: "receiver operands", Run: rules.PrepareCalls},
 		},
 		Calls: []ir.CallOperation{ir.ResolveMutableMembers, ir.BindArguments, ir.DispatchValues},
@@ -127,16 +127,9 @@ func Pipeline() extension.Pipeline {
 // +spec=Receiver queries can request return summaries and definitions
 // early. Call preparation solves only the remaining files.
 // +link=component://docs/compiler/pipeline.md#编译顺序
-func definitions(g *ir.Graph) flow.DefinitionPass {
-	return flow.DefinitionPass{Effect: setterEffect(g), Refine: refineCaptures}
-}
-
 func ensureReaching(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	return definitions(g).Ensure(ctx, g, paths, limit)
-}
-
-func finishReaching(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	return definitions(g).Run(ctx, g, paths, limit)
+	pass := flow.DefinitionPass{Effect: setterEffect(g), Refine: refineCaptures}
+	return pass.Run(ctx, g, paths, limit)
 }
 
 func inferMembers(rules module.Rules) extension.PassFunc {

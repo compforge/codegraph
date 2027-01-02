@@ -36,7 +36,7 @@ Frontend、Compiler 和 Scheduler 围绕同一张 Semantic Graph 读取、贡献
 | Frontend | 提取新文档的源码事实，提供语言特有的 Pass 和 Resolver |
 | Compiler | 统一编排 Pass，按证据增删或更新节点、边及其属性，依据 IR 规则检查缺口 |
 | Scheduler | 读取与 Goal 有关的缺口，结合候选文档选择下一批路径 |
-| [Collector](collector.md) | 调度观察结束后，根据发布需要回收本轮求解数据 |
+| [Collector](collector.md) | 在文档求解完成和图发布前，按剩余读者回收数据 |
 | Engine | 接纳文档，决定何时求解和发布，管理各批次的资源与生命周期 |
 | Backend | 将求解结果投影为 Symbol Graph 及其衍生图 |
 
@@ -51,6 +51,7 @@ flowchart TB
     Frontend -->|写入源码事实| SG[Semantic Graph]
     Compiler <-->|读取事实并补全关系| SG
     SG -->|静态导入缺口| Scheduler
+    Compiler -->|单文档到达定义完成| Collector
     Engine -->|发布前| Collector
     Collector <-->|检查与回收| SG
     SG --> Backend --> Symbol[Symbol Graph]

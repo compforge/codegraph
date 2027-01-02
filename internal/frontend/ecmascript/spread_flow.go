@@ -95,7 +95,7 @@ func (operands receiverOperands) factoryPropertyInputs(ctx context.Context, g *i
 		return nil, nil
 	}
 	if _, cached := operands[t.Path]; !cached {
-		if err := g.ChargeFlow(len(owner.StructuredFlow) + len(owner.Calls)); err != nil {
+		if err := g.ChargeFlow(syntax.bodyCount + len(owner.Calls)); err != nil {
 			return nil, err
 		}
 	}

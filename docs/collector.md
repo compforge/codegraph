@@ -3,7 +3,18 @@
 [Scheduler](scheduler.md) 判断下一批需要读哪些文档。[Collector](../internal/collector) 判断当前求解结果中哪些数据还有读者。
 两个判断都依赖 Semantic Graph。各 Pass 仍在最后一次使用后主动 [Release](resource.md#计算与释放契约) 自己的临时数据。
 
-## 回收时机
+## 文档求解完成时
+
+Compiler 的[到达定义 Pass](../internal/compiler/analysis/flow/reaching.go) 每完成一份文档，就把结果、函数摘要和仍需使用的守卫 CFG 写入 Semantic Graph，
+然后调用 `CollectDocument`。Collector 只检查这个路径。图中已有该文档的到达定义记录，即使结果为空，也说明结构化控制流已完成本轮求解任务。
+Collector 只放开工作图中的 `StructuredFlow`。缓存和其他批次仍可读取原始输入。
+
+例如 TypeScript 在绑定阶段提前求解 `factory.ts`，稍后分析 `app.ts` 的接收者时仍要确认工厂返回的表达式。
+Frontend 将[返回位置](frontend/typescript.md#编译器提供的接收者类型)留在文档上，这次查询可以直接读取。
+如果下一份文档求解失败，重试时直接复用前一份的结果，失败文档仍有完整输入。
+[回归用例](../internal/compiler/analysis/flow/reaching_test.go)覆盖部分完成后的重试。
+
+## 直接发布前
 
 [Engine](engine.md#按批次执行分析) 在每次直接发布前同步执行一次回收。Compiler 已完成验证和统计，
 Scheduler 也已读完本轮的模块和调用缺口。此时可以放开 `Uses`、原始绑定和声明分组索引，

@@ -38,15 +38,13 @@ func (g *Graph) workingFiles() map[string]Facts {
 	return g.Files
 }
 
-// ReleaseStructuredFlow follows the final definition pass, including files
-// solved on demand. Guard CFGs and return summaries have separate owners.
-func (g *Graph) ReleaseStructuredFlow(paths []string) {
-	for _, path := range paths {
-		f := g.Scope.Files[path]
-		if f.StructuredFlow != nil {
-			f.StructuredFlow = nil
-			g.workingFiles()[path] = f
-		}
+// ReleaseStructuredFlow detaches only this solve's input. A sibling solve
+// may still need the original document under different call effects.
+func (g *Graph) ReleaseStructuredFlow(path string) {
+	f := g.Scope.Files[path]
+	if f.StructuredFlow != nil {
+		f.StructuredFlow = nil
+		g.workingFiles()[path] = f
 	}
 }
 

@@ -8,6 +8,10 @@ import (
 )
 
 type valueSyntax struct {
+	// Receiver proofs use the final syntactic return, independently of
+	// which exits the control-flow solver proves reachable.
+	terminalReturns  map[Span]Span
+	bodyCount        int
 	scopes           map[Span]int
 	literalFactories map[Span]bool
 	instanceReads    map[Span]bool
