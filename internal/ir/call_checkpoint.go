@@ -36,7 +36,7 @@ func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
 		return err
 	}
 	g.Resolution = CallResolution{
-		documents: g.Files,
+		flows:     documentFlows{files: g.Files},
 		Inputs:    r.CallInputs,
 		Hierarchy: hierarchy,
 		Names:     r.Names,

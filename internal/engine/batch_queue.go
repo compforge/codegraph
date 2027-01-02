@@ -12,6 +12,7 @@ import (
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/backend/graph"
 	"github.com/compforge/codegraph/internal/backend/identity"
+	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
@@ -256,14 +257,7 @@ func (g *batchQueue) extractForAnalysis(ctx context.Context, doc Document) (ir.F
 	if err != nil {
 		return ir.Facts{}, err
 	}
-	f.Statements = nil
-	if g.opts.Level == analysis.O0 {
-		f.StructuredFlow = nil
-		f.Values = nil
-		f.MemberReceivers = nil
-		f.Predeclared = nil
-	}
-	return f, nil
+	return f.ForAnalysis(pipeline.Plan(g.opts.Level)), nil
 }
 
 // Admission waits for all readers of the scan before transferring facts.

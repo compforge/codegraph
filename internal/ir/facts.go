@@ -216,17 +216,6 @@ func (f *Facts) MaterialBytes() int64 {
 	return int64(len(f.Source) + len(f.Symlink) + len(f.Gitlink))
 }
 
-// +link=component://docs/ir/README.md#事实的生命周期
-func (f Facts) resolutionFacts() Facts {
-	return Facts{
-		Path: f.Path, Language: f.Language, Symlink: f.Symlink, Gitlink: f.Gitlink,
-		Source: f.Source, LineStarts: f.LineStarts, Manifest: f.Manifest,
-		Declarations: f.Declarations, DeclarationGroups: f.DeclarationGroups,
-		Calls: f.Calls, References: f.References, TypeRelations: f.TypeRelations,
-		ResourceReferences: f.ResourceReferences, Values: resolutionValues(f.Values),
-	}
-}
-
 type Issue struct {
 	Code, Message     string
 	Subject, Relation string

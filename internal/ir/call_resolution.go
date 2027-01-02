@@ -13,7 +13,7 @@ type CallResolution struct {
 	Arguments ArgumentIndex
 
 	// Attached only after detaching the file table or decoding a checkpoint.
-	documents map[string]Facts
+	flows documentFlows
 }
 
 var _ resource.Resource = (*CallResolution)(nil)
@@ -21,11 +21,6 @@ var _ resource.Resource = (*CallResolution)(nil)
 // Only the private file table can release its remaining flow inputs.
 // +link=component://docs/ir/README.md#事实的生命周期
 func (r *CallResolution) Release() {
-	for path, file := range r.documents {
-		if file.Values != nil {
-			file.Values = nil
-			r.documents[path] = file
-		}
-	}
+	r.flows.Release()
 	*r = CallResolution{}
 }

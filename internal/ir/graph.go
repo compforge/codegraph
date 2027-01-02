@@ -236,21 +236,10 @@ func (g *Graph) FinishPreparation() {
 	g.Scope.documentsByDir = nil
 	g.Scope.Resolution = ResolutionContext{}
 
-	// A batch or extraction cache can own the original map and its slices.
-	// Retain only the file tables read by resolution, verification and publication.
-	files := make(map[string]Facts, len(g.Scope.Files))
-	for path, f := range g.Scope.Files {
-		if g.Plan.StructureOnly {
-			f.Values = nil
-		}
-		files[path] = f.resolutionFacts()
-	}
-	g.Scope.Files, g.Files = files, files
+	g.detachResolutionFiles()
 	if g.Plan.StructureOnly {
 		g.FinishResolution()
-		return
 	}
-	g.Resolution.documents = g.Files
 }
 
 // FinishResolution drops member lookup and dispatch inputs after the last
