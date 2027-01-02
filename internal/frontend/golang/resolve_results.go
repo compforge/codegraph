@@ -162,7 +162,7 @@ func (c *checker) declaredResults(f ir.Facts, result *GoType, methods *methodInd
 			// A copied package function has a name binding at the selector
 			// but the call itself is registered at the local alias.
 			if hint.Module != "" && len(targets) == 0 {
-				targets = methods.graph.Resolution.Names[at].Targets
+				targets = methods.graph.Resolution.Names.At(at).Targets
 			}
 			if len(targets) != 0 {
 				for _, target := range targets {

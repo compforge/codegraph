@@ -169,7 +169,7 @@ func TestCheckpointCallPlan(t *testing.T) {
 		"types":  func(r *resolutionRecord) { r.TypeSteps = -1 },
 		"proofs": func(r *resolutionRecord) { r.Proofs = 101 },
 		"operand": func(r *resolutionRecord) {
-			r.Names = map[SourceLocation]NameBinding{{Path: "types.ts"}: {Targets: []BindingTarget{{Ref: DeclarationRef("types.ts", 3), Confidence: Exact}}}}
+			r.Names = NameBindings{"types.ts": {Span{}: {Targets: []BindingTarget{{Ref: DeclarationRef("types.ts", 3), Confidence: Exact}}}}}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

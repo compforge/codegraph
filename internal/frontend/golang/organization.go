@@ -29,7 +29,7 @@ func exported(name string) bool {
 
 type NamespaceIndex struct {
 	*packageIndex
-	names map[ir.SourceLocation]ir.NameBinding
+	names ir.NameBindings
 }
 
 // A package can be qualified by a caller hint or by a newly admitted

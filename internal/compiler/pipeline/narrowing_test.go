@@ -32,7 +32,7 @@ func TestPythonNarrowingStages(t *testing.T) {
 				t.Fatalf("flow: %+v", flow)
 			}
 		case "names":
-			if targets := c.Resolution.Names[guard].Targets; len(targets) != 1 || targets[0].Ref != class {
+			if targets := c.Resolution.Names.At(guard).Targets; len(targets) != 1 || targets[0].Ref != class {
 				t.Fatalf("test operand: %+v", targets)
 			}
 		case "guard operands":

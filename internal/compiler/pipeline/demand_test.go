@@ -37,7 +37,7 @@ export function run() {
 			for _, text := range []string{"fn\n", "fn ||", "outer +", "count +"} {
 				start := strings.Index(source, text)
 				at := ir.Span{Start: start, End: start + len(strings.Fields(text)[0])}
-				_, bound := c.Resolution.Names[ir.SourceLocation{Path: path, Span: at}]
+				_, bound := c.Resolution.Names.Lookup(ir.SourceLocation{Path: path, Span: at})
 				if bound != (!demand || text != "count +") {
 					t.Fatalf("%s demand=%v operand %q bound=%v", path, demand, text, bound)
 				}

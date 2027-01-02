@@ -71,7 +71,7 @@ func (operands receiverOperands) factoryPropertyInputs(ctx context.Context, g *i
 	if _, spread := v.SpreadPrefixes[field.Input]; spread || call.Op != ir.CallResult || v.Values[call.Input].Op != ir.ValueName {
 		return nil, nil
 	}
-	targets := g.Resolution.Names[ir.SourceLocation{Path: site.Path, Span: call.Input}].Targets
+	targets := g.Resolution.Names.At(ir.SourceLocation{Path: site.Path, Span: call.Input}).Targets
 	if len(targets) != 1 || !targets[0].IsDeclaration() || targets[0].Confidence != ir.Exact || targets[0].Path == site.Path {
 		return nil, nil
 	}
@@ -116,7 +116,7 @@ func (operands receiverOperands) factoryPropertyInputs(ctx context.Context, g *i
 		if !contains(root, at) || values.Values[at].Op != ir.ValueName {
 			return nil, nil
 		}
-		local := g.Resolution.Names[ir.SourceLocation{Path: t.Path, Span: at}].ValueSite
+		local := g.Resolution.Names.At(ir.SourceLocation{Path: t.Path, Span: at}).ValueSite
 		if local.Path != t.Path || !contains(d.Span, local.Span) || values.Values[local.Span].Op != ir.AliasValue || values.Reassigned[local.Span] || syntax.annotated[local.Span] || !syntax.constructors[values.WriteSources[local.Span]] {
 			return nil, nil
 		}
@@ -141,7 +141,7 @@ func (p *receiverFlow) typedSpread(root Span) bool {
 			return true
 		}
 		if expr.Op == ir.ValueName && !p.syntax.nullish[part.Input] {
-			decl := p.graph.Resolution.Names[ir.SourceLocation{Path: p.path, Span: part.Input}].ValueSite
+			decl := p.graph.Resolution.Names.At(ir.SourceLocation{Path: p.path, Span: part.Input}).ValueSite
 			if decl.End != 0 && (p.values.WriteSources[decl.Span].End == 0 || p.values.Reassigned[decl.Span]) {
 				return true
 			}

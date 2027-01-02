@@ -44,7 +44,7 @@ func (g *Graph) VerifyDeclarations(ctx context.Context) error {
 }
 
 func (g *Graph) verifyNames(ctx context.Context) error {
-	for site, b := range g.Resolution.Names {
+	for site, b := range g.Resolution.Names.All {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

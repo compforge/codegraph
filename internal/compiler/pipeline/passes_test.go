@@ -428,7 +428,7 @@ func TestFactorySelectionAndSignature(t *testing.T) {
 		}
 		switch step.name {
 		case "names":
-			b := c.Resolution.Names[site("Factory")]
+			b := c.Resolution.Names.At(site("Factory"))
 			if len(b.Targets) != 1 || b.Targets[0].Ref != factory || len(c.Selections) != 0 || c.Nodes[open].Signature() != nil {
 				t.Fatalf("factory binding: %+v", b)
 			}
@@ -485,7 +485,7 @@ func TestGoSignatureResultSlot(t *testing.T) {
 				t.Fatalf("function: %+v", b)
 			}
 			load = b.Targets[0].Ref
-			binding := c.Resolution.Names[ir.SourceLocation{Path: "app.go", Span: site("Load")}]
+			binding := c.Resolution.Names.At(ir.SourceLocation{Path: "app.go", Span: site("Load")})
 			if len(binding.Targets) != 1 || binding.Targets[0].Ref != load {
 				t.Fatalf("callable: %+v", binding)
 			}
@@ -840,7 +840,7 @@ func TestCallableBeforeResultSelection(t *testing.T) {
 		}
 		switch step.name {
 		case "names":
-			b := c.Resolution.Names[load]
+			b := c.Resolution.Names.At(load)
 			if b.ValueSite.Path != "app.ts" || b.ValueSite.Start != strings.Index(src, "load") || len(c.Resolution.Callables) != 0 {
 				t.Fatalf("local binding: %+v", b)
 			}
@@ -1045,7 +1045,7 @@ export function use() { remote.run(); api.client.run() }`
 		}
 		if step.name == "names" {
 			for _, at := range uses {
-				if source := c.Resolution.Names[at].ValueSite; source.Path != decl.Path || source.Span != decl.Span {
+				if source := c.Resolution.Names.At(at).ValueSite; source.Path != decl.Path || source.Span != decl.Span {
 					t.Fatalf("value source of %+v: %+v", at, source)
 				}
 			}

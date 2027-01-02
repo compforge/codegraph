@@ -136,7 +136,7 @@ func (r Rules) Names(ctx context.Context, g *ir.Graph, paths []string, limit int
 				return err
 			}
 			at := ir.SourceLocation{Path: path, Span: call.NameSpan}
-			if _, ok := g.Resolution.Names[at]; ok || call.Blocked || call.CalleeExpression.End != 0 {
+			if _, ok := g.Resolution.Names.Lookup(at); ok || call.Blocked || call.CalleeExpression.End != 0 {
 				continue
 			}
 			var targets []bindingTarget
@@ -175,7 +175,7 @@ func bindReferenceOperand(g *ir.Graph, f ir.Facts, ref ir.Reference, local ir.Le
 		return nil
 	}
 	at := ir.SourceLocation{Path: f.Path, Span: ref.Span}
-	if _, exists := g.Resolution.Names[at]; exists {
+	if _, exists := g.Resolution.Names.Lookup(at); exists {
 		return nil
 	}
 	if err := g.Values.Charge(1); err != nil {
@@ -200,7 +200,7 @@ func (binder moduleBinder) bindOperands(g *ir.Graph, f ir.Facts, limit int) erro
 			return err
 		}
 		at := ir.SourceLocation{Path: f.Path, Span: site}
-		if _, exists := g.Resolution.Names[at]; exists {
+		if _, exists := g.Resolution.Names.Lookup(at); exists {
 			return nil
 		}
 		if g.Plan.DemandDriven && expr.LocalScalar {

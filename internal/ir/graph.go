@@ -44,6 +44,7 @@ func NewIncrementalState(mayAdmit func(string) bool) IncrementalState {
 // Preparation holds local analysis state until all language passes and
 // dependency preparation have finished. It never crosses a checkpoint.
 type Preparation struct {
+	BindingCapacity  int
 	InlineSummaries  map[SourceLocation]*FunctionSummary
 	DeclarationBases map[Ref]string // Instance models supplied by external base constructors.
 	ExportRules      []ExportRule
@@ -203,7 +204,7 @@ func (g *Graph) BeginAnalysis(limits Limits) {
 		OmittedMemberReads: make(map[string]map[int]bool),
 		MemberUses:         make(map[string][]int),
 	}
-	g.Resolution.Names = make(map[SourceLocation]NameBinding)
+	g.Resolution.Names = make(NameBindings)
 	g.Selections = make(map[SourceLocation]Selection)
 	g.Calls = make(map[string][]CallSite)
 }

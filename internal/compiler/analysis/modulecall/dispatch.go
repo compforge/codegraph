@@ -105,7 +105,7 @@ func (r *Resolver) bindValues(paths []string, limit int, direct bool) error {
 			q := operand{SourceLocation: ir.SourceLocation{Path: path, Span: expr.Input}}
 			if call.Receiver != "" && call.Imported && !g.MemberCallee(path, call).Known {
 				// Only a uniquely bound immutable export supplies an initializer.
-				decl := g.Resolution.Names[q.SourceLocation].ValueSite
+				decl := g.Resolution.Names.At(q.SourceLocation).ValueSite
 				if decl.End == 0 || decl.Path == path {
 					continue
 				}
@@ -283,7 +283,7 @@ func (r *Resolver) read(q operand) (callbackSource, error) {
 			// Revisit the actual receiver instead of its original allocation.
 			break
 		}
-		binding := g.Resolution.Names[q.SourceLocation]
+		binding := g.Resolution.Names.At(q.SourceLocation)
 		if binding.ValueSite.Path == q.Path && v.CapturedWrites[binding.ValueSite.Span] {
 			return callbackSource{}, nil
 		}
@@ -417,7 +417,7 @@ func (r *Resolver) Replaced(q ir.SourceLocation, expr ir.ValueExpr) bool {
 	if r.local[mutation{root, expr.Name}] && len(r.Definitions(q).Sites) == 0 {
 		return true
 	}
-	decl := r.graph.Resolution.Names[base].ValueSite
+	decl := r.graph.Resolution.Names.At(base).ValueSite
 	if !r.Mutated(root, expr.Name, q) && !r.Mutated(base, expr.Name, q) && !r.Mutated(decl, expr.Name, q) {
 		return false
 	}
@@ -518,7 +518,7 @@ func (r *Resolver) sources(q operand, effect bool) (callbackSource, error) {
 		if (!defs.MayBeUnbound || effect) && len(defs.Sites) > 0 {
 			return r.alternatives(q, defs.Sites)
 		}
-		binding := g.Resolution.Names[q.SourceLocation]
+		binding := g.Resolution.Names.At(q.SourceLocation)
 		if effect && binding.ValueSite.End != 0 {
 			q.SourceLocation, q.frame = binding.ValueSite, nil
 			return callbackSource{Kind: ir.CallbackAlternatives, Inputs: []operand{q}}, nil

@@ -158,7 +158,7 @@ func (l *memberLowering) lowerMissing(ctx context.Context, g *ir.Graph, s pkg.Me
 	if missing, found := batch.Missing[s]; found {
 		owner, admitted := targets.types[sourceLocation(missing.Owner)]
 		receiver := ir.SourceLocation{Path: s.Path, Span: ir.Span{Start: s.ReceiverStartByte, End: s.ReceiverEndByte}}
-		if (!admitted && !missing.Composite) || g.Resolution.Names[receiver].ValueSite != sourceLocation(missing.Binding) {
+		if (!admitted && !missing.Composite) || g.Resolution.Names.At(receiver).ValueSite != sourceLocation(missing.Binding) {
 			return nil
 		}
 		match, err := matchesReceiver(ctx, g, s, pkg.ReceiverType{}, false, false, operands)

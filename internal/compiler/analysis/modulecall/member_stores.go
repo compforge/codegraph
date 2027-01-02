@@ -23,7 +23,7 @@ func (r *Resolver) classWrite(path string, store ir.MemberStore, expr ir.ValueEx
 		return classWrite{}, false
 	}
 	g := r.graph
-	binding := g.Resolution.Names[ir.SourceLocation{Path: path, Span: store.PrototypeOf}]
+	binding := g.Resolution.Names.At(ir.SourceLocation{Path: path, Span: store.PrototypeOf})
 	if len(binding.Targets) != 1 || !binding.Targets[0].IsDeclaration() {
 		return classWrite{}, false
 	}
