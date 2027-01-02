@@ -32,6 +32,8 @@ func New(input Input) *Schedule {
 	return s
 }
 
+func (s *Schedule) Goal() analysis.Goal { return s.goal }
+
 func (s *Schedule) DiscoverImports() bool {
 	return s.goal == analysis.Dependencies || s.goal == analysis.Callees || s.goal == analysis.Callers
 }

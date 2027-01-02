@@ -97,6 +97,8 @@ confidence = "constrained"
   见 [TypeScript 导入别名](../../tests/cases/testdata/typescript/calls/callee-imports/) 和 [Python 导入](../../tests/cases/testdata/python/calls/callee-imports/)。
 - `[[callers]]` 用 `target` 指定被调用声明，`reads` 检查默认首批大小下的冷查询读取顺序，`documents` 检查最终图中按路径排列的文档。
   将目标的全部直接调用入边及证据与全量图比较。见 [TypeScript 重导出与同名遮蔽](../../tests/cases/testdata/typescript/calls/caller-imports/)。
+- `[[callers]]` 和 `[[callees]]` 可用 `missedCalls` 核对[目标覆盖范围](../analysis.md#目标覆盖范围)内未解析的调用记录数。
+  显式写 `0` 会检查没有这类记录，省略时不检查。见[同一声明的两个查询方向](../../tests/cases/testdata/typescript/calls/finding-owners/)。
 - `[[callers]]` 和 `[[callees]]` 均可用 `deferredImports` 和 `missingImports` 按报告顺序列出最终发布中主动跳过与真正缺失的静态导入。
   声明任意一组会同时检查两组，省略的一组应为空。见[导入覆盖示例](../../tests/cases/testdata/typescript/calls/import-coverage/)。
 - `[[documents]]` 和 `[[directories]]` 通过 `source`、`target` 路径检查有向 `depends_on`。`absent = true` 要求两端存在且没有这条边。见 [JavaScript 重导出](../../tests/cases/testdata/javascript/imports/reexport/)。

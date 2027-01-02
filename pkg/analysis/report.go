@@ -6,7 +6,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// Status describes coverage of a request, independently of diagnostics.
+// Status describes request execution, independently of diagnostics.
 type Status string
 
 const (
@@ -20,6 +20,7 @@ const (
 // forward discovery, unread documents may reveal additional dependencies.
 type Report struct {
 	GraphReport
+	Goal    Goal     `json:"goal"`
 	Status  Status   `json:"status"`
 	Pending []string `json:"pending,omitempty"`
 	// Unindexed lists paths whose reverse reference coverage is still unknown.

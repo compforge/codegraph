@@ -5,8 +5,17 @@ missed = ["unresolved_call", "unresolved_call", "unresolved_call"]
 source = "main.ts#run"
 reads = ["main.ts"]
 gaps = ["unresolved_call"]
+missedCalls = 1
 
 [[callees]]
 source = "main.ts#ready"
 reads = ["main.ts"]
 gaps = []
+missedCalls = 0
+
+# No proven callers of ready, but three calls in the searched file lack targets.
+[[callers]]
+target = "main.ts#ready"
+reads = ["main.ts"]
+documents = ["main.ts"]
+missedCalls = 3

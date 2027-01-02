@@ -119,6 +119,9 @@ func (c goalCase) stream(ctx context.Context, t *testing.T, req analysis.Request
 	var history []*cg.Graph
 	g, r, err := s.Stream(ctx, req, func(g *cg.Graph, r analysis.Report) {
 		history = append(history, g)
+		if r.Goal != req.Goal {
+			t.Fatalf("batch %d: goal=%v, want %v", len(history), r.Goal, req.Goal)
+		}
 		if r.Analysis.Level != c.level {
 			t.Fatalf("batch %d: level=%s, want %s", len(history), r.Analysis.Level, c.level)
 		}
