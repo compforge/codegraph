@@ -99,3 +99,7 @@ Backend 用 `cypher.GraphReader` 将 Semantic Graph 的公开投影提供给 GoG
 
 [发布策略](../admission.md#跨文件依赖保留)定义局部初始化依赖的来源和保留跨文件依赖所需的端点。
 [三层图一致性检查](../verifier/corpus.md#跨文件依赖保留率)分别验证分析深度和发布范围变化对依赖的影响。
+
+图算法和 Cypher 使用 [GoGraph 的 release 分支](https://github.com/qiankunli/GoGraph/tree/release)。
+升级时同步[根模块](../../go.mod)和 [Verifier 模块](../../tests/verifier/go.mod)的依赖版本。
+下游不会继承主模块的 `replace`，两个模块都应在没有 GoGraph 替换规则的条件下使用同一版本，见[版本契约测试](../../internal/gograph_test.go)。

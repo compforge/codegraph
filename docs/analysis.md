@@ -1,9 +1,110 @@
-# 分析请求、输入与结果
+# 分析模型、请求与结果
 
-一次分析只读取同一快照内的材料。调用方提供源码、相关清单与配置，CodeGraph 在这批材料中绑定依赖并发布只读图。
-[局部编译](compiler/README.md#局部编译)适用于所有入口。按路径请求材料时用 `Session.Analyze`，手头已有全部内容时可直接用 `Analyze`。
+查找 `save` 的调用者时，调用方知道声明的位置，却未必知道哪些文件会调用它。
+CodeGraph 从指定的快照中选择文档，随证据增加逐批发布只读图。每次发布都能从
+[目录、文档和符号](backend/graph.md)三个层次查询同一批依赖。
 
-| 输入和目标 | 入口 |
+- 已经选好文档时，用 `codegraph.Analyze` 编译这批材料，查看图和 `GraphReport`。
+- 希望按目标发现文档时，用 [`Session.Analyze`](#同一快照上的多次请求) 提交请求，或用 [`Session.Stream`](#分批发布) 观察每批结果。
+  返回的 `Report` 在 `GraphReport` 基础上给出请求进度和[目标覆盖范围](#目标覆盖范围)。
+
+## 选择分析目标
+
+调用方用 `Snapshot` 登记同一版本的文档路径和组件。每次请求用 `Scope` 限定可读范围，用 `Roots` 指定起点。
+**`Goal` 决定何时完成探索，[`Level`](#选择分析级别) 决定在选中的材料上推导哪些事实。**
+
+例如在同一个组件内，从 `main.go` 跟随静态依赖可能漏掉独立工具、测试和其他入口。需要覆盖这些文件时可保留同一个起点，将目标改为 `analysis.All`。
+
+| Goal | Roots | 完成条件 |
+|---|---|---|
+| `analysis.RootsOnly`（默认） | 至少一个文档根或组件根 | 已处理所有根展开的文档 |
+| `analysis.All` | 可省略，可指定优先文档根或组件根 | 已处理范围内的全部文档 |
+| `analysis.Dependencies` | 至少一个文档根或组件根 | 范围内没有待处理的静态依赖 |
+| `analysis.Callees` | 一个符号，可追加文档根或组件根 | 已处理目标声明所需的静态依赖 |
+| `analysis.Callers` | 一个符号，可追加文档根或组件根 | 已完成范围内的反向搜索并处理候选 |
+
+`analysis.Request{Goal: analysis.All}` 覆盖会话允许的整个仓库快照。限定一个或多个组件只需设置 `Scope.Components`。
+有优先文档时先按指定顺序处理，剩余文档按快照相对路径排序。中断时 `Pending` 包含还没发布的文档。
+
+### 选择分析级别
+
+查询调用关系需要名称绑定。即使 `All` 读完范围内的所有文档，O0 也只提供结构。
+O2 可以在一份文档里分析局部读写，范围外的文件仍不会参与绑定。
+
+`analysis.Request.Validate()` 可以在不读取快照的情况下检查级别和目标组合。
+Session 会用 `Options.Level` 补齐请求中省略的级别，两处均省略时采用 `analysis.O2`。继承 `analysis.O0` 的调用查询会在读取源码前失败，
+显式指定 `analysis.O1` 或 `analysis.O2` 只影响当前请求。发布后可通过 `report.Analysis.Level` 查看实际级别。
+
+按消费方所需的事实选择分析级别。三个级别都会发布三层图，各层可查询的事实取决于本轮分析。
+
+| 消费目标 | 建议起点 | 需要的事实 |
+|---|---|---|
+| 展示文件大纲 | `O0` | 声明、归属和嵌套 |
+| [从改动文件查找候选测试](backend/query.md#从改动文件查找候选测试) | `O1` | Document 之间的有向 `depends_on`，包括导入和跨文件符号依赖 |
+| 导航到文件内的读写和调用位置 | `O2` | 完整的局部关系和源码使用节点 |
+
+例如优先分析跨文件依赖时，可使用下列配置。
+
+```go
+graph, report, err := codegraph.Analyze(ctx, snapshot, documents, codegraph.Options{
+    Level: analysis.O1,
+})
+```
+
+`O1` 会省略一部分局部读写和导航节点，仍会推导跨文件调用所依赖的局部接收者和函数值。
+[Admission](admission.md) 还可以排除部分输入或只发布部分声明。端点被过滤时，对应的跨文件关系也可能随之消失。
+
+三个级别共享提取过程。比较计划时可向不同 Batch 提交同一份 Facts，再核对 `Uses`、`FlowSteps`、`TypeSteps` 和目标关系的证据。
+详见[分析目标与执行计划](compiler/pipeline.md#分析目标与执行计划)。
+
+## Demand 与 Gap
+
+**Demand 描述当前目标需要的证据，Gap 描述当前分析级别下仍缺少的证据。**
+例如，Compiler 可以在求解前根据目标声明用到的导入名提出需求，Frontend 据此查找候选文档。
+求解后，如果某条静态导入仍缺少模块目标，[调度器](scheduler.md#根据导入事实调度)可以优先选择能补齐它的候选文档。
+
+以[查找 `save` 的调用者](../tests/cases/testdata/typescript/calls/returned-callback/)为例，下面摘录了两条调用路径上的函数，省略了导入语句。
+
+```ts
+// direct.ts
+export function direct() { save(); audit(); }
+
+// provider.ts
+export function get() { return save; }
+// app.ts
+export function run() { invoke(get()); }
+// helper.ts
+export function invoke(fn: () => void) { fn(); }
+```
+
+- `direct.ts` 直接调用导入的 `save`，确认这条边无需解析 `audit()`。
+- `get` 把 `save` 作为返回值交给 `run`。只追踪导出名会漏掉 `fn()`，因此要沿 `app.ts` 的导入补入定义 `invoke` 的 `helper.ts`。
+
+冷查询会扫描 `audit.ts` 和 `helper.ts`，其中只有 `helper.ts` 需要参与求解。
+即使 `app.ts` 已经参与过求解，后来才发现的回调路径也能扩大它的需求，让 Engine 用已有事实重新检查导入。
+Compiler 按文档[合并需求](ir/README.md#导入完整性)，保留各路径需要的导出名或更大的依赖范围。
+下次换一个声明查询时，即使复用了[反向索引](scheduler.md#反向查找调用者)，也要重新计算需求。
+
+缺口能否通过补充文档解决，取决于缺少的证据。缺少模块时可以继续查找源码。
+模块已找到却缺少导出名时，要检查名称绑定。主动延后的 `./audit` 也会留有记录，但不会按缺失模块提高调度优先级。
+
+### 如何解读查询结果
+
+| 问题 | 查看什么 | 上例的结果 |
+|---|---|---|
+| 请求完成了吗 | 最终 `Report.Status` | 反向搜索和候选处理结束，状态为 `Complete` |
+| 哪些地方还缺证据 | [`Coverage()`](#目标覆盖范围) 汇总进度与缺口，[`Gaps()`](#分析备注) 列出诊断与分析备注 | 仅 `./audit` 延后，`DeferredImports` 为 1，`Missed` 为 0 |
+| 一条边的依据有多强 | [`Relation.Confidence` 和 `Evidence`](backend/relations.md#relation-与-evidence) | `fn() → save` 的依据是 `callable_result`，置信度为 `speculative` |
+
+[IR 的 Gap](ir/README.md#语义完整性) 记录元素在某个分析级别缺少的证据。报告还会解释已经确定的分析边界。
+例如动态调用可以满足当前级别的静态检查，同时留下分析备注。仅凭 `Complete` 和 `Missed == 0` 无法判断是否漏边。
+要检查按需选择是否遗漏调用，可对照相同范围、相同级别的 [`All` 结果](verifier/corpus.md#按需调度评测)。
+
+## Analysis API
+
+各入口共用[局部编译](compiler/README.md#局部编译)流程。根据手头的材料选择入口。
+
+| 输入和目标 | 入口或请求目标 |
 |---|---|
 | 已知快照路径，按请求读取一份或多份材料 | [`Session.Analyze`](#同一快照上的多次请求) |
 | 给定声明名的位置，查询它直接调用的符号 | [`analysis.Callees`](#按声明查找直接调用) |
@@ -12,10 +113,6 @@
 | 给定种子和候选，按依赖选择补充文件 | [`AnalyzeLocal`](#按种子-document-构建局部图) |
 | 自行提取、检查 Facts 或提供解析上下文 | [`Extractor` 与 `Batch.Analyze`](#独立提取与构图) |
 | 分批提交材料并查看最新结果 | [`AddDocuments` 与 `Wait`](#异步构建与补料) |
-
-所有入口共用同一套[语义编译流程](compiler/README.md)。每次成功发布都包含 [Symbol、Document 和 Directory 三层图](backend/graph.md)。
-
-## Analysis API
 
 [`github.com/compforge/codegraph/pkg/analysis`](../pkg/analysis) 集中定义分析请求、级别与报告。
 调用方可以先构造请求，再决定是否观察每一批图。[可运行示例](../pkg/analysis/example_test.go) 用同一份请求演示两种用法。
@@ -247,7 +344,7 @@ return err
 
 | 返回的 `analysis.Report.Status` | Graph | error |
 |---|---|---|
-| `analysis.Complete` | 本次全部材料的结果，空范围也有一张空图 | nil |
+| `analysis.Complete` | 达到目标完成条件时的累计结果，空范围也有一张空图 | nil |
 | `analysis.Partial` | 本次最近一批成功发布的累计结果 | 中断原因 |
 | `analysis.Failed` | nil，本次尚未成功发布 | 首批或请求校验错误 |
 
@@ -258,49 +355,6 @@ return err
 
 `MaxDocuments` 和 `MaxSourceBytes` 限制本次请求累计读取的材料。分析和发布上限分别检查每一张累计图，
 不能通过拆小批次绕过。调用方已经持有全部材料且只需一次发布时可直接用包级 `Analyze`。
-
-## 选择分析目标
-
-`Scope` 限定可以读取哪些文档，`Roots` 指定从哪里开始，`Goal` 决定何时可以报告 `analysis.Complete`。
-例如在同一个组件内，从 `main.go` 跟随静态依赖可能漏掉独立工具、测试和其他入口。需要覆盖这些文件时可保留同一个起点，将目标改为 `analysis.All`。
-
-| Goal | Roots | 完成条件 |
-|---|---|---|
-| `analysis.RootsOnly`（默认） | 至少一个文档根或组件根 | 已处理所有根展开的文档 |
-| `analysis.All` | 可省略，可指定优先文档根或组件根 | 已处理范围内的全部文档 |
-| `analysis.Dependencies` | 至少一个文档根或组件根 | 范围内没有待处理的静态依赖 |
-| `analysis.Callees` | 一个符号，可追加文档根或组件根 | 已处理目标声明所需的静态依赖 |
-| `analysis.Callers` | 一个符号，可追加文档根或组件根 | 已完成范围内的反向搜索并处理候选 |
-
-`analysis.Request{Goal: analysis.All}` 覆盖会话允许的整个仓库快照。限定一个或多个组件只需设置 `Scope.Components`。
-有优先文档时先按指定顺序处理，剩余文档按快照相对路径排序。中断时 `Pending` 包含还没发布的文档。
-
-`analysis.Request.Validate()` 可以在不读取快照的情况下检查级别和目标组合。
-Session 会用 `Options.Level` 补齐请求中省略的级别，两处均省略时采用 `analysis.O2`。继承 `analysis.O0` 的调用查询会在读取源码前失败，
-显式指定 `analysis.O1` 或 `analysis.O2` 只影响当前请求。发布后可通过 `report.Analysis.Level` 查看实际级别。
-
-按消费方所需的事实选择分析级别。三个级别都会发布三层图，各层可查询的事实取决于本轮分析。
-
-| 消费目标 | 建议起点 | 需要的事实 |
-|---|---|---|
-| 展示文件大纲 | `O0` | 声明、归属和嵌套 |
-| [从改动文件查找候选测试](backend/query.md#从改动文件查找候选测试) | `O1` | Document 之间的有向 `depends_on`，包括导入和跨文件符号依赖 |
-| 导航到文件内的读写和调用位置 | `O2` | 完整的局部关系和源码使用节点 |
-
-例如优先分析跨文件依赖时，可使用下列配置。
-
-```go
-graph, report, err := codegraph.Analyze(ctx, snapshot, documents, codegraph.Options{
-    Level: analysis.O1,
-})
-```
-
-构建成功后，`report.Analysis.Level` 记录实际使用的级别。`O1` 会省略一部分局部读写和导航节点，
-仍会推导跨文件调用所依赖的局部接收者和函数值。只需改变计算范围时可保持 `Admission` 为空。
-若还要排除部分输入或只发布部分声明，再配置 [Admission](admission.md)，此时跨文件关系也可能随端点被过滤。
-
-三个级别共享提取过程。比较计划时可向不同 Batch 提交同一份 Facts，再核对 `Uses`、`FlowSteps`、`TypeSteps` 和目标关系的证据。
-详见[分析目标与执行计划](compiler/pipeline.md#分析目标与执行计划)。
 
 ## 准备材料
 
