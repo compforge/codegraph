@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1160" height="552" viewBox="0 0 1160 552" role="img" aria-labelledby="title desc">
   <title id="title">CodeGraph architecture</title>
-  <desc id="desc">A session schedules batches of documents. Language frontends contribute facts to a shared semantic IR. The compiler resolves calls and feeds diagnostics back to the scheduler. The backend publishes one graph, shown here at symbol, document and directory levels.</desc>
+  <desc id="desc">A session schedules batches of documents. Language frontends contribute facts to a shared semantic IR. The compiler resolves calls and feeds diagnostics back to the scheduler. Before publication the collector releases unused facts. The backend publishes one graph, shown here at symbol, document and directory levels.</desc>
   <defs>
     <style>
       text { font-family: "Helvetica Neue", Arial, sans-serif; text-anchor: middle; fill: #172e49; font-size: 21px; font-weight: 600 }
@@ -92,6 +92,11 @@
   <rect class="support" x="672" y="276" width="166" height="77" rx="12"/>
   <text class="tag" x="755" y="307">GoGraph</text>
   <text class="detail" x="755" y="332">Cypher queries</text>
+
+  <path class="flow" d="M614 416h54" marker-start="url(#arrow)"/>
+  <rect class="stage" x="672" y="371" width="166" height="90" rx="12"/>
+  <text x="755" y="409">Collector</text>
+  <text class="detail" x="755" y="436">Release facts</text>
 
   <!-- Three views of the same dependency. -->
   <g class="icon" transform="translate(897 34)" style="stroke:#7755c0">
